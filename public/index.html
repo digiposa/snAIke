@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Snake Coop</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Menu -->
+  <div id="menu" class="overlay">
+    <div class="card">
+      <h1>Snake <span>Coop</span></h1>
+      <p class="tagline">Faites équipe, grandissez, et survivez aux vagues de serpents ennemis.</p>
+      <label>Ton pseudo
+        <input id="name" maxlength="16" placeholder="Pseudo" autocomplete="off">
+      </label>
+      <label>Code de salle
+        <div class="row">
+          <input id="room" maxlength="8" placeholder="ex : K7QZP" autocomplete="off">
+          <button id="newRoom" type="button" class="ghost" title="Nouvelle salle">🎲</button>
+        </div>
+      </label>
+      <button id="play" type="button">Jouer</button>
+      <p id="menuError" class="error"></p>
+      <ul class="help">
+        <li><b>Souris</b> : diriger · <b>clic maintenu</b> / <b>espace</b> : accélérer</li>
+        <li><b>← →</b> : diriger au clavier · sur mobile, bouton ⚡ pour accélérer</li>
+        <li>Les coéquipiers se traversent. Touchez un ennemi avec la tête = mort.</li>
+        <li>Chaque réapparition coûte une vie d'équipe. Finir une vague rend une vie.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="teamPanel" class="panel">
+      <div id="waveLine" class="big"></div>
+      <div id="phaseLine"></div>
+      <div id="livesLine"></div>
+      <div id="scoreLine"></div>
+      <div class="roomLine">Salle <b id="roomCode"></b> <button id="copyLink" class="tiny">Copier le lien</button></div>
+    </div>
+    <div id="lbPanel" class="panel">
+      <div class="title">Classement</div>
+      <ol id="lb"></ol>
+    </div>
+    <div id="mePanel" class="panel"></div>
+    <canvas id="minimap" width="170" height="170"></canvas>
+    <div id="feed"></div>
+    <div id="banner"></div>
+    <div id="center"></div>
+    <button id="boostBtn" class="hidden">⚡</button>
+  </div>
+
+  <script src="client.js"></script>
+</body>
+</html>

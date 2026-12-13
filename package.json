@@ -1,0 +1,20 @@
+{
+  "name": "snake-coop",
+  "version": "0.1.0",
+  "description": "Jeu de serpent multijoueur coopératif dans le navigateur (style .io)",
+  "main": "server.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.23.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

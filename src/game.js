@@ -1,0 +1,643 @@
+'use strict';
+
+// Simulation autoritaire côté serveur : une instance de Game = une salle.
+// Les joueurs humains forment une équipe et affrontent des vagues de serpents IA.
+
+const C = Object.freeze({
+  WORLD_R: 2400,
+  TICK_HZ: 30,
+  FOOD_TARGET: 800,
+  FOOD_MAX: 2200,
+  BASE_SPEED: 170,
+  BOOST_SPEED: 320,
+  TURN_RATE: 4.2, // rad/s
+  START_MASS: 12,
+  MIN_BOOST_MASS: 16,
+  BOOST_COST: 7, // masse perdue par seconde en boost
+  MAX_PARTS: 260,
+  MAX_R: 34,
+  START_LIVES: 3,
+  MAX_LIVES: 9,
+  RESPAWN_DELAY: 3,
+  SPAWN_GHOST: 2, // secondes d'invulnérabilité à l'apparition
+  FIRST_WAVE_DELAY: 4,
+  WAVE_BREAK: 6,
+  GAMEOVER_DELAY: 8,
+  MAX_BOTS: 30,
+  MAX_PLAYERS: 8,
+  VIEW_R: 1500,
+});
+
+const BOT_NAMES = [
+  'Vipère', 'Cobra', 'Mamba', 'Crotale', 'Anaconda', 'Boa', 'Aspic', 'Taïpan',
+  'Naja', 'Couleuvre', 'Basilic', 'Python', 'Héloderme', 'Sidewinder', 'Krait',
+];
+const PLAYER_HUES = [195, 130, 55, 265, 165, 220, 95, 240];
+
+const TAU = Math.PI * 2;
+
+function radiusFor(mass) { return 9 + Math.min(C.MAX_R - 9, Math.sqrt(mass) * 1.05); }
+function lengthFor(mass) { return Math.min(C.MAX_PARTS, Math.floor(12 + mass * 0.45)); }
+function spacingFor(r) { return r * 0.42; }
+function normAngle(a) { return ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI; }
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// Grille spatiale (hachage par cellule) pour les collisions et la vision des bots.
+class Grid {
+  constructor(cell) { this.cell = cell; this.map = new Map(); }
+  clear() { this.map.clear(); }
+  _key(cx, cy) { return (cx + 4096) * 8192 + (cy + 4096); }
+  insert(x, y, item) {
+    const k = this._key(Math.floor(x / this.cell), Math.floor(y / this.cell));
+    let a = this.map.get(k);
+    if (!a) { a = []; this.map.set(k, a); }
+    a.push(item);
+  }
+  query(x, y, rad, fn) {
+    const c = this.cell;
+    const x0 = Math.floor((x - rad) / c), x1 = Math.floor((x + rad) / c);
+    const y0 = Math.floor((y - rad) / c), y1 = Math.floor((y + rad) / c);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cy = y0; cy <= y1; cy++) {
+        const a = this.map.get(this._key(cx, cy));
+        if (!a) continue;
+        for (let i = 0; i < a.length; i++) if (fn(a[i]) === true) return;
+      }
+    }
+  }
+}
+
+class Snake {
+  constructor(id, opts) {
+    this.id = id;
+    this.name = opts.name;
+    this.hue = opts.hue;
+    this.isBot = !!opts.isBot;
+    this.playerId = opts.playerId || 0;
+    this.mass = opts.mass;
+    this.angle = opts.angle;
+    this.targetAngle = opts.angle;
+    this.boost = false;
+    this.boosting = false;
+    this.dropAcc = 0;
+    this.ghostUntil = opts.ghostUntil || 0;
+    this.alive = true;
+    this.minX = this.maxX = opts.x;
+    this.minY = this.maxY = opts.y;
+    // État de l'IA
+    this.aggr = opts.aggr || 0;
+    this.foodTarget = null;
+    this.foodRetarget = 0;
+    this.prey = null;
+    this.huntUntil = 0;
+    this.nextHuntCheck = 0;
+    this.boostUntil = 0;
+    this.wander = opts.angle;
+
+    this.parts = [];
+    const sp = spacingFor(this.r);
+    const n = lengthFor(this.mass);
+    for (let i = 0; i < n; i++) {
+      this.parts.push({ x: opts.x - Math.cos(opts.angle) * sp * i, y: opts.y - Math.sin(opts.angle) * sp * i, s: this });
+    }
+  }
+  get r() { return radiusFor(this.mass); }
+  get head() { return this.parts[0]; }
+  isGhost(time) { return time < this.ghostUntil; }
+}
+
+class Game {
+  constructor(rng = Math.random) {
+    this.rng = rng;
+    this.snakes = new Map(); // seulement les serpents vivants
+    this.players = new Map();
+    this.food = [];
+    this.grid = new Grid(80);
+    this.nextId = 1;
+    this.time = 0;
+    this.tick = 0;
+    this.events = [];
+    this._ser = null;
+    this._serTick = -1;
+    this.reset();
+  }
+
+  // ---------- Cycle de partie ----------
+
+  reset() {
+    for (const s of [...this.snakes.values()]) this.snakes.delete(s.id);
+    this.food.length = 0;
+    this.wave = 0;
+    this.phase = 'break';
+    this.phaseEnd = this.time + C.FIRST_WAVE_DELAY;
+    this.lives = C.START_LIVES;
+    this.score = 0;
+    this.bestWave = 0;
+    while (this.food.length < C.FOOD_TARGET) this.spawnFood();
+    for (const pl of this.players.values()) {
+      pl.snakeId = 0;
+      pl.kills = 0;
+      this.spawnPlayer(pl);
+    }
+    this.rebuildGrid();
+  }
+
+  addPlayer(name) {
+    const id = this.nextId++;
+    const used = new Set([...this.players.values()].map((p) => p.hue));
+    const hue = PLAYER_HUES.find((h) => !used.has(h)) ?? Math.floor(this.rng() * 360);
+    const pl = {
+      id, name, hue, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
+      lastX: 0, lastY: 0, inputAngle: 0, inputBoost: false,
+    };
+    this.players.set(id, pl);
+    if (this.phase !== 'over') this.spawnPlayer(pl); // rejoindre est gratuit
+    return pl;
+  }
+
+  removePlayer(id) {
+    const pl = this.players.get(id);
+    if (!pl) return;
+    const s = pl.snakeId && this.snakes.get(pl.snakeId);
+    if (s) this.killSnake(s, null, true);
+    this.players.delete(id);
+  }
+
+  setInput(id, angle, boost) {
+    const pl = this.players.get(id);
+    if (!pl) return;
+    if (typeof angle === 'number' && Number.isFinite(angle)) pl.inputAngle = normAngle(angle);
+    pl.inputBoost = !!boost;
+    const s = pl.snakeId && this.snakes.get(pl.snakeId);
+    if (s) { s.targetAngle = pl.inputAngle; s.boost = pl.inputBoost; }
+  }
+
+  // ---------- Apparitions ----------
+
+  randomInDisk(maxR) {
+    const a = this.rng() * TAU;
+    const r = maxR * Math.sqrt(this.rng());
+    return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+  }
+
+  // Cherche un point éloigné des serpents de l'équipe adverse (ou de tous).
+  findSpot(maxR, minDist, avoid) {
+    let best = null, bestD = -1;
+    for (let tries = 0; tries < 40; tries++) {
+      const p = this.randomInDisk(maxR);
+      let d = Infinity;
+      for (const s of this.snakes.values()) {
+        if (!avoid(s)) continue;
+        for (let i = 0; i < s.parts.length; i += 4) {
+          const q = s.parts[i];
+          const dd = Math.hypot(q.x - p.x, q.y - p.y);
+          if (dd < d) d = dd;
+        }
+      }
+      if (d >= minDist) return p;
+      if (d > bestD) { bestD = d; best = p; }
+    }
+    return best;
+  }
+
+  spawnPlayer(pl) {
+    let pos = null;
+    const allies = [...this.snakes.values()].filter((s) => !s.isBot);
+    if (allies.length) {
+      // Réapparaître près d'un coéquipier vivant
+      const ally = allies[Math.floor(this.rng() * allies.length)];
+      const a = this.rng() * TAU;
+      const h = ally.head;
+      const p = { x: h.x + Math.cos(a) * 220, y: h.y + Math.sin(a) * 220 };
+      const lim = C.WORLD_R * 0.85;
+      const d = Math.hypot(p.x, p.y);
+      if (d > lim) { p.x *= lim / d; p.y *= lim / d; }
+      pos = p;
+    } else {
+      pos = this.findSpot(C.WORLD_R * 0.7, 500, (s) => s.isBot);
+    }
+    const angle = Math.atan2(-pos.y, -pos.x) + (this.rng() - 0.5);
+    const s = new Snake(this.nextId++, {
+      name: pl.name, hue: pl.hue, playerId: pl.id, mass: C.START_MASS,
+      x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST,
+    });
+    pl.inputAngle = angle;
+    pl.inputBoost = false;
+    pl.snakeId = s.id;
+    pl.killedBy = null;
+    this.snakes.set(s.id, s);
+    return s;
+  }
+
+  spawnBot(mass, aggr, name) {
+    const pos = this.findSpot(C.WORLD_R * 0.88, 800, (s) => !s.isBot);
+    const angle = this.rng() * TAU;
+    const hue = this.rng() < 0.5 ? Math.floor(this.rng() * 35) : 335 + Math.floor(this.rng() * 25);
+    const s = new Snake(this.nextId++, {
+      name: name || BOT_NAMES[Math.floor(this.rng() * BOT_NAMES.length)],
+      hue, isBot: true, mass, x: pos.x, y: pos.y, angle, aggr,
+    });
+    this.snakes.set(s.id, s);
+    return s;
+  }
+
+  spawnWave() {
+    const n = Math.max(1, this.players.size);
+    const w = this.wave;
+    const count = Math.min(C.MAX_BOTS, Math.round((2 + w * 2) * (1 + 0.35 * (n - 1))));
+    const aggr = Math.min(0.85, 0.1 + w * 0.07);
+    for (let i = 0; i < count; i++) {
+      this.spawnBot(10 + this.rng() * (8 + w * 10), aggr);
+    }
+    if (w % 5 === 0) this.spawnBot(120 + w * 25, 0.9, 'Léviathan');
+    this.events.push({ k: 'wave', w });
+  }
+
+  spawnFood(x, y, v) {
+    if (this.food.length >= C.FOOD_MAX) return;
+    if (x === undefined) {
+      const p = this.randomInDisk(C.WORLD_R - 20);
+      x = p.x; y = p.y;
+      const r = this.rng();
+      v = r < 0.6 ? 1 : r < 0.9 ? 2 : 3;
+    }
+    this.food.push({
+      x, y, v,
+      r: Math.min(12, 3.5 + Math.sqrt(v) * 2.2),
+      h: Math.floor(this.rng() * 360),
+      eaten: false,
+    });
+  }
+
+  // ---------- Boucle ----------
+
+  step(dt) {
+    this.time += dt;
+    this.tick++;
+    for (const s of this.snakes.values()) this.moveSnake(s, dt);
+    this.rebuildGrid();
+    this.eatFood();
+    this.collide();
+    for (const s of this.snakes.values()) {
+      if (s.isBot && (this.tick + s.id) % 2 === 0) this.think(s);
+    }
+    let missing = C.FOOD_TARGET - this.food.length;
+    while (missing-- > 0) this.spawnFood();
+    this.updatePhase();
+  }
+
+  moveSnake(s, dt) {
+    const r = s.r;
+    const diff = normAngle(s.targetAngle - s.angle);
+    const turn = C.TURN_RATE * dt / (1 + (r - 9) / 30);
+    s.angle = normAngle(s.angle + clamp(diff, -turn, turn));
+
+    s.boosting = s.boost && s.mass > C.MIN_BOOST_MASS;
+    const speed = s.boosting ? C.BOOST_SPEED : C.BASE_SPEED;
+    const h = s.parts[0];
+    h.x += Math.cos(s.angle) * speed * dt;
+    h.y += Math.sin(s.angle) * speed * dt;
+
+    if (s.boosting) {
+      const lost = C.BOOST_COST * dt;
+      s.mass -= lost;
+      s.dropAcc += lost;
+      if (s.dropAcc >= 2) {
+        s.dropAcc -= 2;
+        const t = s.parts[s.parts.length - 1];
+        this.spawnFood(t.x + (this.rng() - 0.5) * 8, t.y + (this.rng() - 0.5) * 8, 1.4);
+      }
+    }
+
+    // Les segments suivent le précédent à distance fixe (chaîne).
+    const sp = spacingFor(r);
+    const parts = s.parts;
+    for (let i = 1; i < parts.length; i++) {
+      const prev = parts[i - 1], p = parts[i];
+      const dx = p.x - prev.x, dy = p.y - prev.y;
+      const d = Math.hypot(dx, dy) || 1;
+      p.x = prev.x + (dx / d) * sp;
+      p.y = prev.y + (dy / d) * sp;
+    }
+    const n = lengthFor(s.mass);
+    while (parts.length < n) {
+      const t = parts[parts.length - 1];
+      parts.push({ x: t.x, y: t.y, s });
+    }
+    if (parts.length > n) parts.length = n;
+  }
+
+  rebuildGrid() {
+    this.grid.clear();
+    for (const s of this.snakes.values()) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const p of s.parts) {
+        this.grid.insert(p.x, p.y, p);
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      s.minX = minX; s.maxX = maxX; s.minY = minY; s.maxY = maxY;
+    }
+  }
+
+  eatFood() {
+    const heads = [...this.snakes.values()];
+    const food = this.food;
+    for (let i = food.length - 1; i >= 0; i--) {
+      const f = food[i];
+      for (const s of heads) {
+        const h = s.parts[0];
+        const dx = f.x - h.x, dy = f.y - h.y;
+        const rr = s.r + f.r + 8;
+        if (dx * dx + dy * dy < rr * rr) {
+          s.mass += f.v;
+          if (!s.isBot) this.score += f.v;
+          f.eaten = true;
+          food[i] = food[food.length - 1];
+          food.pop();
+          break;
+        }
+      }
+    }
+  }
+
+  collide() {
+    const dead = new Map();
+    const R = C.WORLD_R;
+    for (const a of this.snakes.values()) {
+      const h = a.parts[0];
+      const ghost = a.isGhost(this.time);
+      if (h.x * h.x + h.y * h.y > R * R) {
+        if (ghost) { // repoussé au lieu de mourir pendant l'invulnérabilité
+          a.angle = a.targetAngle = Math.atan2(-h.y, -h.x);
+          continue;
+        }
+        dead.set(a, null);
+        continue;
+      }
+      if (ghost) continue;
+      const ra = a.r;
+      let killer = null;
+      this.grid.query(h.x, h.y, ra + C.MAX_R, (p) => {
+        const b = p.s;
+        if (b === a) return false;
+        if (!a.isBot && !b.isBot) return false; // coéquipiers : on se traverse
+        if (b.isGhost(this.time)) return false;
+        const rr = ra * 0.55 + b.r;
+        const dx = p.x - h.x, dy = p.y - h.y;
+        if (dx * dx + dy * dy < rr * rr) { killer = b; return true; }
+        return false;
+      });
+      if (killer) dead.set(a, killer);
+    }
+    for (const [s, killer] of dead) this.killSnake(s, killer, false);
+  }
+
+  killSnake(s, killer, silent) {
+    if (!s.alive) return;
+    s.alive = false;
+    this.snakes.delete(s.id);
+    const h = s.parts[0];
+
+    // Le cadavre se transforme en nourriture
+    const total = s.mass * 0.7;
+    const count = Math.max(1, Math.min(s.parts.length, Math.ceil(total / 2.5)));
+    const step = s.parts.length / count;
+    const v = total / count;
+    for (let i = 0; i < count; i++) {
+      const p = s.parts[Math.floor(i * step)];
+      const j = s.r * 0.8;
+      this.spawnFood(p.x + (this.rng() - 0.5) * j, p.y + (this.rng() - 0.5) * j, v);
+    }
+
+    if (s.playerId) {
+      const pl = this.players.get(s.playerId);
+      if (pl) {
+        pl.snakeId = 0;
+        pl.respawnAt = this.time + C.RESPAWN_DELAY;
+        pl.lastX = h.x; pl.lastY = h.y;
+        pl.killedBy = killer ? killer.name : 'la bordure';
+      }
+    }
+    if (killer && killer.playerId && killer.alive) {
+      const kp = this.players.get(killer.playerId);
+      if (kp) kp.kills++;
+      this.score += 50 + Math.floor(s.mass);
+    }
+    if (!silent) {
+      this.events.push({
+        k: 'd', v: s.name, vb: s.isBot ? 1 : 0, by: killer ? killer.name : null,
+        bb: killer ? (killer.isBot ? 1 : 0) : 0,
+        x: Math.round(h.x), y: Math.round(h.y), h: s.hue,
+      });
+    }
+  }
+
+  updatePhase() {
+    let botsAlive = 0, humansAlive = 0;
+    for (const s of this.snakes.values()) { if (s.isBot) botsAlive++; else humansAlive++; }
+    this.botsAlive = botsAlive;
+
+    if (this.phase === 'over') {
+      if (this.time >= this.phaseEnd) this.reset();
+      return;
+    }
+    if (this.phase === 'break' && this.time >= this.phaseEnd) {
+      this.wave++;
+      this.phase = 'wave';
+      this.spawnWave();
+    } else if (this.phase === 'wave' && botsAlive === 0) {
+      this.bestWave = this.wave;
+      this.phase = 'break';
+      this.phaseEnd = this.time + C.WAVE_BREAK;
+      this.lives = Math.min(C.MAX_LIVES, this.lives + 1);
+      this.score += 250 * this.wave;
+      this.events.push({ k: 'clear', w: this.wave });
+    }
+
+    for (const pl of this.players.values()) {
+      if (!pl.snakeId && this.time >= pl.respawnAt && this.lives > 0) {
+        this.lives--;
+        this.spawnPlayer(pl);
+        humansAlive++;
+      }
+    }
+    if (this.players.size > 0 && humansAlive === 0 && this.lives === 0) {
+      this.phase = 'over';
+      this.phaseEnd = this.time + C.GAMEOVER_DELAY;
+      this.events.push({ k: 'over', w: this.wave, sc: Math.floor(this.score) });
+    }
+  }
+
+  // ---------- IA ----------
+
+  isDanger(b, x, y) {
+    const R = C.WORLD_R;
+    const r = b.r;
+    const lim = R - r * 2 - 30;
+    if (x * x + y * y > lim * lim) return true;
+    let hit = false;
+    this.grid.query(x, y, r + C.MAX_R + 10, (p) => {
+      if (p.s === b) return false;
+      const rr = p.s.r + r + 8;
+      const dx = p.x - x, dy = p.y - y;
+      if (dx * dx + dy * dy < rr * rr) { hit = true; return true; }
+      return false;
+    });
+    return hit;
+  }
+
+  think(b) {
+    const h = b.parts[0];
+    const r = b.r;
+    const t = this.time;
+    let desired = b.angle;
+
+    // 1) Chasse : couper la route d'un joueur proche
+    if (b.aggr > 0 && t >= b.nextHuntCheck) {
+      b.nextHuntCheck = t + 1.5;
+      if (!b.prey || !b.prey.alive || t > b.huntUntil) {
+        b.prey = null;
+        let best = null, bestD = 650;
+        for (const s of this.snakes.values()) {
+          if (s.isBot || s.isGhost(t)) continue;
+          const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
+          if (d < bestD) { bestD = d; best = s; }
+        }
+        if (best && this.rng() < b.aggr) { b.prey = best; b.huntUntil = t + 3 + this.rng() * 3; }
+      }
+    }
+    const prey = b.prey && b.prey.alive && t < b.huntUntil ? b.prey : null;
+    if (prey) {
+      const ph = prey.head;
+      const lead = prey.r * 4 + 70;
+      const tx = ph.x + Math.cos(prey.angle) * lead;
+      const ty = ph.y + Math.sin(prey.angle) * lead;
+      desired = Math.atan2(ty - h.y, tx - h.x);
+      const d = Math.hypot(tx - h.x, ty - h.y);
+      if (d < 280 && b.mass > 22 && t > b.boostUntil + 1.5 && this.rng() < b.aggr * 0.25) {
+        b.boostUntil = t + 0.5 + this.rng() * 0.6;
+      }
+    } else {
+      // 2) Nourriture
+      if (!b.foodTarget || b.foodTarget.eaten || t > b.foodRetarget) {
+        b.foodTarget = null;
+        b.foodRetarget = t + 1 + this.rng();
+        let best = null, bestScore = 0;
+        for (const f of this.food) {
+          const dx = f.x - h.x, dy = f.y - h.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > 420 * 420) continue;
+          const sc = f.v / (Math.sqrt(d2) + 30);
+          if (sc > bestScore) { bestScore = sc; best = f; }
+        }
+        b.foodTarget = best;
+      }
+      if (b.foodTarget) {
+        desired = Math.atan2(b.foodTarget.y - h.y, b.foodTarget.x - h.x);
+      } else {
+        // 3) Errance, en revenant vers le centre si on s'en éloigne
+        b.wander = normAngle(b.wander + (this.rng() - 0.5) * 0.4);
+        desired = Math.hypot(h.x, h.y) > C.WORLD_R * 0.7 ? Math.atan2(-h.y, -h.x) : b.wander;
+      }
+    }
+
+    // Évitement : on teste des directions autour de la direction voulue
+    const look = r * 2.5 + 70 + (b.boosting ? 60 : 0);
+    const offsets = [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, Math.PI];
+    let chosen = null;
+    for (const off of offsets) {
+      const a = desired + off;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      if (this.isDanger(b, h.x + ca * look * 0.45, h.y + sa * look * 0.45)) continue;
+      if (this.isDanger(b, h.x + ca * look, h.y + sa * look)) continue;
+      chosen = a;
+      break;
+    }
+    if (chosen === null) chosen = b.angle + 2.2;
+    b.targetAngle = normAngle(chosen);
+    b.boost = t < b.boostUntil && chosen === desired;
+  }
+
+  // ---------- Réseau ----------
+
+  takeEvents() {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+
+  serialized() {
+    if (this._serTick === this.tick) return this._ser;
+    const out = new Map();
+    for (const s of this.snakes.values()) {
+      const p = [];
+      for (let i = 0; i < s.parts.length; i += 2) {
+        p.push(Math.round(s.parts[i].x), Math.round(s.parts[i].y));
+      }
+      out.set(s.id, {
+        i: s.id, n: s.name, h: s.hue, r: Math.round(s.r * 10) / 10,
+        a: Math.round(s.angle * 100) / 100, b: s.boosting ? 1 : 0,
+        t: s.isBot ? 1 : 0, g: s.isGhost(this.time) ? 1 : 0, p,
+      });
+    }
+    const allies = [];
+    const botHeads = [];
+    for (const s of this.snakes.values()) {
+      if (s.isBot) botHeads.push(Math.round(s.head.x), Math.round(s.head.y));
+      else allies.push([s.playerId, s.name, Math.round(s.head.x), Math.round(s.head.y), s.hue]);
+    }
+    const lb = [...this.snakes.values()]
+      .sort((a, b) => b.mass - a.mass).slice(0, 8)
+      .map((s) => [s.name, Math.floor(s.mass), s.isBot ? 1 : 0, s.playerId]);
+    this._ser = {
+      snakes: out,
+      team: {
+        w: this.wave, ph: this.phase, pe: Math.max(0, Math.ceil(this.phaseEnd - this.time)),
+        l: this.lives, sc: Math.floor(this.score), bl: this.botsAlive || 0,
+        np: this.players.size, al: allies, bh: botHeads,
+      },
+      lb,
+    };
+    this._serTick = this.tick;
+    return this._ser;
+  }
+
+  snapshotFor(pid, events) {
+    const pl = this.players.get(pid);
+    if (!pl) return null;
+    const ser = this.serialized();
+    const me = pl.snakeId ? this.snakes.get(pl.snakeId) : null;
+    let cx = pl.lastX, cy = pl.lastY;
+    if (me) { cx = me.head.x; cy = me.head.y; } else {
+      for (const s of this.snakes.values()) {
+        if (!s.isBot) { cx = s.head.x; cy = s.head.y; break; }
+      }
+    }
+    const V = C.VIEW_R;
+    const snakes = [];
+    for (const s of this.snakes.values()) {
+      if (s.maxX < cx - V || s.minX > cx + V || s.maxY < cy - V || s.minY > cy + V) continue;
+      snakes.push(ser.snakes.get(s.id));
+    }
+    const food = [];
+    for (const f of this.food) {
+      if (Math.abs(f.x - cx) > V || Math.abs(f.y - cy) > V) continue;
+      food.push(Math.round(f.x), Math.round(f.y), Math.round(f.r), f.h);
+    }
+    return {
+      t: 's',
+      tm: Math.round(this.time * 1000),
+      me: {
+        s: me ? me.id : 0, m: me ? Math.floor(me.mass) : 0, k: pl.kills,
+        rs: me ? 0 : Math.max(0, Math.ceil(pl.respawnAt - this.time)),
+        kb: pl.killedBy, cam: [Math.round(cx), Math.round(cy)],
+      },
+      snakes, food, team: ser.team, lb: ser.lb, ev: events,
+    };
+  }
+}
+
+module.exports = { Game, Snake, C, radiusFor, normAngle };
