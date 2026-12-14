@@ -13,7 +13,7 @@ import {
   BoxGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { firstMesh, loadGLB, splitBy, splitHead } from './models.js';
+import { ellipsoidNormals, firstMesh, loadGLB, splitBy, splitHead, tubeNormals } from './models.js';
 import { toon } from './toon.js';
 
 export const SKIN_LIST = [
@@ -215,6 +215,7 @@ function prepareSegment(gltf, scale, stretch = 1) {
   geometry.rotateY(Math.PI / 2);
   // Allongé dans le sens de la marche : les morceaux se chevauchent et forment un corps continu
   geometry.scale(scale * stretch, scale, scale);
+  ellipsoidNormals(geometry); // grands aplats de cel shading malgré les écailles en relief
   return { geometry, material: toon({ map: material.map }) };
 }
 
@@ -224,6 +225,7 @@ function prepareTail(gltf) {
   geometry.computeBoundingBox();
   const b = geometry.boundingBox;
   geometry.translate(-b.min.x, -(b.min.y + b.max.y) / 2 + 0.06, -(b.min.z + b.max.z) / 2);
+  tubeNormals(geometry); // même cel shading que le corps
   return { geometry, material: toon({ map: material.map }) };
 }
 

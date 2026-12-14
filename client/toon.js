@@ -1,20 +1,34 @@
-// Cel shading : ombres en aplats (dégradé en 3 tons) et contour noir façon dessin animé.
+// Cel shading : ombres en aplats (dégradé en 4 tons) et contour noir façon dessin animé.
 
 import {
   BackSide, DataTexture, DoubleSide, Mesh, MeshBasicMaterial, MeshToonMaterial, NearestFilter, RedFormat, Vector3,
 } from 'three';
 
-// Trois paliers de lumière : ombre, demi-teinte, pleine lumière
-const gradient = new DataTexture(new Uint8Array([95, 175, 255]), 3, 1, RedFormat);
+// Quatre paliers de lumière : ombre, demi-teinte, lumière, plein soleil
+const gradient = new DataTexture(new Uint8Array([80, 145, 210, 255]), 4, 1, RedFormat);
 gradient.minFilter = gradient.magFilter = NearestFilter;
 gradient.generateMipmaps = false;
 gradient.needsUpdate = true;
 
 // Matériau « toon ». Accepte les mêmes options qu'un matériau standard (les réglages
 // de métal / rugosité n'ont pas de sens ici et sont ignorés).
+// Un liseré d'ombre franc borde chaque forme (là où la surface se détourne de la caméra) :
+// le relief se lit en aplats même sur une texture chargée comme les écailles du dragon.
+const RIM = 0.6; // largeur du liseré (0 = aucun, 1 = toute la surface)
+const RIM_DARK = 0.58; // luminosité dans le liseré
 export function toon(opts = {}) {
   const { roughness, metalness, flatShading, ...rest } = opts; // eslint-disable-line no-unused-vars
-  return new MeshToonMaterial({ gradientMap: gradient, ...rest });
+  const m = new MeshToonMaterial({ gradientMap: gradient, ...rest });
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float rimDot = 1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0);
+      outgoingLight *= rimDot > ${RIM.toFixed(2)} ? ${RIM_DARK.toFixed(2)} : 1.0;
+      #include <opaque_fragment>`,
+    );
+  };
+  m.customProgramCacheKey = () => 'toon-rim';
+  return m;
 }
 
 export const OUTLINE_COLOR = 0x07080d;

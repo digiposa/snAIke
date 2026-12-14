@@ -107,3 +107,45 @@ function convexHull(points) {
   }
   return lower.slice(0, -1).concat(upper.slice(0, -1));
 }
+
+// Cel shading : remplace les normales d'un modèle très détaillé par celles d'une forme lisse.
+// Les détails (écailles…) restent dans la texture, mais la lumière se découpe en grands
+// aplats nets au lieu d'un moucheté sur chaque petite bosse.
+
+// Forme d'ovale (ellipsoïde) qui englobe le modèle, centré sur l'origine.
+export function ellipsoidNormals(geometry) {
+  geometry.computeBoundingBox();
+  const b = geometry.boundingBox;
+  const a = (b.max.x - b.min.x) / 2, h = (b.max.y - b.min.y) / 2, c = (b.max.z - b.min.z) / 2;
+  const cx = (b.max.x + b.min.x) / 2, cy = (b.max.y + b.min.y) / 2, cz = (b.max.z + b.min.z) / 2;
+  const pos = geometry.getAttribute('position'), nor = geometry.getAttribute('normal');
+  for (let i = 0; i < pos.count; i++) {
+    const x = (pos.getX(i) - cx) / (a * a), y = (pos.getY(i) - cy) / (h * h), z = (pos.getZ(i) - cz) / (c * c);
+    const l = Math.hypot(x, y, z) || 1;
+    nor.setXYZ(i, x / l, y / l, z / l);
+  }
+  nor.needsUpdate = true;
+}
+
+// Forme de tube le long de X (pour une queue) : la section est mesurée tranche par tranche,
+// ce qui suit aussi une queue qui se recourbe.
+export function tubeNormals(geometry, slices = 24) {
+  geometry.computeBoundingBox();
+  const b = geometry.boundingBox;
+  const pos = geometry.getAttribute('position'), nor = geometry.getAttribute('normal');
+  const len = b.max.x - b.min.x || 1;
+  const sl = Array.from({ length: slices }, () => ({ y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity }));
+  const slice = (x) => Math.min(slices - 1, Math.floor(((x - b.min.x) / len) * slices));
+  for (let i = 0; i < pos.count; i++) {
+    const s = sl[slice(pos.getX(i))], y = pos.getY(i), z = pos.getZ(i);
+    s.y0 = Math.min(s.y0, y); s.y1 = Math.max(s.y1, y); s.z0 = Math.min(s.z0, z); s.z1 = Math.max(s.z1, z);
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const s = sl[slice(pos.getX(i))];
+    const hy = Math.max(1e-4, (s.y1 - s.y0) / 2), hz = Math.max(1e-4, (s.z1 - s.z0) / 2);
+    const y = (pos.getY(i) - (s.y1 + s.y0) / 2) / (hy * hy), z = (pos.getZ(i) - (s.z1 + s.z0) / 2) / (hz * hz);
+    const l = Math.hypot(y, z) || 1;
+    nor.setXYZ(i, 0, y / l, z / l);
+  }
+  nor.needsUpdate = true;
+}

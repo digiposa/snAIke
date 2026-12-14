@@ -52,7 +52,7 @@ export class World3D {
     for (const [id, skin] of Object.entries(SKINS)) {
       const cap = id === 'classic' ? 7000 : 3000;
       const body = new InstancedMesh(skin.body.geometry, skin.body.material, cap);
-      body.castShadow = body.receiveShadow = true;
+      body.castShadow = true; // pas d'ombres reçues : elles striaient le corps
       body.count = 0;
       body.frustumCulled = false;
       scene.add(body);
@@ -143,7 +143,7 @@ export class World3D {
     cam.updateMatrixWorld();
     this.scene.fog.near = D * 1.15;
     this.scene.fog.far = D * 2.6;
-    this.sun.position.set(cx - 500, 1400, cy + 700);
+    this.sun.position.set(cx - 1000, 750, cy + 250); // soleil assez bas et de côté : bandes d'ombre nettes
     this.sun.target.position.set(cx, 0, cy);
     this.pxPerUnit = H / (2 * D * t);
   }
