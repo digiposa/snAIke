@@ -13,7 +13,7 @@ import {
   BoxGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { firstMesh, loadGLB, splitHead } from './models.js';
+import { firstMesh, loadGLB, splitBy, splitHead } from './models.js';
 import { toon } from './toon.js';
 
 export const SKIN_LIST = [
@@ -139,6 +139,7 @@ const WING_MAT = () => std('dw', { color: 0x7a0c0c, roughness: 0.8, side: Double
 
 // Ailes posées sur le dos, juste derrière la tête ; renvoie l'animation de battement
 function addWings(g, wingMat, x, y) {
+  if (dragon.wingsModel) return addModelWings(g, dragon.wingsModel);
   const wings = [];
   for (const z of [-1, 1]) {
     const pivot = new Group();
@@ -156,6 +157,35 @@ function addWings(g, wingMat, x, y) {
   };
 }
 
+function addModelWings(g, W) {
+  const { root, scale } = DRAGON_WINGS_GLB;
+  const wrap = new Group(); // repère du modèle → repère de la tête (envergure sur les côtés)
+  wrap.rotation.y = Math.PI / 2;
+  wrap.scale.setScalar(scale);
+  wrap.position.set(-1.5, 0.85 - root.y * scale, 0);
+  g.add(wrap);
+  // Deux pivots par aile : « flap » tourne autour de l'axe avant-arrière (battement),
+  // « tilt » couche l'aile à plat, os devant, pour que la membrane soit visible de dessus.
+  const sides = [[W.left, -1], [W.right, 1]].map(([geo, side]) => {
+    const flap = new Group();
+    flap.position.set(side * root.x, root.y, 0);
+    const tilt = new Group();
+    tilt.rotation.x = 1.3; // os devant, membrane étalée derrière, bien visible de dessus
+    const m = new Mesh(geo, W.material);
+    m.position.set(-side * root.x, -root.y, 0);
+    m.castShadow = true;
+    tilt.add(m);
+    flap.add(tilt);
+    wrap.add(flap);
+    return { flap, side };
+  });
+  return (now, s) => {
+    const speed = s.b ? 0.02 : 0.008;
+    const a = 0.15 + 0.45 * Math.sin(now * speed); // monte et descend
+    for (const { flap, side } of sides) flap.rotation.z = side * a;
+  };
+}
+
 // ---------- Tête de dragon Tripo ----------
 // Repère du modèle : face vers +Z, hauteur 0 → 1, centré en X et Z.
 const DRAGON_GLB = {
@@ -166,6 +196,15 @@ const DRAGON_GLB = {
 };
 const DRAGON_BODY_GLB = { url: 'models/dragon-body.glb', scale: 2.15 };
 const DRAGON_TAIL_GLB = { url: 'models/dragon-tail.glb' };
+// Ailes : la paire est dans le plan XY (envergure en X, hauteur en Y), face vers +Z.
+const DRAGON_WINGS_GLB = { url: 'models/dragon-wings.glb', root: { x: 0.03, y: 0.42 }, scale: 4.2 };
+
+// Sépare l'aile gauche et l'aile droite pour les faire battre chacune autour de son épaule
+function prepareWings(gltf) {
+  const { geometry, material } = firstMesh(gltf);
+  const [left, right] = splitBy(geometry, (x) => x < 0);
+  return { left, right, material: toon({ map: material.map }) };
+}
 
 // Prépare un modèle répété le long du corps : centré, face avant vers +X, matériau toon texturé.
 function prepareSegment(gltf, scale) {
@@ -249,6 +288,7 @@ export async function loadModels() {
     [DRAGON_GLB.url, (g) => { dragon.model = prepareDragon(g); }],
     [DRAGON_BODY_GLB.url, (g) => { dragon.body = prepareSegment(g, DRAGON_BODY_GLB.scale); dragon.bodyModel = true; }],
     [DRAGON_TAIL_GLB.url, (g) => { dragon.tailModel = prepareTail(g); }],
+    [DRAGON_WINGS_GLB.url, (g) => { dragon.wingsModel = prepareWings(g); }],
   ];
   await Promise.all(jobs.map(async ([url, use]) => {
     try { use(await loadGLB(url)); } catch (e) { console.warn('Modèle 3D indisponible :', url, e.message); }

@@ -246,20 +246,24 @@ export class World3D {
         if (!tail) {
           const group = batch.skin.tail();
           if (group) {
-            outlineGroup(group, 0.06 / 3.2, 0);
+            outlineGroup(group, 0.06 / TAIL_SCALE, 0);
             tail = { key, group };
             this.scene.add(group);
             this.tails.set(s.i, tail);
           }
         }
         if (tail) {
+          // Direction moyenne des derniers morceaux, pour que la queue suive la courbe
           const lx = p[(n - 1) * 2], ly = p[(n - 1) * 2 + 1];
-          const yaw = Math.atan2(ly - p[(n - 2) * 2 + 1], lx - p[(n - 2) * 2]);
+          const back = Math.min(4, n - 1);
+          const yaw = Math.atan2(ly - p[(n - 1 - back) * 2 + 1], lx - p[(n - 1 - back) * 2]);
           const end = 1 - TAPER, rr = r * end;
           tail.group.visible = !blink;
-          tail.group.position.set(lx - Math.cos(yaw) * rr * 0.5, y0 * end, ly - Math.sin(yaw) * rr * 0.5);
+          // La base (creuse) est enfoncée dans le dernier morceau du corps, donc cachée
+          const inset = r * 0.25;
+          tail.group.position.set(lx - Math.cos(yaw) * inset, y0 * end - r * 0.1, ly - Math.sin(yaw) * inset);
           tail.group.rotation.y = -yaw;
-          tail.group.scale.setScalar(r * 3.2);
+          tail.group.scale.setScalar(r * TAIL_SCALE);
         }
       }
     }
@@ -372,7 +376,9 @@ export class World3D {
 }
 
 const WHITE = new Color(0xffffff);
-const TAPER = 0.4; // le bout du corps rétrécit jusqu'à 60 % du rayon
+const TAPER = 0.3; // le bout du corps rétrécit jusqu'à 70 % du rayon
+// Taille de la queue : sa base (creuse) doit tenir dans le dernier morceau du corps
+const TAIL_SCALE = 2.4;
 const BULGE_MS = 55; // temps pour que la bosse avance d'un segment
 
 // Tuile hexagonale du sol (même motif que l'ancienne version 2D)

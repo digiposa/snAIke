@@ -260,8 +260,8 @@ const dragon = [
     p: `Stylized cartoon dragon head for a snake video game, cute but fierce, big yellow eyes with slit pupils, two curved golden horns pointing backwards, small golden spikes on top of the head, fiery red scales, short rounded snout with nostrils, mouth closed, no neck, no body, ${END}` },
   { key: 'body', part: 'Morceau de corps', file: 'dragon-body.glb', why: 'Répété des dizaines de fois à la suite : il doit être court, rond et pareil devant et derrière.',
     p: `Single body segment of a cartoon dragon snake, short rounded cylinder shape like a thick disc, fiery red scales on top and sides, golden belly plates underneath, one small golden dorsal spike on top, symmetrical front and back, ${END}` },
-  { key: 'tail', part: 'Bout de queue', file: 'dragon-tail.glb', why: 'Termine le serpent. La partie large se colle au dernier morceau de corps.',
-    p: `Cartoon dragon tail tip, short and tapered, fiery red scales, golden arrow-shaped spade at the end, wide round base on one side, ${END}` },
+  { key: 'tail', part: 'Bout de queue', file: 'dragon-tail.glb', why: 'Termine le serpent. La base doit être fermée (pas de trou) et aussi épaisse que le morceau de corps : elle s’emboîte dedans.',
+    p: `Cartoon dragon tail tip, short and tapered, fiery red scales, golden arrow-shaped spade at the end, closed rounded base on one side with no hole, base as thick as the body segment, ${END}` },
   { key: 'wings', part: 'Ailes', file: 'dragon-wings.glb', why: 'Posées sur le dos, juste derrière la tête. Elles battront pendant le jeu.', opt: true,
     p: `Pair of small cartoon dragon wings, bat-like membrane, red with golden bones, spread open, symmetrical, seen from the front, ${END}` },
 ];
@@ -271,7 +271,7 @@ const robot = [
   { key: 'body', part: 'Morceau de corps', file: 'robot-body.glb', why: 'Un anneau mécanique, répété tout le long du serpent.',
     p: `Single mechanical body segment of a robot snake, short rounded metal cylinder, glowing cyan ring around the middle, silver and dark gray armor panels, small bolts, symmetrical front and back, ${END}` },
   { key: 'tail', part: 'Bout de queue', file: 'robot-tail.glb', why: 'Une pointe en plaques métalliques avec une petite lumière.',
-    p: `Robot snake tail tip, short tapered metal cone made of overlapping plates, small glowing cyan light at the tip, silver and dark gray metal, wide round base on one side, ${END}` },
+    p: `Robot snake tail tip, short tapered metal cone made of overlapping plates, small glowing cyan light at the tip, silver and dark gray metal, closed rounded base on one side with no hole, base as thick as the body segment, ${END}` },
   { key: 'jet', part: 'Réacteur', file: 'robot-jet.glb', why: 'Petit propulseur sur le dos qui s’allume quand on accélère.', opt: true,
     p: `Small cartoon jet thruster backpack for a robot snake, rounded silver metal with a glowing cyan nozzle, compact, ${END}` },
 ];
@@ -322,7 +322,7 @@ const $ = (id) => document.getElementById(id);
 const tpl = {
   head: (t, c, x) => `Stylized cartoon ${t} snake head for a video game, ${c}, big expressive eyes${x ? ', ' + x : ''}, mouth closed, no neck, no body, ${END}`,
   body: (t, c, x) => `Single body segment of a cartoon ${t} snake, short rounded cylinder shape like a thick disc, ${c}${x ? ', ' + x : ''}, symmetrical front and back, ${END}`,
-  tail: (t, c, x) => `Cartoon ${t} snake tail tip, short and tapered, ${c}${x ? ', ' + x : ''}, wide round base on one side, ${END}`,
+  tail: (t, c, x) => `Cartoon ${t} snake tail tip, short and tapered, ${c}${x ? ', ' + x : ''}, closed rounded base on one side with no hole, base as thick as the body segment, ${END}`,
 };
 const slug = (s) => (s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'monskin');
 const fields = ['theme', 'colors', 'part', 'extra'];

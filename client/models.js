@@ -19,6 +19,23 @@ export function firstMesh(gltf) {
   return { geometry, material: found.material };
 }
 
+// Sépare les triangles d'un maillage en deux groupes selon test(cx, cy, cz) sur leur centre.
+export function splitBy(geometry, test) {
+  const pos = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  const tri = index ? index.array : Array.from({ length: pos.count }, (_, i) => i);
+  const yes = [], no = [];
+  for (let t = 0; t < tri.length; t += 3) {
+    const a = tri[t], b = tri[t + 1], c = tri[t + 2];
+    const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    (test(cx, cy, cz) ? yes : no).push(a, b, c);
+  }
+  const part = (idx) => { const g = geometry.clone(); g.setIndex(idx); return g; };
+  return [part(yes), part(no)];
+}
+
 // Coupe une tête fermée en deux le long de la ligne de la bouche, pour pouvoir l'ouvrir.
 // La ligne est un plan : y = cut.y0 + cut.slope * (cut.z0 - z) (repère du modèle, face vers +Z).
 // Renvoie le haut, la mâchoire et un « bouchon » qui ferme la coupe (palais / plancher de la bouche).
