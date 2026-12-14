@@ -1,0 +1,285 @@
+// Rendu 3D de l'arène avec Three.js.
+// Le monde du jeu est en 2D (x, y) : en 3D, x reste x, y devient z, et la hauteur est l'axe Y.
+// La caméra garde une orientation fixe (le nord en haut de l'écran), inclinée au-dessus du joueur.
+
+import {
+  CanvasTexture, CircleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
+  HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, PCFSoftShadowMap, PerspectiveCamera, PMREMGenerator, Plane, Quaternion,
+  Raycaster, RepeatWrapping, RingGeometry, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
+} from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { SKINS } from './skins.js';
+
+const BG = 0x0a0e17;
+const FOV = 45;
+const TILT = 57 * Math.PI / 180; // angle de la caméra au-dessus de l'horizon
+const UP = new Vector3(0, 1, 0);
+
+export class World3D {
+  constructor(canvas, { lowPower = false } = {}) {
+    this.renderer = new WebGLRenderer({ canvas, antialias: !lowPower, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPower ? 1.5 : 2));
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
+
+    const scene = (this.scene = new Scene());
+    scene.background = new Color(BG);
+    scene.fog = new Fog(BG, 1000, 3000);
+    const pmrem = new PMREMGenerator(this.renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.35;
+
+    this.camera = new PerspectiveCamera(FOV, 1, 20, 9000);
+    scene.add(new HemisphereLight(0xcfe3ff, 0x1a1f2e, 0.75));
+    const sun = (this.sun = new DirectionalLight(0xffffff, 2.0));
+    sun.castShadow = true;
+    const sm = lowPower ? 1024 : 2048;
+    sun.shadow.mapSize.set(sm, sm);
+    Object.assign(sun.shadow.camera, { left: -900, right: 900, top: 900, bottom: -900, near: 10, far: 3000 });
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 1.5;
+    scene.add(sun, sun.target);
+
+    this.worldR = 0;
+    this.arena = null;
+    this.setWorldR(2400);
+
+    // Corps et décorations en instances, un lot par skin
+    this.batches = {};
+    for (const [id, skin] of Object.entries(SKINS)) {
+      const cap = id === 'classic' ? 7000 : 3000;
+      const body = new InstancedMesh(skin.body.geometry, skin.body.material, cap);
+      body.castShadow = body.receiveShadow = true;
+      body.count = 0;
+      body.frustumCulled = false;
+      scene.add(body);
+      const extras = skin.extras.map((e) => {
+        const m = new InstancedMesh(e.geometry, e.material, Math.ceil(cap / e.every));
+        m.castShadow = !e.glow;
+        m.count = 0;
+        m.frustumCulled = false;
+        scene.add(m);
+        return { def: e, mesh: m };
+      });
+      this.batches[id] = { skin, body, extras };
+    }
+    this.heads = new Map(); // id du serpent -> { skin, key, group, animate }
+
+    // Nourriture
+    this.food = new InstancedMesh(new IcosahedronGeometry(1, 0), new MeshBasicMaterial({ color: 0xffffff }), 3000);
+    this.food.count = 0;
+    this.food.frustumCulled = false;
+    scene.add(this.food);
+
+    // Outils réutilisés à chaque image
+    this._m = new Matrix4();
+    this._q = new Quaternion();
+    this._p = new Vector3();
+    this._s = new Vector3();
+    this._c = new Color();
+    this._v = new Vector3();
+    this._ray = new Raycaster();
+    this._ndc = new Vector2();
+    this._ground = new Plane(UP, 0);
+    this.W = 1; this.H = 1; this.pxPerUnit = 1;
+  }
+
+  setWorldR(r) {
+    if (r === this.worldR) return;
+    this.worldR = r;
+    if (this.arena) {
+      this.scene.remove(this.arena.floor, this.arena.outside, this.arena.wall);
+    }
+    const tile = hexTile();
+    const floorTex = new CanvasTexture(tile);
+    floorTex.wrapS = floorTex.wrapT = RepeatWrapping;
+    floorTex.colorSpace = SRGBColorSpace;
+    floorTex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    floorTex.repeat.set((2 * r) / tile.width, (2 * r) / tile.height);
+    const floor = new Mesh(new CircleGeometry(r, 128), new MeshStandardMaterial({ map: floorTex, color: 0x7b8598, roughness: 0.95 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    const outside = new Mesh(new RingGeometry(r, r * 4, 128, 1), new MeshStandardMaterial({ color: 0x2a0b14, roughness: 1 }));
+    outside.rotation.x = -Math.PI / 2;
+    outside.position.y = -0.5;
+    const wall = new Mesh(
+      new CylinderGeometry(r, r, 36, 160, 1, true),
+      new MeshBasicMaterial({ color: 0xff3d5a, transparent: true, opacity: 0.42, side: DoubleSide, depthWrite: false }),
+    );
+    wall.position.y = 18;
+    this.scene.add(floor, outside, wall);
+    this.arena = { floor, outside, wall };
+  }
+
+  resize(W, H) {
+    this.W = W; this.H = H;
+    this.renderer.setSize(W, H, false);
+    this.camera.aspect = W / H;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // Place la caméra au-dessus de (cx, cy). zoom ~1 en jeu, plus grand = plus près.
+  setView(cx, cy, zoom) {
+    const { W, H } = this;
+    const halfMin = (800 * Math.min(W, H)) / Math.hypot(W, H) / zoom; // même surface visible qu'en 2D
+    const t = Math.tan((FOV * Math.PI) / 360);
+    const aspect = W / H;
+    const D = halfMin / (t * Math.min(aspect, 1 / Math.sin(TILT)));
+    const cam = this.camera;
+    cam.position.set(cx, D * Math.sin(TILT), cy + D * Math.cos(TILT));
+    cam.lookAt(cx, 0, cy);
+    cam.updateMatrixWorld();
+    this.scene.fog.near = D * 1.15;
+    this.scene.fog.far = D * 2.6;
+    this.sun.position.set(cx - 500, 1400, cy + 700);
+    this.sun.target.position.set(cx, 0, cy);
+    this.pxPerUnit = H / (2 * D * t);
+  }
+
+  // Met à jour toutes les instances pour l'image courante.
+  update(snakes, food, now, hidden) {
+    const m = this._m, q = this._q, pos = this._p, sc = this._s, col = this._c;
+    const counts = {};
+    for (const id in this.batches) counts[id] = { body: 0, extras: this.batches[id].extras.map(() => 0) };
+    const seen = new Set();
+
+    for (const s of snakes) {
+      const batch = this.batches[s.k] || this.batches.classic;
+      const skinId = this.batches[s.k] ? s.k : 'classic';
+      const cnt = counts[skinId];
+      const p = s.p, n = p.length / 2;
+      if (n < 2) continue;
+      const blink = (s.g && Math.floor(now / 110) % 2 === 0) || (hidden && hidden.has(s.i));
+      const bot = !!s.t;
+      const r = s.r;
+      const y0 = r * 0.62;
+
+      if (!blink) {
+        for (let k = 1; k < n; k++) {
+          if (cnt.body >= batch.body.instanceMatrix.count) break;
+          const x = p[k * 2], z = p[k * 2 + 1];
+          const yaw = Math.atan2(p[k * 2 - 1] - z, p[k * 2 - 2] - x);
+          const t = k / (n - 1);
+          const taper = t > 0.65 ? 1 - ((t - 0.65) / 0.35) * 0.62 : 1;
+          const rr = r * taper;
+          q.setFromAxisAngle(UP, -yaw);
+          pos.set(x, y0 * taper + (r - rr) * 0.1, z);
+          sc.set(rr, rr, rr);
+          m.compose(pos, q, sc);
+          batch.body.setMatrixAt(cnt.body, m);
+          batch.skin.bodyColor(s.h, bot, k, col);
+          if (s.b) col.lerp(WHITE, 0.22);
+          batch.body.setColorAt(cnt.body, col);
+          cnt.body++;
+
+          batch.extras.forEach((ex, j) => {
+            const d = ex.def;
+            if (k % d.every !== 0 || t > d.until) return;
+            if (cnt.extras[j] >= ex.mesh.instanceMatrix.count) return;
+            pos.set(x, y0 * taper + d.y * rr, z);
+            sc.set(rr * d.scale[0], rr * d.scale[1], rr * d.scale[2]);
+            m.compose(pos, q, sc);
+            ex.mesh.setMatrixAt(cnt.extras[j], m);
+            if (d.glow) ex.mesh.setColorAt(cnt.extras[j], col.setHSL(s.h / 360, 1, s.b ? 0.75 : 0.62));
+            cnt.extras[j]++;
+          });
+        }
+      }
+
+      // Tête
+      seen.add(s.i);
+      const key = `${skinId}:${s.h}:${bot ? 1 : 0}`;
+      let head = this.heads.get(s.i);
+      if (head && head.key !== key) { this.scene.remove(head.group); head = null; }
+      if (!head) {
+        head = { key, ...batch.skin.head(s.h, bot) };
+        this.scene.add(head.group);
+        this.heads.set(s.i, head);
+      }
+      head.group.visible = !blink;
+      head.group.position.set(p[0], y0, p[1]);
+      head.group.rotation.y = -s.a;
+      head.group.scale.setScalar(r);
+      if (head.animate) head.animate(now, s);
+    }
+
+    for (const [id, head] of this.heads) {
+      if (!seen.has(id)) { this.scene.remove(head.group); this.heads.delete(id); }
+    }
+    for (const id in this.batches) {
+      const b = this.batches[id];
+      b.body.count = counts[id].body;
+      b.body.instanceMatrix.needsUpdate = true;
+      if (b.body.instanceColor) b.body.instanceColor.needsUpdate = true;
+      b.extras.forEach((ex, j) => {
+        ex.mesh.count = counts[id].extras[j];
+        ex.mesh.instanceMatrix.needsUpdate = true;
+        if (ex.mesh.instanceColor) ex.mesh.instanceColor.needsUpdate = true;
+      });
+    }
+
+    // Nourriture : petites gemmes qui flottent et tournent
+    let fc = 0;
+    const cap = this.food.instanceMatrix.count;
+    for (let i = 0; i < food.length && fc < cap; i += 4) {
+      const x = food[i], z = food[i + 1], r = food[i + 2], h = food[i + 3];
+      const ph = now / 400 + i;
+      q.setFromAxisAngle(UP, ph * 0.6);
+      const k = r * 1.25 * (1 + 0.12 * Math.sin(ph));
+      pos.set(x, r * 1.4 + Math.sin(ph) * 2, z);
+      sc.set(k, k, k);
+      m.compose(pos, q, sc);
+      this.food.setMatrixAt(fc, m);
+      this.food.setColorAt(fc, col.setHSL(h / 360, 1, 0.62));
+      fc++;
+    }
+    this.food.count = fc;
+    this.food.instanceMatrix.needsUpdate = true;
+    if (this.food.instanceColor) this.food.instanceColor.needsUpdate = true;
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  // Point du sol (coordonnées du jeu) sous un point de l'écran, ou null.
+  screenToGround(sx, sy) {
+    this._ndc.set((sx / this.W) * 2 - 1, -(sy / this.H) * 2 + 1);
+    this._ray.setFromCamera(this._ndc, this.camera);
+    const hit = this._ray.ray.intersectPlane(this._ground, this._v);
+    return hit ? { x: hit.x, y: hit.z } : null;
+  }
+
+  // Position à l'écran d'un point du jeu à une hauteur donnée.
+  project(x, y, h = 0) {
+    const v = this._v.set(x, h, y).project(this.camera);
+    return { x: ((v.x + 1) / 2) * this.W, y: ((1 - v.y) / 2) * this.H, front: v.z < 1 };
+  }
+}
+
+const WHITE = new Color(0xffffff);
+
+// Tuile hexagonale du sol (même motif que l'ancienne version 2D)
+function hexTile() {
+  const s = 60, h = Math.round(Math.sqrt(3) * s);
+  const c = document.createElement('canvas');
+  c.width = s * 3; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0e1524';
+  g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = 'rgba(120,150,210,0.16)';
+  g.lineWidth = 3;
+  const hex = (cx, cy) => {
+    g.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i;
+      g.lineTo(cx + Math.cos(a) * s, cy + Math.sin(a) * s);
+    }
+    g.closePath();
+    g.stroke();
+  };
+  for (const [x, y] of [[0, 0], [s * 3, 0], [0, h], [s * 3, h], [s * 1.5, h / 2]]) hex(x, y);
+  return c;
+}

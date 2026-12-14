@@ -76,7 +76,7 @@ export class Room extends DurableObject {
           server.close(1000, 'full');
           return;
         }
-        const pl = this.game.addPlayer(cleanName(msg.name));
+        const pl = this.game.addPlayer(cleanName(msg.name), msg.skin);
         conn.pid = pl.id;
         this.clients.add(conn);
         server.send(JSON.stringify({ t: 'welcome', id: pl.id, room: this.code, worldR: C.WORLD_R, hue: pl.hue }));

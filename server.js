@@ -82,7 +82,7 @@ wss.on('connection', (ws) => {
         if (room.clients.size === 0) rooms.delete(code);
         return;
       }
-      const pl = room.game.addPlayer(cleanName(msg.name));
+      const pl = room.game.addPlayer(cleanName(msg.name), msg.skin);
       ws.room = room;
       ws.pid = pl.id;
       room.clients.add(ws);

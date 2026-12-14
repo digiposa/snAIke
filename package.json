@@ -10,7 +10,9 @@
     "start": "node server.js",
     "test": "node --test test/*.test.js",
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "build": "node scripts/build-client.js",
+    "prestart": "npm run build"
   },
   "license": "MIT",
   "dependencies": {
@@ -20,6 +22,8 @@
     "node": ">=18"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0",
     "wrangler": "^4.173.1"
   }
 }

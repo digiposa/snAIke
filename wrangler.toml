@@ -6,8 +6,8 @@ workers_dev = true
 preview_urls = false
 
 [build]
-command = "node scripts/build-assets.js"
-watch_dir = "public"
+command = "node scripts/build-client.js && node scripts/build-assets.js"
+watch_dir = "client"
 
 [[durable_objects.bindings]]
 name = "ROOMS"

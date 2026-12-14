@@ -44,8 +44,14 @@ npm test
   simulation à 30 Hz, envoi d'instantanés à 15 Hz limités à la zone visible de chaque joueur.
 - `src/game.js` : simulation autoritaire (déplacements, collisions via grille spatiale,
   nourriture, vagues, vies d'équipe, IA des bots qui chassent, mangent et évitent les obstacles).
-- `public/` : client Canvas 2D avec interpolation des instantanés, minimap, flèches vers les
-  coéquipiers hors écran, fil des éliminations.
+- `client/` : client du jeu, regroupé avec Three.js dans `public/client.js` par
+  `npm run build` (fait automatiquement par `npm start` et `npm run deploy`).
+  - `main.js` : menu (skin, solo / multijoueur), réseau, entrées, HUD, interpolation, minimap.
+  - `render3d.js` : arène 3D (caméra inclinée qui suit le joueur, ombres, corps des serpents
+    en instances pour rester fluide sur mobile).
+  - `skins.js` : skins Classique, Dragon et Robot construits par le code. Les modèles Tripo
+    (GLB) viendront remplacer les têtes et les segments, voir `docs/atelier-skins.html`.
+- `public/` : page HTML et styles du client.
 
 ## Déploiement (Cloudflare Workers)
 

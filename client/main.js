@@ -1,13 +1,18 @@
-'use strict';
+// Client du jeu : menu, réseau, entrées, HUD. Le rendu 3D est dans render3d.js.
+import { World3D } from './render3d.js';
+import { SKIN_LIST } from './skins.js';
+
 (() => {
   const $ = (id) => document.getElementById(id);
-  const canvas = $('game');
+  const canvas = $('game'); // calque 2D par-dessus la 3D : noms, particules, flèches
   const ctx = canvas.getContext('2d');
   const mini = $('minimap');
   const mctx = mini.getContext('2d');
 
   const INTERP_DELAY = 110; // ms de retard volontaire pour lisser
+  const GAME_ZOOM = 1.9; // caméra 3D plus proche qu'en 2D pour bien voir les skins
   const isTouch = matchMedia('(pointer: coarse)').matches;
+  const world = new World3D($('gl'), { lowPower: isTouch });
 
   let ws = null;
   let myPid = 0;
@@ -21,7 +26,6 @@
   const cam = { x: 0, y: 0, zoom: 1 };
   let lastPhase = null;
   let particles = [];
-  let gridPattern = null;
 
   // ---------- Menu ----------
 
@@ -30,6 +34,23 @@
   $('room').value = (params.get('room') || '').toUpperCase();
   $('newRoom').onclick = () => { $('room').value = randomCode(); };
   $('play').onclick = start;
+
+  let skin = 'dragon';
+  try { skin = localStorage.getItem('snakecoop.skin') || skin; } catch { /* stockage indisponible */ }
+  if (!SKIN_LIST.some((k) => k.id === skin)) skin = 'classic';
+  $('skins').innerHTML = SKIN_LIST.map((k) =>
+    `<button type="button" class="skinBtn" data-skin="${k.id}">${k.label}</button>`).join('');
+  function showSkin() {
+    for (const b of $('skins').children) b.classList.toggle('active', b.dataset.skin === skin);
+  }
+  $('skins').onclick = (e) => {
+    const b = e.target.closest('[data-skin]');
+    if (!b) return;
+    skin = b.dataset.skin;
+    try { localStorage.setItem('snakecoop.skin', skin); } catch { /* stockage indisponible */ }
+    showSkin();
+  };
+  showSkin();
   $('playSolo').onclick = startSolo;
   $('tabSolo').onclick = () => setMode('solo');
   $('tabMulti').onclick = () => setMode('multi');
@@ -86,7 +107,7 @@
   function connect(name, room) {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/ws?room=${encodeURIComponent(room)}`);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room, skin }));
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = () => {
       setBusy(false);
@@ -133,17 +154,17 @@
 
   // ---------- Entrées ----------
 
-  const input = { angle: 0, boost: false, kbBoost: false, ptrBoost: false, touchBoost: false, keys: new Set(), useKeys: false };
+  const input = { angle: 0, px: 0, py: 0, hasPtr: false, boost: false, kbBoost: false, ptrBoost: false, touchBoost: false, keys: new Set(), useKeys: false };
   let lastSent = { a: 99, b: null, t: 0 };
 
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'touch' && !e.isPrimary) return;
     input.useKeys = false;
-    input.angle = Math.atan2(e.clientY - H / 2, e.clientX - W / 2);
+    input.px = e.clientX; input.py = e.clientY; input.hasPtr = true;
   });
   canvas.addEventListener('pointerdown', (e) => {
     input.useKeys = false;
-    input.angle = Math.atan2(e.clientY - H / 2, e.clientX - W / 2);
+    input.px = e.clientX; input.py = e.clientY; input.hasPtr = true;
     if (e.pointerType === 'mouse' && e.button === 0) input.ptrBoost = true;
   });
   addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') input.ptrBoost = false; });
@@ -302,91 +323,26 @@
     W = innerWidth; H = innerHeight;
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
+    world.resize(W, H);
   }
   addEventListener('resize', resize);
   resize();
 
-  function makeGridPattern() {
-    const s = 60, h = Math.sqrt(3) * s;
-    const c = document.createElement('canvas');
-    c.width = s * 3; c.height = Math.round(h);
-    const g = c.getContext('2d');
-    g.strokeStyle = 'rgba(120,150,210,0.07)';
-    g.lineWidth = 2;
-    const hex = (cx, cy) => {
-      g.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = Math.PI / 3 * i;
-        g.lineTo(cx + Math.cos(a) * s, cy + Math.sin(a) * s);
-      }
-      g.closePath(); g.stroke();
-    };
-    for (const [x, y] of [[0, 0], [s * 3, 0], [0, h], [s * 3, h], [s * 1.5, h / 2]]) hex(x, y);
-    return ctx.createPattern(c, 'repeat');
+  // Serpent de démonstration derrière le menu : aperçu du skin choisi
+  const demoFood = [];
+  for (let i = 0; i < 70; i++) {
+    const a = Math.random() * Math.PI * 2, d = 150 + Math.random() * 650;
+    demoFood.push(Math.cos(a) * d, Math.sin(a) * d, 4 + Math.floor(Math.random() * 4), Math.floor(Math.random() * 360));
   }
-
-  function snakePath(p) {
-    const n = p.length / 2;
-    ctx.beginPath();
-    ctx.moveTo(p[(n - 1) * 2], p[(n - 1) * 2 + 1]);
-    for (let i = n - 2; i > 0; i--) {
-      const x = p[i * 2], y = p[i * 2 + 1];
-      const mx = (x + p[(i - 1) * 2]) / 2, my = (y + p[(i - 1) * 2 + 1]) / 2;
-      ctx.quadraticCurveTo(x, y, mx, my);
+  function demoSnake(now) {
+    const RX = 420, RY = 230, r = 24, n = 44, du = 0.058, u0 = now / 2400;
+    const p = [];
+    for (let k = 0; k < n; k++) {
+      const u = u0 - k * du;
+      p.push(Math.cos(u) * RX, Math.sin(u) * RY);
     }
-    ctx.lineTo(p[0], p[1]);
-  }
-
-  function drawSnake(s, isMe, now) {
-    const p = s.p;
-    if (p.length < 2) return;
-    const r = s.r, h = s.h;
-    const ally = !s.t;
-    ctx.save();
-    if (s.g) ctx.globalAlpha = 0.45 + 0.25 * Math.sin(now / 90);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    snakePath(p);
-    if (s.b) {
-      ctx.strokeStyle = `hsla(${h},100%,65%,0.28)`;
-      ctx.lineWidth = r * 2 + 18;
-      ctx.stroke();
-    }
-    ctx.strokeStyle = ally ? `hsl(${h},55%,22%)` : `hsl(${h},70%,18%)`;
-    ctx.lineWidth = r * 2 + 4;
-    ctx.stroke();
-    ctx.strokeStyle = `hsl(${h},78%,${ally ? 52 : 46}%)`;
-    ctx.lineWidth = r * 2;
-    ctx.stroke();
-    ctx.setLineDash([r * 0.9, r * 1.5]);
-    ctx.strokeStyle = `hsl(${h},90%,${ally ? 68 : 60}%)`;
-    ctx.lineWidth = r * 1.2;
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Tête et yeux
-    const hx = p[0], hy = p[1], a = s.a;
-    ctx.fillStyle = `hsl(${h},78%,${ally ? 56 : 48}%)`;
-    ctx.beginPath(); ctx.arc(hx, hy, r * 1.05, 0, Math.PI * 2); ctx.fill();
-    const look = isMe ? input.angle : a;
-    for (const side of [-1, 1]) {
-      const ex = hx + Math.cos(a) * r * 0.45 + Math.cos(a + side * Math.PI / 2) * r * 0.48;
-      const ey = hy + Math.sin(a) * r * 0.45 + Math.sin(a + side * Math.PI / 2) * r * 0.48;
-      ctx.fillStyle = '#fff';
-      ctx.beginPath(); ctx.arc(ex, ey, r * 0.36, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = s.t ? '#a00' : '#111';
-      ctx.beginPath(); ctx.arc(ex + Math.cos(look) * r * 0.15, ey + Math.sin(look) * r * 0.15, r * 0.2, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  function drawName(s, isMe) {
-    const fs = 13 / cam.zoom;
-    ctx.font = `600 ${fs}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = s.t ? 'rgba(255,140,140,0.85)' : isMe ? '#fff' : 'rgba(150,255,205,0.95)';
-    const label = s.t ? s.n : (isMe ? s.n : `★ ${s.n}`);
-    ctx.fillText(label, s.p[0], s.p[1] - s.r - 10 / cam.zoom);
+    const a = Math.atan2(Math.cos(u0) * RY, -Math.sin(u0) * RX);
+    return { i: -1, n: '', h: 195, k: skin, r, a, b: 0, t: 0, g: 0, p };
   }
 
   let lastFrame = performance.now();
@@ -394,15 +350,9 @@
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
     lastFrame = now;
-    updateInput(dt);
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#0a0e17';
-    ctx.fillRect(0, 0, W, H);
-    if (!gridPattern) gridPattern = makeGridPattern();
 
     const st = latest ? interpolated(now) : null;
-    let mine = null;
+    let mine = null, snakes, food;
     if (st) {
       mine = st.snakes.find((s) => s.i === st.me.s) || null;
       if (mine) { cam.x = mine.p[0]; cam.y = mine.p[1]; } else {
@@ -412,46 +362,37 @@
       const r = mine ? mine.r : 12;
       const targetZoom = Math.max(0.7, Math.min(1, 1 - (r - 12) * 0.012));
       cam.zoom += (targetZoom - cam.zoom) * Math.min(1, dt * 2);
+      snakes = st.snakes; food = st.food;
+      if (worldR !== world.worldR) world.setWorldR(worldR);
     } else {
-      cam.x = Math.cos(now / 8000) * 600; cam.y = Math.sin(now / 8000) * 600;
+      cam.x = 0; cam.y = 0; cam.zoom = 1.1;
+      snakes = [demoSnake(now)]; food = demoFood;
     }
-    const scale = cam.zoom * Math.hypot(W, H) / 2 / 800;
 
-    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (W / 2 - cam.x * scale), dpr * (H / 2 - cam.y * scale));
-    const vw = W / scale / 2, vh = H / scale / 2;
+    world.setView(cam.x, cam.y, st ? cam.zoom * GAME_ZOOM : cam.zoom);
+    // Viser : direction entre la tête et le point du sol sous le pointeur
+    if (mine && input.hasPtr && !input.useKeys) {
+      const g = world.screenToGround(input.px, input.py);
+      if (g) input.angle = Math.atan2(g.y - mine.p[1], g.x - mine.p[0]);
+    }
+    updateInput(dt);
 
-    // Fond
-    ctx.fillStyle = gridPattern;
-    ctx.fillRect(cam.x - vw, cam.y - vh, vw * 2, vh * 2);
-    // Hors-zone
-    ctx.beginPath();
-    ctx.rect(cam.x - vw, cam.y - vh, vw * 2, vh * 2);
-    ctx.arc(0, 0, worldR, 0, Math.PI * 2, true);
-    ctx.fillStyle = 'rgba(255,40,70,0.12)';
-    ctx.fill('evenodd');
-    ctx.beginPath();
-    ctx.arc(0, 0, worldR, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,70,90,0.7)';
-    ctx.lineWidth = 8;
-    ctx.stroke();
+    world.update(snakes, food, now);
+    world.render();
 
+    // Calque 2D
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.textAlign = 'center';
     if (st) {
-      // Nourriture
-      const f = st.food;
-      const pulse = now / 300;
-      for (let i = 0; i < f.length; i += 4) {
-        const x = f[i], y = f[i + 1], r = f[i + 2], h = f[i + 3];
-        const k = 1 + 0.15 * Math.sin(pulse + i);
-        ctx.fillStyle = `hsla(${h},100%,60%,0.18)`;
-        ctx.beginPath(); ctx.arc(x, y, r * 2.2 * k, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = `hsl(${h},100%,66%)`;
-        ctx.beginPath(); ctx.arc(x, y, r * k, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '600 13px system-ui, sans-serif';
+      for (const s of st.snakes) {
+        const isMe = s.i === st.me.s;
+        const pr = world.project(s.p[0], s.p[1], s.r * 2.6);
+        if (!pr.front) continue;
+        ctx.fillStyle = s.t ? 'rgba(255,140,140,0.9)' : isMe ? '#fff' : 'rgba(150,255,205,0.95)';
+        ctx.fillText(s.t || isMe ? s.n : `★ ${s.n}`, pr.x, pr.y);
       }
-
-      // Serpents : le mien en dernier pour qu'il soit au-dessus
-      const sorted = st.snakes.slice().sort((a, b) => (a.i === st.me.s) - (b.i === st.me.s));
-      for (const s of sorted) drawSnake(s, s.i === st.me.s, now);
-      for (const s of sorted) drawName(s, s.i === st.me.s);
     }
 
     // Particules
@@ -460,19 +401,21 @@
       p.vx *= 0.94; p.vy *= 0.94;
       p.life -= dt * 1.4;
       if (p.life <= 0) continue;
+      const pr = world.project(p.x, p.y, 12 + (1 - p.life) * 30);
+      if (!pr.front) continue;
       ctx.fillStyle = `hsla(${p.hue},100%,65%,${p.life})`;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(pr.x, pr.y, p.r * world.pxPerUnit, 0, Math.PI * 2); ctx.fill();
     }
     particles = particles.filter((p) => p.life > 0);
 
-    // Flèches vers les coéquipiers hors écran
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (st) {
+      // Flèches vers les coéquipiers hors écran
       for (const [pid, name, x, y, hue] of st.team.al) {
         if (pid === myPid) continue;
-        const sx = W / 2 + (x - cam.x) * scale, sy = H / 2 + (y - cam.y) * scale;
-        if (sx > 0 && sx < W && sy > 0 && sy < H) continue;
-        const a = Math.atan2(sy - H / 2, sx - W / 2);
+        const pr = world.project(x, y, 0);
+        if (pr.front && pr.x > 0 && pr.x < W && pr.y > 0 && pr.y < H) continue;
+        let a = Math.atan2(pr.y - H / 2, pr.x - W / 2);
+        if (!pr.front) a += Math.PI;
         const m = 40;
         const k = Math.min((W / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - m) / Math.abs(Math.sin(a) || 1e-6));
         const ax = W / 2 + Math.cos(a) * k, ay = H / 2 + Math.sin(a) * k;
@@ -482,7 +425,6 @@
         ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -9); ctx.lineTo(-8, 9); ctx.closePath(); ctx.fill();
         ctx.restore();
         ctx.font = '600 12px system-ui, sans-serif';
-        ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(200,255,230,0.9)';
         const dist = Math.round(Math.hypot(x - cam.x, y - cam.y) / 10);
         ctx.fillText(`${name} · ${dist}m`, ax - Math.cos(a) * 26, ay - Math.sin(a) * 26 + 4);

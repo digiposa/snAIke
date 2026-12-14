@@ -32,6 +32,7 @@ const BOT_NAMES = [
   'Vipère', 'Cobra', 'Mamba', 'Crotale', 'Anaconda', 'Boa', 'Aspic', 'Taïpan',
   'Naja', 'Couleuvre', 'Basilic', 'Python', 'Héloderme', 'Sidewinder', 'Krait',
 ];
+const SKINS = ['classic', 'dragon', 'robot'];
 const PLAYER_HUES = [195, 130, 55, 265, 165, 220, 95, 240];
 
 const TAU = Math.PI * 2;
@@ -72,6 +73,7 @@ class Snake {
     this.id = id;
     this.name = opts.name;
     this.hue = opts.hue;
+    this.skin = opts.skin || 'classic';
     this.isBot = !!opts.isBot;
     this.playerId = opts.playerId || 0;
     this.mass = opts.mass;
@@ -142,12 +144,12 @@ class Game {
     this.rebuildGrid();
   }
 
-  addPlayer(name) {
+  addPlayer(name, skin) {
     const id = this.nextId++;
     const used = new Set([...this.players.values()].map((p) => p.hue));
     const hue = PLAYER_HUES.find((h) => !used.has(h)) ?? Math.floor(this.rng() * 360);
     const pl = {
-      id, name, hue, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
+      id, name, hue, skin: SKINS.includes(skin) ? skin : 'classic', snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
       lastX: 0, lastY: 0, inputAngle: 0, inputBoost: false,
     };
     this.players.set(id, pl);
@@ -218,7 +220,7 @@ class Game {
     }
     const angle = Math.atan2(-pos.y, -pos.x) + (this.rng() - 0.5);
     const s = new Snake(this.nextId++, {
-      name: pl.name, hue: pl.hue, playerId: pl.id, mass: C.START_MASS,
+      name: pl.name, hue: pl.hue, skin: pl.skin, playerId: pl.id, mass: C.START_MASS,
       x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST,
     });
     pl.inputAngle = angle;
@@ -578,7 +580,7 @@ class Game {
         p.push(Math.round(s.parts[i].x), Math.round(s.parts[i].y));
       }
       out.set(s.id, {
-        i: s.id, n: s.name, h: s.hue, r: Math.round(s.r * 10) / 10,
+        i: s.id, n: s.name, h: s.hue, k: s.skin, r: Math.round(s.r * 10) / 10,
         a: Math.round(s.angle * 100) / 100, b: s.boosting ? 1 : 0,
         t: s.isBot ? 1 : 0, g: s.isGhost(this.time) ? 1 : 0, p,
       });
@@ -640,4 +642,4 @@ class Game {
   }
 }
 
-module.exports = { Game, Snake, C, radiusFor, normAngle };
+module.exports = { Game, Snake, C, SKINS, radiusFor, normAngle };

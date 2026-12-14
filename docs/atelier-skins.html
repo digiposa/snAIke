@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atelier des skins snAIke</title>
+<meta name="claude:search" content="Guide illustré pour créer des skins 3D de serpent avec Tripo pour le jeu snAIke. On y trouve la liste des prompts à copier pour les skins dragon et robot (tête, corps, queue, ailes), les réglages d'export GLB, les noms de fichiers attendus et un générateur de prompt pour inventer ses propres skins. Ambiance arène de jeu de nuit, vert menthe, rouge dragon et cyan robot.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0e17;--bg2:#111829;--card:#161f33;--line:#263252;--ink:#e8ecf5;--mute:#9aa6c0;--mint:#4be3a4;--dragon:#e8513a;--gold:#f2c14e;--robot:#38d6f5}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Fredoka,system-ui,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(36px,6vw,52px)}
+h2{font-size:clamp(28px,4vw,38px);margin-bottom:10px}
+h3{font-size:22px}
+p{margin:0 0 12px;max-width:68ch}
+a{color:var(--mint)}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+nav{position:sticky;top:0;z-index:5;background:rgba(10,14,23,.92);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+nav .wrap{display:flex;gap:6px;align-items:center;padding:10px max(5vw,16px);overflow-x:auto}
+nav b{font-family:Fredoka,sans-serif;font-size:20px;margin-right:12px;flex:none}
+nav b span{color:var(--mint)}
+nav a{flex:none;color:var(--mute);text-decoration:none;padding:10px 12px;border-radius:10px;font-weight:600;font-size:15px}
+nav a:hover,nav a:focus-visible{color:var(--ink);background:var(--card)}
+.hero{background:radial-gradient(ellipse at 70% 40%,#16314a 0,var(--bg) 65%);padding-top:clamp(24px,4vw,48px)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(16px,4vw,48px);align-items:center}
+.hero p{color:var(--mute);font-size:17px}
+.hero svg{width:100%;height:auto;display:block}
+.lead{font-size:18px!important;color:var(--ink)!important}
+.pill{display:inline-block;padding:4px 12px;border-radius:99px;background:var(--card);border:1px solid var(--line);color:var(--mint);font-weight:600;font-size:14px;margin-bottom:14px}
+.cta{display:inline-flex;align-items:center;min-height:44px;padding:10px 18px;border-radius:12px;background:var(--mint);color:#06261a;font-weight:700;text-decoration:none;margin-top:8px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:20px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.step i{display:flex;width:36px;height:36px;border-radius:50%;background:var(--mint);color:#06261a;font:700 18px Fredoka,sans-serif;align-items:center;justify-content:center;margin-bottom:10px;font-style:normal}
+.step h3{font-size:19px;margin-bottom:6px}
+.step p{color:var(--mute);font-size:15px;margin:0}
+.skin{border-top:1px solid var(--line)}
+.skin.dragon{background:linear-gradient(180deg,#1d0f12 0,var(--bg) 70%)}
+.skin.robot{background:linear-gradient(180deg,#0c1b24 0,var(--bg) 70%)}
+.skinhead{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.skinhead svg{width:92px;height:92px;flex:none}
+.skinhead p{color:var(--mute);margin:6px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.card header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.card h3{font-size:20px}
+.file{font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gold);background:#0e1422;padding:4px 8px;border-radius:8px}
+.robot .file{color:var(--robot)}
+.card .why{color:var(--mute);font-size:15px;margin:0}
+.card pre{margin:0;background:#0b111d;border:1px solid var(--line);border-radius:12px;padding:12px;white-space:pre-wrap;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#d7def0}
+button{font:600 15px Inter,system-ui,sans-serif;min-height:44px;padding:8px 16px;border-radius:12px;border:0;background:var(--mint);color:#06261a;cursor:pointer;align-self:flex-start}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.opt{font-size:13px;color:var(--mute);font-weight:600;border:1px solid var(--line);border-radius:99px;padding:2px 10px}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-top:16px}
+.rule{border-left:4px solid var(--mint);padding:6px 0 6px 14px}
+.rule b{display:block;font-size:17px;margin-bottom:2px}
+.rule span{color:var(--mute);font-size:15px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:520px;margin-top:12px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:15px}
+th{color:var(--mute);font-weight:600}
+td code{color:var(--gold);font-size:14px}
+.maker{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px;margin-top:16px}
+.form{display:grid;gap:12px}
+label{display:grid;gap:6px;font-weight:600;font-size:15px}
+input,select{font:16px Inter,system-ui,sans-serif;color:var(--ink);background:#0e1422;border:1px solid var(--line);border-radius:12px;padding:11px 12px;min-height:44px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:500}
+.check li{margin-bottom:8px}
+.check{padding-left:20px;max-width:70ch}
+footer{border-top:1px solid var(--line);color:var(--mute);font-size:15px}
+@media(max-width:760px){.hero .wrap,.maker{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.tongue{animation:flick 2.4s infinite}@keyframes flick{0%,80%,100%{transform:scaleX(0)}88%{transform:scaleX(1)}}}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <b>snAI<span>ke</span></b>
+  <a href="#etapes">Étapes</a>
+  <a href="#dragon">Dragon</a>
+  <a href="#robot">Robot</a>
+  <a href="#reglages">Réglages</a>
+  <a href="#fichiers">Fichiers</a>
+  <a href="#inventer">Inventer un skin</a>
+</div></nav>
+
+<header class="band hero"><div class="wrap">
+  <div>
+    <span class="pill">Atelier des skins</span>
+    <h1>Fabrique tes serpents 3D avec Tripo</h1>
+    <p class="lead">Chaque skin est fait de quatre pièces : une tête, un morceau de corps répété des dizaines de fois, un bout de queue et, si tu veux, un accessoire.</p>
+    <p>Copie un prompt ci-dessous, génère le modèle dans Tripo, télécharge-le en GLB et envoie-le à Claude dans le chat. Il l'ajoute au jeu.</p>
+    <a class="cta" href="https://snaike.digiposa-pro.workers.dev">Jouer à snAIke</a>
+  </div>
+  <svg viewBox="0 0 560 360" role="img" aria-label="Un serpent dragon et un serpent robot dans l'arène">
+    <defs>
+      <radialGradient id="ar" cx=".5" cy=".55" r=".6"><stop offset="0" stop-color="#1a2a44"/><stop offset="1" stop-color="#0a0e17"/></radialGradient>
+      <linearGradient id="dg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a55"/><stop offset="1" stop-color="#b8261c"/></linearGradient>
+      <linearGradient id="rg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2e8f2"/><stop offset="1" stop-color="#6d7891"/></linearGradient>
+    </defs>
+    <ellipse cx="280" cy="200" rx="270" ry="150" fill="url(#ar)"/>
+    <ellipse cx="280" cy="200" rx="262" ry="144" fill="none" stroke="#ff4660" stroke-opacity=".55" stroke-width="3"/>
+    <g fill="#4be3a4"><circle cx="120" cy="250" r="6"/><circle cx="420" cy="120" r="5" fill="#38d6f5"/><circle cx="300" cy="300" r="6" fill="#f2c14e"/><circle cx="200" cy="120" r="4" fill="#ff7ab8"/><circle cx="470" cy="260" r="5"/></g>
+    <!-- ombres -->
+    <g fill="#000" opacity=".35"><ellipse cx="190" cy="236" rx="120" ry="16"/><ellipse cx="380" cy="186" rx="110" ry="14"/></g>
+    <!-- serpent dragon -->
+    <g>
+      <g fill="url(#dg)" stroke="#6e1410" stroke-width="2">
+        <circle cx="80" cy="222" r="12"/><circle cx="100" cy="214" r="15"/><circle cx="124" cy="208" r="18"/><circle cx="150" cy="208" r="20"/><circle cx="176" cy="214" r="21"/><circle cx="202" cy="220" r="21"/><circle cx="228" cy="218" r="21"/>
+      </g>
+      <g fill="#f2c14e"><path d="M96 200l5-14 6 13z"/><path d="M120 192l6-16 7 15z"/><path d="M146 190l7-17 7 16z"/><path d="M172 196l7-17 7 16z"/><path d="M198 202l7-17 7 16z"/><path d="M66 224l-20-8 6 14-6 10z"/></g>
+      <path d="M232 196c10-30 50-36 60-22-24 0-40 10-48 26z" fill="#c33a22" stroke="#6e1410" stroke-width="2"/>
+      <ellipse cx="262" cy="212" rx="34" ry="24" fill="url(#dg)" stroke="#6e1410" stroke-width="2"/>
+      <ellipse cx="290" cy="218" rx="20" ry="13" fill="#e0533a" stroke="#6e1410" stroke-width="2"/>
+      <path d="M248 192c-4-18-16-28-28-30 10 10 14 20 16 32z" fill="#f2c14e" stroke="#8a5a10" stroke-width="2"/>
+      <path d="M266 190c2-18 12-30 24-34-6 12-8 22-10 34z" fill="#f2c14e" stroke="#8a5a10" stroke-width="2"/>
+      <circle cx="270" cy="204" r="8" fill="#ffd23f"/><rect x="268.5" y="198" width="3" height="12" rx="1.5" fill="#1a0a05"/>
+      <circle cx="302" cy="214" r="2" fill="#5a120c"/>
+      <path class="tongue" style="transform-origin:308px 222px" d="M308 222h18l5-4m-5 4 5 4" stroke="#ff4f7a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    </g>
+    <!-- serpent robot -->
+    <g>
+      <g fill="url(#rg)" stroke="#3a4359" stroke-width="2">
+        <circle cx="490" cy="150" r="11"/><circle cx="472" cy="158" r="14"/><circle cx="450" cy="164" r="17"/><circle cx="426" cy="166" r="18"/><circle cx="402" cy="164" r="19"/><circle cx="378" cy="160" r="19"/>
+      </g>
+      <g fill="none" stroke="#38d6f5" stroke-width="4"><path d="M450 148v32"/><path d="M402 146v36"/></g>
+      <rect x="318" y="138" width="58" height="44" rx="12" fill="url(#rg)" stroke="#3a4359" stroke-width="2"/>
+      <rect x="312" y="150" width="30" height="12" rx="6" fill="#38d6f5"/>
+      <path d="M352 138v-18" stroke="#3a4359" stroke-width="3"/><circle cx="352" cy="116" r="6" fill="#38d6f5"/>
+      <g fill="#3a4359"><circle cx="366" cy="148" r="2.5"/><circle cx="366" cy="172" r="2.5"/></g>
+      <rect x="322" y="170" width="30" height="6" rx="3" fill="#3a4359"/>
+    </g>
+  </svg>
+</div></header>
+
+<section id="etapes" class="band"><div class="wrap">
+  <h2>Comment ça marche</h2>
+  <p>Compte environ cinq minutes par pièce. Le plus long, c'est de choisir la meilleure version parmi celles que Tripo propose.</p>
+  <div class="steps" id="steps"></div>
+</div></section>
+
+<section id="dragon" class="band skin dragon"><div class="wrap">
+  <div class="skinhead">
+    <svg viewBox="0 0 92 92" aria-hidden="true"><circle cx="46" cy="46" r="44" fill="#2a1216"/><ellipse cx="44" cy="54" rx="26" ry="19" fill="#e8513a"/><ellipse cx="64" cy="58" rx="14" ry="10" fill="#f06a4a"/><path d="M30 40c-4-14-12-20-20-22 6 8 9 16 10 26zM48 38c2-14 10-22 18-25-4 9-6 17-7 27z" fill="#f2c14e"/><circle cx="50" cy="50" r="6" fill="#ffd23f"/><rect x="49" y="45" width="2.4" height="10" rx="1.2" fill="#1a0a05"/></svg>
+    <div><h2>Skin Dragon</h2><p>Écailles rouge feu, cornes et piques dorées, petites ailes. Couleurs modifiables dans le prompt.</p></div>
+  </div>
+  <div class="grid" id="dragonCards"></div>
+</div></section>
+
+<section id="robot" class="band skin robot"><div class="wrap">
+  <div class="skinhead">
+    <svg viewBox="0 0 92 92" aria-hidden="true"><circle cx="46" cy="46" r="44" fill="#0f2430"/><rect x="18" y="32" width="56" height="40" rx="11" fill="#c9d1de"/><rect x="14" y="44" width="34" height="11" rx="5.5" fill="#38d6f5"/><path d="M52 32V18" stroke="#5a6580" stroke-width="3"/><circle cx="52" cy="15" r="5" fill="#38d6f5"/><rect x="22" y="62" width="26" height="5" rx="2.5" fill="#5a6580"/><circle cx="66" cy="40" r="2.5" fill="#5a6580"/><circle cx="66" cy="64" r="2.5" fill="#5a6580"/></svg>
+    <div><h2>Skin Robot</h2><p>Métal argenté et gris foncé, visière et anneaux lumineux cyan, antenne qui clignote.</p></div>
+  </div>
+  <div class="grid" id="robotCards"></div>
+</div></section>
+
+<section id="reglages" class="band"><div class="wrap">
+  <h2>Réglages dans Tripo</h2>
+  <p>Les noms exacts des options peuvent changer selon la version de Tripo. L'idée reste la même : un modèle léger, texturé, en un seul morceau.</p>
+  <div class="rules" id="rules"></div>
+</div></section>
+
+<section id="fichiers" class="band" style="background:var(--bg2)"><div class="wrap">
+  <h2>Noms de fichiers à envoyer</h2>
+  <p>Renomme chaque fichier avant de l'envoyer dans le chat : Claude saura tout de suite où le placer dans le jeu.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Pièce</th><th>Dragon</th><th>Robot</th><th>Obligatoire ?</th></tr></thead>
+    <tbody id="files"></tbody>
+  </table></div>
+  <h3 style="margin-top:28px">Avant d'envoyer, vérifie</h3>
+  <ul class="check" id="check"></ul>
+</div></section>
+
+<section id="inventer" class="band"><div class="wrap">
+  <h2>Invente ton propre skin</h2>
+  <p>Choisis un thème et des couleurs, le prompt s'écrit tout seul. Les prompts sont en anglais, Tripo les comprend mieux comme ça.</p>
+  <div class="maker">
+    <div class="form">
+      <label for="theme">Thème (en anglais si possible)
+        <input id="theme" value="lava" autocomplete="off">
+      </label>
+      <div class="chips" id="ideas"></div>
+      <label for="colors">Couleurs
+        <input id="colors" value="glowing orange cracks on black volcanic rock" autocomplete="off">
+      </label>
+      <label for="part">Pièce
+        <select id="part">
+          <option value="head">Tête</option>
+          <option value="body">Morceau de corps</option>
+          <option value="tail">Bout de queue</option>
+        </select>
+      </label>
+      <label for="extra">Détail en plus (facultatif)
+        <input id="extra" value="small flames on top" autocomplete="off">
+      </label>
+    </div>
+    <div class="card">
+      <header><h3>Ton prompt</h3><span class="file" id="mkFile"></span></header>
+      <pre id="mkOut"></pre>
+      <button id="mkCopy" type="button">Copier le prompt</button>
+    </div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <p>snAIke, jeu de serpents coopératif. Les modèles que tu envoies sont ajoutés au jeu puis mis en ligne sur <a href="https://snaike.digiposa-pro.workers.dev">snaike.digiposa-pro.workers.dev</a>.</p>
+</div></footer>
+
+<script>
+{
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const END = 'isolated single object, centered, no base, no ground, no background, clean hand-painted texture, low poly game asset';
+
+const steps = [
+  ['Ouvre Tripo', 'Va dans « Text to 3D ». Pour partir d’un dessin, prends « Image to 3D » et envoie une photo du dessin.'],
+  ['Colle un prompt', 'Copie un des prompts ci-dessous. Tu peux changer les couleurs ou ajouter un détail.'],
+  ['Choisis la meilleure', 'Génère, compare les versions proposées et garde celle qui ressemble le plus à un jouet de jeu vidéo.'],
+  ['Exporte en GLB', 'Format GLB, avec la texture, en version légère (low poly). Voir les réglages plus bas.'],
+  ['Envoie à Claude', 'Renomme le fichier comme dans le tableau et glisse-le dans le chat Claude Code.'],
+];
+document.getElementById('steps').innerHTML = steps.map(([t, d], i) =>
+  `<div class="step"><i>${i + 1}</i><h3>${t}</h3><p>${d}</p></div>`).join('');
+
+const dragon = [
+  { part: 'Tête', file: 'dragon-head.glb', why: 'La pièce la plus visible. Bouche fermée, sans cou : le corps se branche derrière.',
+    p: `Stylized cartoon dragon head for a snake video game, cute but fierce, big yellow eyes with slit pupils, two curved golden horns pointing backwards, small golden spikes on top of the head, fiery red scales, short rounded snout with nostrils, mouth closed, no neck, no body, ${END}` },
+  { part: 'Morceau de corps', file: 'dragon-body.glb', why: 'Répété des dizaines de fois à la suite : il doit être court, rond et pareil devant et derrière.',
+    p: `Single body segment of a cartoon dragon snake, short rounded cylinder shape like a thick disc, fiery red scales on top and sides, golden belly plates underneath, one small golden dorsal spike on top, symmetrical front and back, ${END}` },
+  { part: 'Bout de queue', file: 'dragon-tail.glb', why: 'Termine le serpent. La partie large se colle au dernier morceau de corps.',
+    p: `Cartoon dragon tail tip, short and tapered, fiery red scales, golden arrow-shaped spade at the end, wide round base on one side, ${END}` },
+  { part: 'Ailes', file: 'dragon-wings.glb', why: 'Posées sur le dos, juste derrière la tête. Elles battront pendant le jeu.', opt: true,
+    p: `Pair of small cartoon dragon wings, bat-like membrane, red with golden bones, spread open, symmetrical, seen from the front, ${END}` },
+];
+const robot = [
+  { part: 'Tête', file: 'robot-head.glb', why: 'Forme de casque arrondi, la visière doit regarder vers l’avant.',
+    p: `Stylized cartoon robot snake head for a video game, rounded metal helmet shape, glowing cyan visor strip as eyes, small antenna with a glowing cyan ball on top, visible bolts and panel lines, brushed silver and dark gray metal, mouth plate closed, no neck, no body, ${END}` },
+  { part: 'Morceau de corps', file: 'robot-body.glb', why: 'Un anneau mécanique, répété tout le long du serpent.',
+    p: `Single mechanical body segment of a robot snake, short rounded metal cylinder, glowing cyan ring around the middle, silver and dark gray armor panels, small bolts, symmetrical front and back, ${END}` },
+  { part: 'Bout de queue', file: 'robot-tail.glb', why: 'Une pointe en plaques métalliques avec une petite lumière.',
+    p: `Robot snake tail tip, short tapered metal cone made of overlapping plates, small glowing cyan light at the tip, silver and dark gray metal, wide round base on one side, ${END}` },
+  { part: 'Réacteur', file: 'robot-jet.glb', why: 'Petit propulseur sur le dos qui s’allume quand on accélère.', opt: true,
+    p: `Small cartoon jet thruster backpack for a robot snake, rounded silver metal with a glowing cyan nozzle, compact, ${END}` },
+];
+const cards = (list) => list.map((c, i) => `
+  <article class="card">
+    <header><h3>${c.part}</h3><span class="file">${c.file}</span></header>
+    ${c.opt ? '<span class="opt" style="align-self:flex-start">Facultatif</span>' : ''}
+    <p class="why">${c.why}</p>
+    <pre>${esc(c.p)}</pre>
+    <button type="button" data-copy="${esc(c.p)}">Copier le prompt</button>
+  </article>`).join('');
+document.getElementById('dragonCards').innerHTML = cards(dragon);
+document.getElementById('robotCards').innerHTML = cards(robot);
+
+const rules = [
+  ['Format GLB', 'Avec la texture incluse dans le fichier. Pas de FBX ni d’OBJ.'],
+  ['Version légère', 'Choisis l’option low poly / smart low poly ou une limite de faces si elle est proposée : 5 000 faces maximum pour une tête, 2 000 pour un morceau de corps.'],
+  ['Un seul objet', 'Pas de socle, pas de sol, pas de deuxième objet à côté. Si Tripo ajoute un socle, régénère.'],
+  ['Texture simple', 'Couleurs franches, style dessin animé. Les détails trop fins ne se voient pas en jeu.'],
+  ['Peu importe l’orientation', 'Claude tourne et met à l’échelle chaque modèle dans le jeu. Garde juste la tête bouche fermée.'],
+  ['Pense au téléphone', 'Le jeu tourne aussi sur mobile : plus c’est léger, plus c’est fluide.'],
+];
+document.getElementById('rules').innerHTML = rules.map(([b, s]) => `<div class="rule"><b>${b}</b><span>${s}</span></div>`).join('');
+
+const files = [
+  ['Tête', 'dragon-head.glb', 'robot-head.glb', 'Oui'],
+  ['Morceau de corps', 'dragon-body.glb', 'robot-body.glb', 'Oui'],
+  ['Bout de queue', 'dragon-tail.glb', 'robot-tail.glb', 'Conseillé'],
+  ['Accessoire', 'dragon-wings.glb', 'robot-jet.glb', 'Non'],
+];
+document.getElementById('files').innerHTML = files.map(([a, b, c, d]) =>
+  `<tr><td>${a}</td><td><code>${b}</code></td><td><code>${c}</code></td><td>${d}</td></tr>`).join('');
+
+const check = [
+  'Le fichier se termine par .glb et porte le bon nom.',
+  'Le modèle est en couleur (texture incluse), pas tout gris.',
+  'Il n’y a qu’un objet, sans socle ni sol.',
+  'La tête a la bouche fermée et pas de cou.',
+  'Le morceau de corps est court et pareil des deux côtés.',
+];
+document.getElementById('check').innerHTML = check.map((c) => `<li>${c}</li>`).join('');
+
+// Générateur de prompt
+const ideas = ['lava', 'candy', 'shark', 'ice', 'jungle', 'galaxy', 'pirate', 'gold'];
+document.getElementById('ideas').innerHTML = ideas.map((t) => `<button type="button" data-idea="${t}">${t}</button>`).join('');
+const $ = (id) => document.getElementById(id);
+const tpl = {
+  head: (t, c, x) => `Stylized cartoon ${t} snake head for a video game, ${c}, big expressive eyes${x ? ', ' + x : ''}, mouth closed, no neck, no body, ${END}`,
+  body: (t, c, x) => `Single body segment of a cartoon ${t} snake, short rounded cylinder shape like a thick disc, ${c}${x ? ', ' + x : ''}, symmetrical front and back, ${END}`,
+  tail: (t, c, x) => `Cartoon ${t} snake tail tip, short and tapered, ${c}${x ? ', ' + x : ''}, wide round base on one side, ${END}`,
+};
+const slug = (s) => (s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'monskin');
+const fields = ['theme', 'colors', 'part', 'extra'];
+try {
+  const saved = JSON.parse(localStorage.getItem('snaike.maker') || '{}');
+  for (const f of fields) if (typeof saved[f] === 'string') $(f).value = saved[f];
+} catch {}
+function render() {
+  const t = $('theme').value.trim() || 'magic', c = $('colors').value.trim() || 'bright colors', x = $('extra').value.trim(), p = $('part').value;
+  $('mkOut').textContent = tpl[p](t, c, x);
+  $('mkFile').textContent = `${slug(t)}-${p}.glb`;
+  try { localStorage.setItem('snaike.maker', JSON.stringify(Object.fromEntries(fields.map((f) => [f, $(f).value])))); } catch {}
+}
+for (const f of fields) $(f).addEventListener('input', render);
+render();
+
+async function copy(btn, text) {
+  const old = btn.textContent;
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'Copié !'; }
+  catch { btn.textContent = 'Sélectionne le texte et copie-le'; }
+  setTimeout(() => { btn.textContent = old; }, 1600);
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.copy !== undefined) copy(b, b.dataset.copy);
+  else if (b.dataset.idea) { $('theme').value = b.dataset.idea; render(); }
+  else if (b.id === 'mkCopy') copy(b, $('mkOut').textContent);
+});
+}
+</script>
+</body>
+</html>

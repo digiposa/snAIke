@@ -125,3 +125,19 @@ test('les angles invalides sont ignorés', () => {
   g.step(DT);
   assert.ok(Number.isFinite(g.snakes.get(a.snakeId).angle));
 });
+
+test('les skins des joueurs sont validés et transmis dans les instantanés', () => {
+  const g = new Game(seeded(7));
+  const a = g.addPlayer('A', 'dragon');
+  const b = g.addPlayer('B', 'robot');
+  const c = g.addPlayer('C', '<script>');
+  const d = g.addPlayer('D');
+  assert.strictEqual(a.skin, 'dragon');
+  assert.strictEqual(b.skin, 'robot');
+  assert.strictEqual(c.skin, 'classic');
+  assert.strictEqual(d.skin, 'classic');
+  g.step(1 / C.TICK_HZ);
+  const snap = g.snapshotFor(a.id, []);
+  const mine = snap.snakes.find((s) => s.i === snap.me.s);
+  assert.strictEqual(mine.k, 'dragon');
+});

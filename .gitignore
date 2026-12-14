@@ -4,3 +4,4 @@ node_modules/
 .wrangler/
 .dev.vars
 src/assets.gen.js
+public/client.js
