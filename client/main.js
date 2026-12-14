@@ -2,6 +2,7 @@
 import { World3D } from './render3d.js';
 import { SKIN_LIST, loadModels } from './skins.js';
 import { POWERUP_INFO } from './powerups.js';
+import { C as SIM, turnRateFor } from '../src/game.js';
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -10,7 +11,7 @@ import { POWERUP_INFO } from './powerups.js';
   const mini = $('minimap');
   const mctx = mini.getContext('2d');
 
-  const INTERP_DELAY = 110; // ms de retard volontaire pour lisser
+  const INTERP_DELAY = 100; // ms de retard volontaire pour lisser les autres serpents
   const GAME_ZOOM = 1.9; // caméra 3D plus proche qu'en 2D pour bien voir les skins
   const isTouch = matchMedia('(pointer: coarse)').matches;
   const world = new World3D($('gl'), { lowPower: isTouch });
@@ -223,6 +224,9 @@ import { POWERUP_INFO } from './powerups.js';
   }
 
   function showMenu() {
+    stick.id = null;
+    $('stick').classList.add('hidden');
+    pred.err = [0, 0]; pred.aErr = 0; pred.last = null;
     myPid = 0; snaps = []; latest = null; offset = null; lastPhase = null;
     pauseOpen = false;
     $('pause').classList.add('hidden');
@@ -238,12 +242,16 @@ import { POWERUP_INFO } from './powerups.js';
       if (!solo) history.replaceState(null, '', `?room=${roomCode}`);
       $('menu').classList.add('hidden');
       $('hud').classList.remove('hidden');
+      showTouchHint();
       setBusy(false);
     } else if (msg.t === 'error') {
       $('menuError').textContent = msg.msg;
       setBusy(false);
       myPid = 0;
       ws.close();
+    } else if (msg.t === 'pong') {
+      const rtt = performance.now() - msg.c;
+      if (rtt >= 0 && rtt < 2000) net.rtt = net.rtt ? net.rtt * 0.7 + rtt * 0.3 : rtt;
     } else if (msg.t === 's') {
       const now = performance.now();
       const est = now - msg.tm;
@@ -261,20 +269,67 @@ import { POWERUP_INFO } from './powerups.js';
 
   // ---------- Entrées ----------
 
-  // Plus d'accélération manuelle : on ne fait que diriger (les bonus Turbo accélèrent)
-  const input = { angle: 0, px: 0, py: 0, hasPtr: false, keys: new Set(), useKeys: false };
-  let lastSent = { a: 99, b: null, t: 0 };
+  // On ne fait que diriger (les bonus Turbo accélèrent). Trois façons :
+  //  - souris : le serpent va vers le pointeur ;
+  //  - tactile : joystick flottant, qui apparaît là où on pose le doigt ;
+  //  - clavier : 8 directions (flèches, ZQSD ou WASD).
+  const input = { angle: 0, mode: 'mouse', px: 0, py: 0, hasPtr: false, keys: new Set() };
+  let lastSent = { a: 99, t: 0 };
 
-  canvas.addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'touch' && !e.isPrimary) return;
-    input.useKeys = false;
-    input.px = e.clientX; input.py = e.clientY; input.hasPtr = true;
-  });
+  const stick = { id: null, x0: 0, y0: 0 };
+  const STICK_R = 52; // course du bouton du joystick, en pixels
+  function stickShow(x, y) {
+    const el = $('stick');
+    el.style.left = `${x}px`; el.style.top = `${y}px`;
+    el.classList.remove('hidden');
+    $('knob').style.transform = 'translate(-50%, -50%)';
+  }
+  function stickMove(x, y) {
+    const dx = x - stick.x0, dy = y - stick.y0, len = Math.hypot(dx, dy);
+    if (len > 8) input.angle = Math.atan2(dy, dx); // petite zone morte
+    const k = len > STICK_R ? STICK_R / len : 1;
+    $('knob').style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
+  }
+  function stickEnd(e) {
+    if (e.pointerId !== stick.id) return;
+    stick.id = null;
+    $('stick').classList.add('hidden');
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
-    input.useKeys = false;
-    input.px = e.clientX; input.py = e.clientY; input.hasPtr = true;
+    if (e.pointerType === 'mouse') {
+      input.mode = 'mouse'; input.px = e.clientX; input.py = e.clientY; input.hasPtr = true;
+      return;
+    }
+    if (stick.id !== null) return;
+    input.mode = 'touch'; input.hasPtr = false;
+    stick.id = e.pointerId; stick.x0 = e.clientX; stick.y0 = e.clientY;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+    stickShow(e.clientX, e.clientY);
+    hideTouchHint();
   });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse') {
+      input.mode = 'mouse'; input.px = e.clientX; input.py = e.clientY; input.hasPtr = true;
+    } else if (e.pointerId === stick.id) {
+      stickMove(e.clientX, e.clientY);
+    }
+  });
+  canvas.addEventListener('pointerup', stickEnd);
+  canvas.addEventListener('pointercancel', stickEnd);
   addEventListener('blur', () => { input.keys.clear(); });
+
+  const KEY_DIRS = {
+    ArrowUp: [0, -1], KeyW: [0, -1], KeyZ: [0, -1],
+    ArrowDown: [0, 1], KeyS: [0, 1],
+    ArrowLeft: [-1, 0], KeyA: [-1, 0], KeyQ: [-1, 0],
+    ArrowRight: [1, 0], KeyD: [1, 0],
+  };
+  function keyAngle() {
+    let x = 0, y = 0;
+    for (const k of input.keys) { x += KEY_DIRS[k][0]; y += KEY_DIRS[k][1]; }
+    if (x || y) { input.angle = Math.atan2(y, x); input.mode = 'keys'; }
+  }
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!$('options').classList.contains('hidden')) closeOptions();
@@ -283,23 +338,42 @@ import { POWERUP_INFO } from './powerups.js';
       return;
     }
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
-    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'KeyQ') {
-      input.keys.add(e.code); input.useKeys = true;
+    if (KEY_DIRS[e.code]) {
+      if (e.code.startsWith('Arrow')) e.preventDefault();
+      input.keys.add(e.code);
+      keyAngle();
     }
   });
   addEventListener('keyup', (e) => {
     input.keys.delete(e.code);
+    keyAngle();
   });
 
-  function updateInput(dt) {
-    if (input.useKeys) {
-      let d = 0;
-      if (input.keys.has('ArrowLeft') || input.keys.has('KeyA') || input.keys.has('KeyQ')) d -= 1;
-      if (input.keys.has('ArrowRight') || input.keys.has('KeyD')) d += 1;
-      input.angle += d * 3.6 * dt;
-    }
+  // Aide au premier lancement sur écran tactile
+  let hintTimer = 0;
+  function showTouchHint() {
+    let seen = false;
+    try { seen = localStorage.getItem('snakecoop.touchHint') === '1'; } catch { /* ignoré */ }
+    if (!isTouch || seen) return;
+    $('touchHint').classList.remove('hidden');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(hideTouchHint, 6000);
+  }
+  function hideTouchHint() {
+    if ($('touchHint').classList.contains('hidden')) return;
+    $('touchHint').classList.add('hidden');
+    try { localStorage.setItem('snakecoop.touchHint', '1'); } catch { /* ignoré */ }
+  }
+
+  const net = { rtt: 0, lastPing: 0 };
+  function updateInput() {
     const now = performance.now();
-    if (!ws || ws.readyState !== 1 || !myPid || pauseOpen) return;
+    if (!ws || ws.readyState !== 1 || !myPid) return;
+    if (now - net.lastPing > 2000) { // temps d'aller-retour, pour la prédiction
+      net.lastPing = now;
+      ws.send(JSON.stringify({ t: 'ping', c: now }));
+    }
+    if (pauseOpen) return;
     const da = Math.abs(Math.atan2(Math.sin(input.angle - lastSent.a), Math.cos(input.angle - lastSent.a)));
     if (da > 0.015 && now - lastSent.t > 33) {
       ws.send(JSON.stringify({ t: 'in', a: Math.round(input.angle * 1000) / 1000 }));
@@ -449,6 +523,51 @@ import { POWERUP_INFO } from './powerups.js';
     return { snakes: out, food: b.food, pu: b.pu || [], me: b.me, team: b.team, cam };
   }
 
+  // ---------- Prédiction de mon serpent ----------
+  // Mon serpent n'attend pas le serveur : on part de sa dernière position connue et on le fait
+  // avancer ici, en tournant tout de suite vers la direction demandée. Le serveur reste l'arbitre :
+  // à chaque nouvel instantané on repart de sa version, et un petit écart résiduel est lissé.
+  const pred = { err: [0, 0], aErr: 0, last: null };
+
+  function predictMine(now, dt) {
+    const L = latest;
+    const sl = L && L.byId.get(L.me.s);
+    if (!sl || sl.p.length < 4) { pred.last = null; return null; }
+    // L'instantané ne tient pas encore compte de mes derniers gestes (envoyés il y a environ
+    // un aller-retour) : on prédit donc sur son âge plus ce temps d'aller-retour.
+    const age = Math.min(0.35, Math.max(0, (now - offset - L.tm + net.rtt) / 1000));
+    const r = sl.r, sp = r * 0.84; // les points envoyés sont espacés de 2 segments
+    const speed = sl.b ? SIM.BOOST_SPEED : SIM.BASE_SPEED;
+    const turn = turnRateFor(r);
+    const p = sl.p.slice();
+    let a = sl.a;
+    const steps = Math.ceil(age * 120);
+    const h = steps ? age / steps : 0;
+    for (let i = 0; i < steps; i++) {
+      const diff = Math.atan2(Math.sin(input.angle - a), Math.cos(input.angle - a));
+      a += Math.max(-turn * h, Math.min(turn * h, diff));
+      p[0] += Math.cos(a) * speed * h;
+      p[1] += Math.sin(a) * speed * h;
+      for (let k = 2; k < p.length; k += 2) { // chaque point suit le précédent à distance fixe
+        const dx = p[k] - p[k - 2], dy = p[k + 1] - p[k - 1];
+        const d = Math.hypot(dx, dy) || 1;
+        if (d > sp) { p[k] = p[k - 2] + (dx / d) * sp; p[k + 1] = p[k - 1] + (dy / d) * sp; }
+      }
+    }
+    // Lissage de la correction quand un nouvel instantané contredit un peu la prédiction
+    if (pred.last && pred.last.snap !== L) {
+      pred.err[0] += pred.last.x - p[0];
+      pred.err[1] += pred.last.y - p[1];
+      pred.aErr += Math.atan2(Math.sin(pred.last.a - a), Math.cos(pred.last.a - a));
+      if (Math.hypot(pred.err[0], pred.err[1]) > sl.r * 6) { pred.err = [0, 0]; pred.aErr = 0; } // réapparition
+    }
+    const decay = Math.exp(-dt * 10);
+    pred.err[0] *= decay; pred.err[1] *= decay; pred.aErr *= decay;
+    for (let k = 0; k < p.length; k += 2) { p[k] += pred.err[0]; p[k + 1] += pred.err[1]; }
+    pred.last = { snap: L, x: p[0] - pred.err[0], y: p[1] - pred.err[1], a };
+    return { ...sl, p, a: a + pred.aErr };
+  }
+
   // ---------- Particules ----------
 
   function burst(x, y, hue, n) {
@@ -510,8 +629,25 @@ import { POWERUP_INFO } from './powerups.js';
     const st = latest ? interpolated(now) : null;
     let mine = null, snakes, food;
     if (st) {
-      mine = st.snakes.find((s) => s.i === st.me.s) || null;
-      if (mine) { cam.x = mine.p[0]; cam.y = mine.p[1]; } else {
+      // Viser à la souris : direction entre ma tête et le point du sol sous le pointeur
+      const prev = pred.last;
+      if (input.mode === 'mouse' && input.hasPtr && prev) {
+        const g = world.screenToGround(input.px, input.py);
+        if (g) input.angle = Math.atan2(g.y - prev.y, g.x - prev.x);
+      }
+      const me = predictMine(now, dt);
+      if (me) {
+        const i = st.snakes.findIndex((s) => s.i === me.i);
+        if (i >= 0) st.snakes[i] = me; else st.snakes.push(me);
+        mine = me;
+      }
+      if (mine) {
+        // La caméra regarde un peu devant le serpent
+        const lead = 70;
+        const tx = mine.p[0] + Math.cos(mine.a) * lead, ty = mine.p[1] + Math.sin(mine.a) * lead;
+        const k = Math.min(1, dt * 6);
+        cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
+      } else {
         cam.x += (st.cam[0] - cam.x) * Math.min(1, dt * 4);
         cam.y += (st.cam[1] - cam.y) * Math.min(1, dt * 4);
       }
@@ -528,12 +664,7 @@ import { POWERUP_INFO } from './powerups.js';
     }
 
     world.setView(cam.x, cam.y, st ? cam.zoom * GAME_ZOOM : cam.zoom);
-    // Viser : direction entre la tête et le point du sol sous le pointeur
-    if (mine && input.hasPtr && !input.useKeys) {
-      const g = world.screenToGround(input.px, input.py);
-      if (g) input.angle = Math.atan2(g.y - mine.p[1], g.x - mine.p[0]);
-    }
-    updateInput(dt);
+    updateInput();
 
     world.update(snakes, food, now, st ? st.pu : []);
     // Turbo : étincelles dorées qui s'échappent derrière la tête

@@ -21,7 +21,7 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 
 | Action | Souris / clavier | Mobile |
 | --- | --- | --- |
-| Diriger | Souris, ou ← → (A/D, Q/D) | Glisser le doigt |
+| Diriger | Souris (le serpent va vers le pointeur), ou flèches / ZQSD / WASD en 8 directions | Joystick flottant : pose le doigt n'importe où et glisse |
 | Menu / pause (pause réelle en solo) | Échap ou bouton ☰ | Bouton ☰ |
 
 Les **options** (qualité graphique Haute / Moyenne / Basse, FPS, minimap, noms, plein écran)
@@ -51,6 +51,9 @@ npm test
   simulation à 30 Hz, envoi d'instantanés à 15 Hz limités à la zone visible de chaque joueur.
 - `src/game.js` : simulation autoritaire (déplacements, collisions via grille spatiale,
   nourriture, vagues, vies d'équipe, IA des bots qui chassent, mangent et évitent les obstacles).
+- Fluidité : le client **prédit son propre serpent** (il avance et tourne tout de suite selon les
+  commandes, en tenant compte du temps d'aller-retour mesuré) ; le serveur reste l'arbitre et les
+  petites corrections sont lissées. Les autres serpents sont interpolés.
 - `client/` : client du jeu, regroupé avec Three.js dans `public/client.js` par
   `npm run build` (fait automatiquement par `npm start` et `npm run deploy`).
   - `main.js` : menu (skin, solo / multijoueur), réseau, entrées, HUD, interpolation, minimap.

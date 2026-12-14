@@ -93,6 +93,8 @@ wss.on('connection', (ws) => {
       console.log(`[${code}] ${pl.name} a rejoint (${room.clients.size} joueur(s))`);
     } else if (msg.t === 'in' && ws.room) {
       ws.room.game.setInput(ws.pid, msg.a, msg.b);
+    } else if (msg.t === 'ping') {
+      ws.send(JSON.stringify({ t: 'pong', c: msg.c })); // mesure du temps d'aller-retour
     } else if (msg.t === 'pause' && ws.room) {
       // Pause seulement en solo (un seul joueur dans la salle)
       ws.room.paused = !!msg.on && ws.room.clients.size === 1;

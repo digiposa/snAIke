@@ -86,6 +86,8 @@ export class Room extends DurableObject {
         this.startLoop();
       } else if (msg.t === 'in' && conn.pid) {
         this.game.setInput(conn.pid, msg.a, msg.b);
+      } else if (msg.t === 'ping') {
+        server.send(JSON.stringify({ t: 'pong', c: msg.c })); // mesure du temps d'aller-retour
       } else if (msg.t === 'pause' && conn.pid) {
         this.paused = !!msg.on && this.clients.size === 1;
       }

@@ -8,9 +8,9 @@ const C = Object.freeze({
   TICK_HZ: 30,
   FOOD_TARGET: 800,
   FOOD_MAX: 2200,
-  BASE_SPEED: 170,
-  BOOST_SPEED: 320,
-  TURN_RATE: 4.2, // rad/s
+  BASE_SPEED: 185,
+  BOOST_SPEED: 340,
+  TURN_RATE: 6.0, // rad/s pour un petit serpent (voir turnRateFor)
   START_MASS: 12,
   MIN_BOOST_MASS: 16,
   BOOST_COST: 7, // masse perdue par seconde en boost
@@ -54,6 +54,9 @@ const TAU = Math.PI * 2;
 function radiusFor(mass) { return 9 + Math.min(C.MAX_R - 9, Math.sqrt(mass) * 1.05); }
 function lengthFor(mass) { return Math.min(C.MAX_PARTS, Math.floor(12 + mass * 0.45)); }
 function spacingFor(r) { return r * 0.42; }
+// Vitesse de virage : nerveuse, et les gros serpents ne tournent qu'un peu moins vite.
+// Partagée avec la prédiction du client pour qu'ils tournent pareil.
+function turnRateFor(r) { return C.TURN_RATE / (1 + (r - 9) / 55); }
 function normAngle(a) { return ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI; }
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -366,7 +369,7 @@ class Game {
   moveSnake(s, dt) {
     const r = s.r;
     const diff = normAngle(s.targetAngle - s.angle);
-    const turn = C.TURN_RATE * dt / (1 + (r - 9) / 30);
+    const turn = turnRateFor(r) * dt;
     s.angle = normAngle(s.angle + clamp(diff, -turn, turn));
 
     const turbo = s.has(0, this.time);
@@ -726,4 +729,4 @@ class Game {
   }
 }
 
-module.exports = { Game, Snake, C, SKINS, POWERUPS, radiusFor, normAngle };
+module.exports = { Game, Snake, C, SKINS, POWERUPS, turnRateFor, radiusFor, normAngle };

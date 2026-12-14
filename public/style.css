@@ -269,6 +269,30 @@ kbd {
 .bonusKeys { display: inline-flex; align-items: center; gap: 5px; }
 .bonusKeys svg { margin-left: 6px; }
 
+/* Joystick flottant (tactile) */
+#stick {
+  position: fixed; z-index: 4; width: 132px; height: 132px; transform: translate(-50%, -50%);
+  border-radius: 50%; border: 3px solid rgba(255,255,255,.35); background: rgba(11,16,32,.35);
+  pointer-events: none;
+}
+#knob {
+  position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; border-radius: 50%;
+  transform: translate(-50%, -50%); background: var(--gold); box-shadow: 0 4px 0 var(--gold-dark);
+}
+#touchHint {
+  position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); z-index: 6; pointer-events: none;
+  text-align: center; font: 400 22px/1.25 var(--display); color: var(--ink);
+  -webkit-text-stroke: 2px #05070f; paint-order: stroke fill; text-shadow: 0 3px 0 #05070f;
+}
+#touchHint .hand {
+  width: 56px; height: 56px; margin: 0 auto 10px; border-radius: 50%;
+  border: 3px solid rgba(255,255,255,.6); position: relative; animation: swipe 1.6s ease-in-out infinite;
+}
+#touchHint .hand::after {
+  content: ""; position: absolute; inset: 12px; border-radius: 50%; background: var(--gold);
+}
+@keyframes swipe { 0%, 100% { transform: translateX(-40px); } 50% { transform: translateX(40px); } }
+
 #fps {
   position: fixed; left: 50%; bottom: calc(6px + var(--safe-b)); transform: translateX(-50%); z-index: 6;
   font: 800 11px var(--text); color: var(--ally); opacity: .55; pointer-events: none; letter-spacing: .5px;
@@ -279,6 +303,7 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .btn, .skin, #banner, .toggle input::after { transition: none; }
   #toast.show { animation-duration: .01s; opacity: 1; }
+  #touchHint .hand { animation: none; }
 }
 
 /* ---------- Téléphone ---------- */
