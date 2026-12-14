@@ -57,7 +57,8 @@ test('les coéquipiers se traversent sans mourir', () => {
 
 test('au contact, le plus long mange le plus petit (plus petit que le bot : on se fait manger)', () => {
   const g = new Game(seeded(3));
-  g.phaseEnd = Infinity; // pas de vague automatique pendant le test
+  g.phaseEnd = Infinity;
+  g.ambientTarget = 0; // pas de vague automatique pendant le test
   g.think = () => {}; // bots inertes
   const a = g.addPlayer('A');
   const sa = g.snakes.get(a.snakeId);
@@ -80,6 +81,7 @@ test('au contact, le plus long mange le plus petit (plus petit que le bot : on s
 test("au contact, le plus long mange le plus petit (plus grand que le bot : on le mange, même s'il fonce sur nous)", () => {
   const g = new Game(seeded(16));
   g.phaseEnd = Infinity;
+  g.ambientTarget = 0;
   g.think = () => {};
   const before = g.score;
   const b = g.addPlayer('B');
@@ -104,6 +106,7 @@ test("au contact, le plus long mange le plus petit (plus grand que le bot : on l
 test('les bots évitent les plus gros mais pas les plus petits', () => {
   const g = new Game(seeded(17));
   g.phaseEnd = Infinity;
+  g.ambientTarget = 0;
   const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 40, x: 0, y: 0, angle: 0 });
   g.snakes.set(bot.id, bot);
   const small = new Snake(g.nextId++, { name: 'Petit', hue: 0, isBot: true, mass: 15, x: 80, y: 0, angle: 0 });
@@ -172,6 +175,7 @@ test('les skins des joueurs sont validés et transmis dans les instantanés', ()
 function soloGame(seed) {
   const g = new Game(seeded(seed));
   g.phaseEnd = Infinity;
+  g.ambientTarget = 0;
   g.think = () => {};
   const pl = g.addPlayer('A');
   const s = g.snakes.get(pl.snakeId);
@@ -245,6 +249,7 @@ test('Bouclier : toucher un ennemi ne tue pas', () => {
 test('les bots ne ramassent pas les bonus', () => {
   const g = new Game(seeded(15));
   g.phaseEnd = Infinity;
+  g.ambientTarget = 0;
   g.think = () => {};
   g.nextPowerup = Infinity;
   const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 30, x: 0, y: 0, angle: 0 });
@@ -258,6 +263,7 @@ test('les bots ne ramassent pas les bonus', () => {
 test('foncer dans le corps (pas la tête) d’un plus petit le coupe : il survit, le reste devient des boules', () => {
   const g = new Game(seeded(18));
   g.phaseEnd = Infinity;
+  g.ambientTarget = 0;
   g.think = () => {};
   g.nextPowerup = Infinity;
   const pl = g.addPlayer('A');
@@ -267,6 +273,7 @@ test('foncer dans le corps (pas la tête) d’un plus petit le coupe : il survit
   sa.parts.forEach((p, i) => { p.x = -i * 5; p.y = 0; });
   sa.angle = sa.targetAngle = 0;
   // Bot plus petit, à la verticale devant A : A le percute au milieu du corps
+  g.wave = 3; // plafond de taille des bots assez haut pour ce bot de 100
   const bot = new Snake(g.nextId++, { name: 'Bot', hue: 10, isBot: true, mass: 100, x: 100, y: -150, angle: -Math.PI / 2 });
   bot.parts.forEach((p, i) => { p.x = 100; p.y = -150 + i * 5; });
   g.snakes.set(bot.id, bot);
@@ -289,6 +296,7 @@ test('foncer dans le corps (pas la tête) d’un plus petit le coupe : il survit
 test('se faire couper ne tue jamais, même très près de la tête', () => {
   const g = new Game(seeded(19));
   g.phaseEnd = Infinity;
+  g.ambientTarget = 0;
   const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 40, x: 0, y: 0, angle: 0 });
   g.snakes.set(bot.id, bot);
   const killer = new Snake(g.nextId++, { name: 'K', hue: 0, isBot: true, mass: 200, x: 500, y: 500, angle: 0 });
@@ -296,4 +304,32 @@ test('se faire couper ne tue jamais, même très près de la tête', () => {
   assert.ok(bot.alive);
   assert.strictEqual(bot.parts.length, 5);
   assert.ok(bot.mass >= 4);
+});
+
+test('des bots rôdeurs peuplent la carte sans empêcher de finir une vague', () => {
+  const g = new Game(seeded(20));
+  g.addPlayer('Solo');
+  g.phaseEnd = Infinity;
+  for (let i = 0; i < C.TICK_HZ * C.AMBIENT_EVERY * (C.AMBIENT_BOTS + 2); i++) g.step(DT);
+  const ambient = [...g.snakes.values()].filter((s) => s.ambient);
+  assert.strictEqual(ambient.length, C.AMBIENT_BOTS, 'la carte est peuplée de rôdeurs');
+  // Une vague sans ses bots se termine même si des rôdeurs sont en vie
+  g.phase = 'wave'; g.wave = 1;
+  for (const s of [...g.snakes.values()]) if (s.isBot && !s.ambient) g.killSnake(s, null, true);
+  g.step(DT);
+  assert.strictEqual(g.phase, 'break', 'vague terminée malgré les rôdeurs');
+});
+
+test('les bots ne grossissent pas au-delà du plafond de leur vague (sauf le Léviathan)', () => {
+  const g = new Game(seeded(21));
+  g.ambientTarget = 0;
+  g.phaseEnd = Infinity;
+  g.think = () => {};
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 500, x: 0, y: -1000, angle: 0 });
+  const boss = new Snake(g.nextId++, { name: 'Léviathan', hue: 0, isBot: true, mass: 500, x: 0, y: 1000, angle: 0 });
+  boss.boss = true;
+  g.snakes.set(bot.id, bot); g.snakes.set(boss.id, boss);
+  g.step(DT);
+  assert.strictEqual(bot.mass, C.BOT_CAP + g.wave * C.BOT_CAP_WAVE);
+  assert.ok(boss.mass >= 499);
 });

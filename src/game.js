@@ -28,6 +28,10 @@ const C = Object.freeze({
   WAVE_BREAK: 6,
   GAMEOVER_DELAY: 8,
   MAX_BOTS: 30,
+  AMBIENT_BOTS: 12, // bots « rôdeurs » toujours présents (ne comptent pas pour finir une vague)
+  AMBIENT_EVERY: 1.5, // secondes entre deux apparitions de rôdeur
+  BOT_CAP: 55, // longueur max d'un bot (hors Léviathan) en vague 1…
+  BOT_CAP_WAVE: 18, // … + tant par vague : évite que les bots s'emballent en se mangeant entre eux
   MAX_PLAYERS: 8,
   VIEW_R: 1500,
   // Bonus à ramasser (joueurs seulement)
@@ -112,6 +116,7 @@ class Snake {
     this.minY = this.maxY = opts.y;
     // État de l'IA
     this.aggr = opts.aggr || 0;
+    this.ambient = !!opts.ambient; // rôdeur : hors vague
     this.foodTarget = null;
     this.foodRetarget = 0;
     this.prey = null;
@@ -146,6 +151,7 @@ class Game {
     this.time = 0;
     this.tick = 0;
     this.events = [];
+    this.ambientTarget = C.AMBIENT_BOTS;
     this._ser = null;
     this._serTick = -1;
     this.reset();
@@ -158,6 +164,7 @@ class Game {
     this.food.length = 0;
     this.powerups = [];
     this.nextPowerup = this.time + 1;
+    this.nextAmbient = this.time + 0.5;
     this.wave = 0;
     this.phase = 'break';
     this.phaseEnd = this.time + C.FIRST_WAVE_DELAY;
@@ -260,13 +267,13 @@ class Game {
     return s;
   }
 
-  spawnBot(mass, aggr, name) {
+  spawnBot(mass, aggr, name, ambient = false) {
     const pos = this.findSpot(C.WORLD_R * 0.88, 800, (s) => !s.isBot);
     const angle = this.rng() * TAU;
     const hue = this.rng() < 0.5 ? Math.floor(this.rng() * 35) : 335 + Math.floor(this.rng() * 25);
     const s = new Snake(this.nextId++, {
       name: name || BOT_NAMES[Math.floor(this.rng() * BOT_NAMES.length)],
-      hue, isBot: true, mass, x: pos.x, y: pos.y, angle, aggr,
+      hue, isBot: true, mass, x: pos.x, y: pos.y, angle, aggr, ambient,
     });
     this.snakes.set(s.id, s);
     return s;
@@ -275,12 +282,12 @@ class Game {
   spawnWave() {
     const n = Math.max(1, this.players.size);
     const w = this.wave;
-    const count = Math.min(C.MAX_BOTS, Math.round((2 + w * 2) * (1 + 0.35 * (n - 1))));
+    const count = Math.min(C.MAX_BOTS, Math.round((3 + w * 2.5) * (1 + 0.35 * (n - 1))));
     const aggr = Math.min(0.85, 0.1 + w * 0.07);
     for (let i = 0; i < count; i++) {
       this.spawnBot(10 + this.rng() * (8 + w * 10), aggr);
     }
-    if (w % 5 === 0) this.spawnBot(120 + w * 25, 0.9, 'Léviathan');
+    if (w % 5 === 0) this.spawnBot(120 + w * 25, 0.9, 'Léviathan').boss = true;
     this.events.push({ k: 'wave', w });
   }
 
@@ -318,10 +325,26 @@ class Game {
     let missing = C.FOOD_TARGET - this.food.length;
     while (missing-- > 0) this.spawnFood();
     this.updatePowerups();
+    this.updateAmbient();
+    // Plafond de taille des bots (le Léviathan est un boss : pas de plafond)
+    const cap = C.BOT_CAP + this.wave * C.BOT_CAP_WAVE;
+    for (const s of this.snakes.values()) if (s.isBot && !s.boss && s.mass > cap) s.mass = cap;
     this.updatePhase();
   }
 
   // ---------- Bonus ----------
+
+  // Rôdeurs : la carte n'est jamais vide. Tailles variées, peu agressifs, ils grossissent un peu
+  // avec les vagues. Ils réapparaissent quand ils meurent.
+  updateAmbient() {
+    if (this.phase === 'over' || this.time < this.nextAmbient) return;
+    let n = 0;
+    for (const s of this.snakes.values()) if (s.ambient) n++;
+    if (n >= this.ambientTarget) return;
+    this.nextAmbient = this.time + C.AMBIENT_EVERY;
+    const w = this.wave;
+    this.spawnBot(8 + this.rng() * (22 + w * 6), Math.min(0.5, 0.05 + w * 0.03), null, true);
+  }
 
   updatePowerups() {
     const t = this.time;
@@ -570,7 +593,10 @@ class Game {
 
   updatePhase() {
     let botsAlive = 0, humansAlive = 0;
-    for (const s of this.snakes.values()) { if (s.isBot) botsAlive++; else humansAlive++; }
+    for (const s of this.snakes.values()) {
+      if (!s.isBot) humansAlive++;
+      else if (!s.ambient) botsAlive++; // seuls les bots de la vague comptent pour la finir
+    }
     this.botsAlive = botsAlive;
 
     if (this.phase === 'over') {

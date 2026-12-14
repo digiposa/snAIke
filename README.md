@@ -16,6 +16,9 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 - Les **coéquipiers se traversent** : pas de tir allié.
 - Un serpent mangé laisse un peu de nourriture ; un serpent écrasé contre la bordure en laisse
   beaucoup. Chaque ennemi mangé rapporte des points à l'équipe.
+- Des **bots rôdeurs** (12) peuplent toujours la carte : tailles variées, peu agressifs, ils
+  réapparaissent quand ils meurent et ne comptent pas pour finir une vague. La taille des bots est
+  plafonnée selon la vague (sauf le Léviathan), pour qu'ils ne s'emballent pas en se mangeant.
 - Chaque **réapparition coûte une vie d'équipe** (3 au départ). On réapparaît près d'un coéquipier vivant.
 - **Bonus** : des pastilles apparaissent au hasard sur la carte (35 s chacune). Passe dessus pour
   les ramasser : **Turbo** (6 s, vitesse doublée), **Aimant** (9 s, attire la nourriture proche),
