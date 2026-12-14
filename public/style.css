@@ -104,6 +104,14 @@ button.tiny { padding: 3px 8px; font-size: 11px; border-radius: 6px; margin-left
 }
 #boostBtn.on { background: rgba(75,227,164,.6); }
 
+#fps {
+  position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 6;
+  font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: #8ff5c8; opacity: .55;
+  pointer-events: none; letter-spacing: .5px;
+}
+#fps.mid { color: #ffd166; }
+#fps.low { color: #ff6b7a; }
+
 @media (max-width: 640px) {
   .panel { font-size: 12px; padding: 7px 10px; }
   #teamPanel .big { font-size: 16px; }

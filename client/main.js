@@ -32,7 +32,9 @@ import { SKIN_LIST, loadModels } from './skins.js';
 
   const params = new URLSearchParams(location.search);
   $('name').value = localStorage.getItem('snakecoop.name') || '';
-  $('room').value = (params.get('room') || '').toUpperCase();
+  // ?invite=CODE : lien d'invitation (ouvre l'onglet Multijoueur) ; ?room=CODE : simple rappel du code
+  const invite = (params.get('invite') || '').toUpperCase();
+  $('room').value = invite || (params.get('room') || '').toUpperCase();
   $('newRoom').onclick = () => { $('room').value = randomCode(); };
   $('play').onclick = start;
 
@@ -55,7 +57,7 @@ import { SKIN_LIST, loadModels } from './skins.js';
   $('playSolo').onclick = startSolo;
   $('tabSolo').onclick = () => setMode('solo');
   $('tabMulti').onclick = () => setMode('multi');
-  setMode(params.get('room') ? 'multi' : 'solo');
+  setMode(invite ? 'multi' : 'solo'); // Solo par défaut
 
   function setMode(m) {
     $('tabSolo').classList.toggle('active', m === 'solo');
@@ -68,7 +70,7 @@ import { SKIN_LIST, loadModels } from './skins.js';
     $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
   }
   $('copyLink').onclick = async () => {
-    const url = `${location.origin}${location.pathname}?room=${roomCode}`;
+    const url = `${location.origin}${location.pathname}?invite=${roomCode}`;
     try { await navigator.clipboard.writeText(url); $('copyLink').textContent = 'Copié !'; } catch {
       prompt('Lien à partager :', url);
     }
@@ -346,11 +348,24 @@ import { SKIN_LIST, loadModels } from './skins.js';
     return { i: -1, n: '', h: 195, k: skin, r, a, b: 0, t: 0, g: 0, p };
   }
 
+  // Compteur de FPS discret, mis à jour deux fois par seconde
+  const fpsEl = $('fps');
+  let fpsFrames = 0, fpsSince = performance.now();
+  function countFps(now) {
+    fpsFrames++;
+    if (now - fpsSince < 500) return;
+    const fps = Math.round((fpsFrames * 1000) / (now - fpsSince));
+    fpsEl.textContent = `${fps} FPS`;
+    fpsEl.className = fps < 30 ? 'low' : fps < 50 ? 'mid' : '';
+    fpsFrames = 0; fpsSince = now;
+  }
+
   let lastFrame = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
     lastFrame = now;
+    countFps(now);
 
     const st = latest ? interpolated(now) : null;
     let mine = null, snakes, food;
