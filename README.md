@@ -10,8 +10,8 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
   La longueur de chaque serpent est affichée au-dessus de lui : **vert** = plus petit que toi
   (mangeable), **rouge** = aussi long ou plus (danger).
 - Les **coéquipiers se traversent** : pas de tir allié.
-- Quand un ennemi meurt (en touchant votre corps, celui d'un allié, un autre bot ou la bordure),
-  il se transforme en nourriture. Les éliminations rapportent des points à l'équipe.
+- Un serpent mangé laisse un peu de nourriture ; un serpent écrasé contre la bordure en laisse
+  beaucoup. Chaque ennemi mangé rapporte des points à l'équipe.
 - Chaque **réapparition coûte une vie d'équipe** (3 au départ). On réapparaît près d'un coéquipier vivant.
 - **Bonus** : des pastilles apparaissent au hasard sur la carte (35 s chacune). Passe dessus pour
   les ramasser : **Turbo** (6 s, vitesse doublée), **Aimant** (9 s, attire la nourriture proche),
