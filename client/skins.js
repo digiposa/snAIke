@@ -194,7 +194,7 @@ const DRAGON_GLB = {
   hinge: { y: 0.27, z: -0.28 }, // charnière de la mâchoire, vers l'arrière de la tête
   scale: 3.0,
 };
-const DRAGON_BODY_GLB = { url: 'models/dragon-body.glb', scale: 2.15 };
+const DRAGON_BODY_GLB = { url: 'models/dragon-body.glb', scale: 2.15, stretch: 1.45 };
 const DRAGON_TAIL_GLB = { url: 'models/dragon-tail.glb' };
 // Ailes : la paire est dans le plan XY (envergure en X, hauteur en Y), face vers +Z.
 const DRAGON_WINGS_GLB = { url: 'models/dragon-wings.glb', root: { x: 0.03, y: 0.42 }, scale: 4.2 };
@@ -207,13 +207,14 @@ function prepareWings(gltf) {
 }
 
 // Prépare un modèle répété le long du corps : centré, face avant vers +X, matériau toon texturé.
-function prepareSegment(gltf, scale) {
+function prepareSegment(gltf, scale, stretch = 1) {
   const { geometry, material } = firstMesh(gltf);
   geometry.computeBoundingBox();
   const b = geometry.boundingBox;
   geometry.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
   geometry.rotateY(Math.PI / 2);
-  geometry.scale(scale, scale, scale);
+  // Allongé dans le sens de la marche : les morceaux se chevauchent et forment un corps continu
+  geometry.scale(scale * stretch, scale, scale);
   return { geometry, material: toon({ map: material.map }) };
 }
 
@@ -286,7 +287,7 @@ function modelDragonHead(M) {
 export async function loadModels() {
   const jobs = [
     [DRAGON_GLB.url, (g) => { dragon.model = prepareDragon(g); }],
-    [DRAGON_BODY_GLB.url, (g) => { dragon.body = prepareSegment(g, DRAGON_BODY_GLB.scale); dragon.bodyModel = true; }],
+    [DRAGON_BODY_GLB.url, (g) => { dragon.body = prepareSegment(g, DRAGON_BODY_GLB.scale, DRAGON_BODY_GLB.stretch); dragon.bodyModel = true; }],
     [DRAGON_TAIL_GLB.url, (g) => { dragon.tailModel = prepareTail(g); }],
     [DRAGON_WINGS_GLB.url, (g) => { dragon.wingsModel = prepareWings(g); }],
   ];

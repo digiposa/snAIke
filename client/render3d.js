@@ -189,7 +189,7 @@ export class World3D {
           const x = p[k * 2], z = p[k * 2 + 1];
           const yaw = Math.atan2(p[k * 2 - 1] - z, p[k * 2 - 2] - x);
           const t = k / (n - 1);
-          const taper = t > 0.65 ? 1 - ((t - 0.65) / 0.35) * TAPER : 1;
+          const taper = t > TAPER_FROM ? 1 - ((t - TAPER_FROM) / (1 - TAPER_FROM)) * TAPER : 1;
           let rr = r * taper;
           if (bulges) {
             for (const t0 of bulges) {
@@ -246,7 +246,7 @@ export class World3D {
         if (!tail) {
           const group = batch.skin.tail();
           if (group) {
-            outlineGroup(group, 0.06 / TAIL_SCALE, 0);
+            outlineGroup(group, 0.06 / TAIL_SCALE[1], 0);
             tail = { key, group };
             this.scene.add(group);
             this.tails.set(s.i, tail);
@@ -260,10 +260,10 @@ export class World3D {
           const end = 1 - TAPER, rr = r * end;
           tail.group.visible = !blink;
           // La base (creuse) est enfoncée dans le dernier morceau du corps, donc cachée
-          const inset = r * 0.25;
-          tail.group.position.set(lx - Math.cos(yaw) * inset, y0 * end - r * 0.1, ly - Math.sin(yaw) * inset);
+          const inset = rr * 1.0;
+          tail.group.position.set(lx - Math.cos(yaw) * inset, y0 * end - rr * 0.12, ly - Math.sin(yaw) * inset);
           tail.group.rotation.y = -yaw;
-          tail.group.scale.setScalar(r * TAIL_SCALE);
+          tail.group.scale.set(r * TAIL_SCALE[0], r * TAIL_SCALE[1], r * TAIL_SCALE[2]);
         }
       }
     }
@@ -341,6 +341,9 @@ export class World3D {
       head.open += (want - head.open) * Math.min(1, dt * (want > head.open ? 9 : 5));
     }
     const o = head.open;
+    // La tête se cabre en ouvrant la bouche : la mâchoire reste au-dessus du sol
+    head.group.rotation.z = o * BITE_PITCH;
+    head.group.position.y += o * BITE_LIFT * r;
     if (head.setOpen) head.setOpen(o);
     else {
       head.upper.rotation.z = o * 0.85;
@@ -376,9 +379,14 @@ export class World3D {
 }
 
 const WHITE = new Color(0xffffff);
-const TAPER = 0.3; // le bout du corps rétrécit jusqu'à 70 % du rayon
-// Taille de la queue : sa base (creuse) doit tenir dans le dernier morceau du corps
-const TAIL_SCALE = 2.4;
+const TAPER_FROM = 0.5; // le corps commence à s'amincir à mi-longueur
+const TAPER = 0.5; // jusqu'à 50 % du rayon au bout, en douceur
+// Taille de la queue, en rayons du serpent : longueur, hauteur, largeur.
+// Sa base (creuse) doit tenir dans le dernier morceau du corps, qui est large et plat :
+// on élargit donc la queue sur les côtés pour qu'elle prolonge la forme du corps.
+const TAIL_SCALE = [3.2, 1.75, 2.9];
+const BITE_PITCH = 0.45; // inclinaison de la tête (radians) bouche grande ouverte
+const BITE_LIFT = 0.42; // et léger soulèvement, en fraction du rayon
 const BULGE_MS = 55; // temps pour que la bosse avance d'un segment
 
 // Tuile hexagonale du sol (même motif que l'ancienne version 2D)
