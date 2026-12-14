@@ -41,10 +41,20 @@ import { SKIN_LIST, loadModels } from './skins.js';
   let skin = 'dragon';
   try { skin = localStorage.getItem('snakecoop.skin') || skin; } catch { /* stockage indisponible */ }
   if (!SKIN_LIST.some((k) => k.id === skin)) skin = 'classic';
+  const SWATCH = {
+    classic: ['#4cc9f0', '#a5e8ff', '#1b6f8f'],
+    dragon: ['#c81e14', '#ffc23d', '#7a0c0c'],
+    robot: ['#c3cbd9', '#38d6f5', '#4a5368'],
+  };
   $('skins').innerHTML = SKIN_LIST.map((k) =>
-    `<button type="button" class="skinBtn" data-skin="${k.id}">${k.label}</button>`).join('');
+    `<button type="button" class="skin" data-skin="${k.id}" aria-pressed="false">
+      <span class="swatch">${(SWATCH[k.id] || []).map((c) => `<i style="background:${c}"></i>`).join('')}</span>${k.label}
+    </button>`).join('');
   function showSkin() {
-    for (const b of $('skins').children) b.classList.toggle('active', b.dataset.skin === skin);
+    for (const b of $('skins').children) {
+      b.classList.toggle('active', b.dataset.skin === skin);
+      b.setAttribute('aria-pressed', b.dataset.skin === skin);
+    }
   }
   $('skins').onclick = (e) => {
     const b = e.target.closest('[data-skin]');
@@ -54,27 +64,119 @@ import { SKIN_LIST, loadModels } from './skins.js';
     showSkin();
   };
   showSkin();
+
+  // ---------- Options (mémorisées dans le navigateur) ----------
+
+  const QUALITY_HINT = {
+    high: 'Ombres fines, contours, pleine résolution.',
+    medium: 'Bon compromis, conseillé sur téléphone.',
+    low: 'Sans ombres ni contours : le plus fluide.',
+  };
+  const settings = { quality: isTouch ? 'medium' : 'high', fps: true, minimap: true, names: true };
+  try { Object.assign(settings, JSON.parse(localStorage.getItem('snakecoop.settings') || '{}')); } catch { /* ignoré */ }
+  if (!QUALITY_HINT[settings.quality]) settings.quality = 'high';
+  function saveSettings() {
+    try { localStorage.setItem('snakecoop.settings', JSON.stringify(settings)); } catch { /* ignoré */ }
+  }
+  function applySettings() {
+    world.setQuality(settings.quality);
+    for (const b of $('quality').children) {
+      b.classList.toggle('active', b.dataset.q === settings.quality);
+      b.setAttribute('aria-checked', b.dataset.q === settings.quality);
+    }
+    $('qualityHint').textContent = QUALITY_HINT[settings.quality];
+    $('optFps').checked = settings.fps;
+    $('optMinimap').checked = settings.minimap;
+    $('optNames').checked = settings.names;
+    $('fps').classList.toggle('hidden', !settings.fps);
+    $('minimap').classList.toggle('hidden', !settings.minimap);
+  }
+  $('quality').onclick = (e) => {
+    const b = e.target.closest('[data-q]');
+    if (!b) return;
+    settings.quality = b.dataset.q;
+    saveSettings(); applySettings();
+  };
+  for (const [id, key] of [['optFps', 'fps'], ['optMinimap', 'minimap'], ['optNames', 'names']]) {
+    $(id).onchange = () => { settings[key] = $(id).checked; saveSettings(); applySettings(); };
+  }
+  const canFullscreen = !!document.documentElement.requestFullscreen;
+  $('fullscreen').classList.toggle('hidden', !canFullscreen);
+  function fsLabel() { $('fullscreen').textContent = document.fullscreenElement ? 'Quitter le plein écran' : 'Plein écran'; }
+  $('fullscreen').onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { /* refusé par le navigateur */ }
+  };
+  document.addEventListener('fullscreenchange', fsLabel);
+  function openOptions() { applySettings(); fsLabel(); $('options').classList.remove('hidden'); $('closeOptions').focus(); }
+  function closeOptions() { $('options').classList.add('hidden'); }
+  $('openOptions').onclick = openOptions;
+  $('pauseOptions').onclick = openOptions;
+  $('closeOptions').onclick = closeOptions;
+  $('options').onclick = (e) => { if (e.target === $('options')) closeOptions(); };
+  applySettings();
+
+  // ---------- Menu en jeu (pause) ----------
+
+  let pauseOpen = false;
+  function sendPause(on) {
+    if (solo && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'pause', on: on ? 1 : 0 }));
+  }
+  function openPause() {
+    if (!myPid || pauseOpen) return;
+    pauseOpen = true;
+    input.ptrBoost = input.kbBoost = input.touchBoost = false;
+    $('pauseTitle').textContent = solo ? 'Pause' : 'Menu';
+    $('pauseHint').textContent = solo
+      ? 'La partie est en pause.'
+      : 'La partie continue pendant que ce menu est ouvert.';
+    $('pause').classList.remove('hidden');
+    $('resume').focus();
+    sendPause(true);
+  }
+  function closePause() {
+    if (!pauseOpen) return;
+    pauseOpen = false;
+    $('pause').classList.add('hidden');
+    sendPause(false);
+  }
+  function quitGame() {
+    const old = ws;
+    ws = null;
+    myPid = 0; // pas de « Connexion perdue » : on part volontairement
+    if (old) { old.onclose = null; old.close(); }
+    if (!solo) history.replaceState(null, '', location.pathname);
+    setBusy(false);
+    showMenu();
+  }
+  $('menuBtn').onclick = openPause;
+  $('resume').onclick = closePause;
+  $('quit').onclick = quitGame;
+  // En solo, changer d'onglet ou d'application met le jeu en pause
+  document.addEventListener('visibilitychange', () => { if (document.hidden && solo && myPid) openPause(); });
   $('playSolo').onclick = startSolo;
   $('tabSolo').onclick = () => setMode('solo');
   $('tabMulti').onclick = () => setMode('multi');
   setMode(invite ? 'multi' : 'solo'); // Solo par défaut
 
   function setMode(m) {
-    $('tabSolo').classList.toggle('active', m === 'solo');
-    $('tabMulti').classList.toggle('active', m === 'multi');
-    $('soloPane').classList.toggle('hidden', m !== 'solo');
+    $('modes').classList.toggle('hidden', m !== 'solo');
     $('multiPane').classList.toggle('hidden', m !== 'multi');
     $('menuError').textContent = '';
+    if (m === 'multi' && !isTouch) setTimeout(() => $(($('name').value ? 'room' : 'name')).focus(), 0);
   }
   for (const id of ['name', 'room']) {
     $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
   }
   $('copyLink').onclick = async () => {
     const url = `${location.origin}${location.pathname}?invite=${roomCode}`;
-    try { await navigator.clipboard.writeText(url); $('copyLink').textContent = 'Copié !'; } catch {
+    const label = $('copyLink').querySelector('span');
+    try { await navigator.clipboard.writeText(url); label.textContent = 'Lien copié'; } catch {
       prompt('Lien à partager :', url);
     }
-    setTimeout(() => { $('copyLink').textContent = 'Copier le lien'; }, 1500);
+    setTimeout(() => { label.textContent = 'Inviter'; }, 1500);
   };
 
   function randomCode() {
@@ -122,6 +224,8 @@ import { SKIN_LIST, loadModels } from './skins.js';
 
   function showMenu() {
     myPid = 0; snaps = []; latest = null; offset = null; lastPhase = null;
+    pauseOpen = false;
+    $('pause').classList.add('hidden');
     $('menu').classList.remove('hidden');
     $('hud').classList.add('hidden');
   }
@@ -173,6 +277,12 @@ import { SKIN_LIST, loadModels } from './skins.js';
   addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') input.ptrBoost = false; });
   addEventListener('blur', () => { input.ptrBoost = input.kbBoost = input.touchBoost = false; input.keys.clear(); });
   addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (!$('options').classList.contains('hidden')) closeOptions();
+      else if (pauseOpen) closePause();
+      else if (myPid) openPause();
+      return;
+    }
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
     if (e.code === 'Space') { input.kbBoost = true; e.preventDefault(); }
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'KeyQ') {
@@ -198,7 +308,7 @@ import { SKIN_LIST, loadModels } from './skins.js';
     }
     input.boost = input.ptrBoost || input.kbBoost || input.touchBoost;
     const now = performance.now();
-    if (!ws || ws.readyState !== 1 || !myPid) return;
+    if (!ws || ws.readyState !== 1 || !myPid || pauseOpen) return;
     const da = Math.abs(Math.atan2(Math.sin(input.angle - lastSent.a), Math.cos(input.angle - lastSent.a)));
     if ((da > 0.015 || input.boost !== lastSent.b) && now - lastSent.t > 33) {
       ws.send(JSON.stringify({ t: 'in', a: Math.round(input.angle * 1000) / 1000, b: input.boost ? 1 : 0 }));
@@ -253,14 +363,24 @@ import { SKIN_LIST, loadModels } from './skins.js';
       ? `Prochaine vague dans ${t.pe}s`
       : t.ph === 'wave' ? `${t.bl} ennemi${t.bl > 1 ? 's' : ''} restant${t.bl > 1 ? 's' : ''}` : 'Partie terminée';
     const team = solo ? '' : " d'équipe";
-    $('livesLine').textContent = t.l > 0 ? '❤'.repeat(t.l) + `  ${t.l} vie${t.l > 1 ? 's' : ''}${team}` : `Plus de vies${team} !`;
-    $('scoreLine').textContent = `Score${team} : ${t.sc.toLocaleString('fr-FR')}` + (solo ? '' : ` · ${t.np} joueur${t.np > 1 ? 's' : ''}`);
+    const lives = $('livesLine');
+    const key = `${t.l}|${team}`;
+    if (lives.dataset.k !== key) {
+      lives.dataset.k = key;
+      lives.classList.toggle('out', t.l <= 0);
+      lives.title = `${t.l} vie${t.l > 1 ? 's' : ''}${team}`;
+      lives.innerHTML = t.l > 0
+        ? '<svg><use href="#i-heart"/></svg>'.repeat(Math.min(t.l, 5)) + (t.l > 5 ? `<b>×${t.l}</b>` : '')
+        : `Plus de vies${team}`;
+    }
+    $('scoreLine').textContent = `${t.sc.toLocaleString('fr-FR')} pts` + (solo ? '' : ` · ${t.np} joueur${t.np > 1 ? 's' : ''}`);
 
     const lb = $('lb');
     lb.innerHTML = s.lb.map(([n, m, bot, pid]) =>
       `<li class="${bot ? 'bot' : pid === myPid ? 'me' : 'ally'}"><span>${esc(n)}</span><span>${m}</span></li>`).join('');
 
-    $('mePanel').textContent = s.me.s ? `Longueur ${s.me.m} · ${s.me.k} élimination${s.me.k > 1 ? 's' : ''}` : `${s.me.k} élimination${s.me.k > 1 ? 's' : ''}`;
+    const kills = `<b>${s.me.k}</b>élimination${s.me.k > 1 ? 's' : ''}`;
+    $('mePanel').innerHTML = s.me.s ? `<b>${s.me.m}</b>de long · ${kills}` : kills;
 
     const c = $('center');
     if (t.ph === 'over') {
@@ -381,7 +501,9 @@ import { SKIN_LIST, loadModels } from './skins.js';
       snakes = st.snakes; food = st.food;
       if (worldR !== world.worldR) world.setWorldR(worldR);
     } else {
-      cam.x = 0; cam.y = 0; cam.zoom = 1.1;
+      // Le panneau du menu occupe la gauche (ou le bas sur téléphone) : le serpent se montre à côté
+      const narrow = W <= 760 || (H <= 520 && W > H);
+      cam.x = narrow ? 0 : -Math.min(420, W * 0.28); cam.y = narrow ? 260 : 0; cam.zoom = narrow ? 0.95 : 1.1;
       snakes = [demoSnake(now)]; food = demoFood;
     }
 
@@ -400,14 +522,18 @@ import { SKIN_LIST, loadModels } from './skins.js';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.textAlign = 'center';
-    if (st) {
-      ctx.font = '600 13px system-ui, sans-serif';
+    if (st && settings.names) {
+      ctx.font = '800 13px Nunito, system-ui, sans-serif';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(5,7,15,0.85)';
       for (const s of st.snakes) {
         const isMe = s.i === st.me.s;
         const pr = world.project(s.p[0], s.p[1], s.r * 2.6);
         if (!pr.front) continue;
-        ctx.fillStyle = s.t ? 'rgba(255,140,140,0.9)' : isMe ? '#fff' : 'rgba(150,255,205,0.95)';
-        ctx.fillText(s.t || isMe ? s.n : `★ ${s.n}`, pr.x, pr.y);
+        const label = s.t || isMe ? s.n : `★ ${s.n}`;
+        ctx.fillStyle = s.t ? '#ff9aa4' : isMe ? '#ffc23d' : '#5ff0b5';
+        ctx.strokeText(label, pr.x, pr.y);
+        ctx.fillText(label, pr.x, pr.y);
       }
     }
 
@@ -445,7 +571,7 @@ import { SKIN_LIST, loadModels } from './skins.js';
         const dist = Math.round(Math.hypot(x - cam.x, y - cam.y) / 10);
         ctx.fillText(`${name} · ${dist}m`, ax - Math.cos(a) * 26, ay - Math.sin(a) * 26 + 4);
       }
-      drawMinimap(st, mine);
+      if (settings.minimap) drawMinimap(st, mine);
     }
   }
 

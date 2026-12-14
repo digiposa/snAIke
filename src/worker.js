@@ -56,6 +56,7 @@ export class Room extends DurableObject {
     this.game = null;
     this.clients = new Set(); // { ws, pid }
     this.loop = null;
+    this.paused = false; // pause possible seulement quand un seul joueur est dans la salle (solo)
   }
 
   async fetch(request) {
@@ -80,10 +81,13 @@ export class Room extends DurableObject {
         const pl = this.game.addPlayer(cleanName(msg.name), msg.skin);
         conn.pid = pl.id;
         this.clients.add(conn);
+        this.paused = false; // quelqu'un arrive : on reprend
         server.send(JSON.stringify({ t: 'welcome', id: pl.id, room: this.code, worldR: C.WORLD_R, hue: pl.hue }));
         this.startLoop();
       } else if (msg.t === 'in' && conn.pid) {
         this.game.setInput(conn.pid, msg.a, msg.b);
+      } else if (msg.t === 'pause' && conn.pid) {
+        this.paused = !!msg.on && this.clients.size === 1;
       }
     });
 
@@ -106,6 +110,7 @@ export class Room extends DurableObject {
     let acc = 0;
     this.loop = setInterval(() => {
       const now = Date.now();
+      if (this.paused) { last = now; return; }
       acc += (now - last) / 1000;
       last = now;
       if (acc > 0.25) acc = 0.25; // évite la spirale de rattrapage

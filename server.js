@@ -18,6 +18,7 @@ const MIME = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.glb': 'model/gltf-binary',
+  '.woff2': 'font/woff2',
 };
 
 const server = http.createServer((req, res) => {
@@ -87,10 +88,14 @@ wss.on('connection', (ws) => {
       ws.room = room;
       ws.pid = pl.id;
       room.clients.add(ws);
+      room.paused = false; // quelqu'un arrive : on reprend
       ws.send(JSON.stringify({ t: 'welcome', id: pl.id, room: code, worldR: C.WORLD_R, hue: pl.hue }));
       console.log(`[${code}] ${pl.name} a rejoint (${room.clients.size} joueur(s))`);
     } else if (msg.t === 'in' && ws.room) {
       ws.room.game.setInput(ws.pid, msg.a, msg.b);
+    } else if (msg.t === 'pause' && ws.room) {
+      // Pause seulement en solo (un seul joueur dans la salle)
+      ws.room.paused = !!msg.on && ws.room.clients.size === 1;
     }
   });
 
@@ -128,6 +133,7 @@ setInterval(() => {
   while (acc >= DT) {
     acc -= DT;
     for (const room of rooms.values()) {
+      if (room.paused) continue;
       const g = room.game;
       g.step(DT);
       if (g.tick % SEND_EVERY !== 0) continue;

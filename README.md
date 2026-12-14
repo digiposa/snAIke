@@ -1,4 +1,4 @@
-# Snake Coop 🐍
+# snAIke 🐍
 
 Jeu de serpent multijoueur **coopératif** dans le navigateur, dans l'esprit des jeux « .io ».
 Les joueurs humains forment une équipe et affrontent des **vagues de serpents contrôlés par l'IA**.
@@ -18,7 +18,11 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 | Action | Souris / clavier | Mobile |
 | --- | --- | --- |
 | Diriger | Souris, ou ← → (A/D, Q/D) | Glisser le doigt |
-| Accélérer (coûte de la longueur) | Clic maintenu ou Espace | Bouton ⚡ |
+| Accélérer (coûte de la longueur) | Clic maintenu ou Espace | Bouton éclair |
+| Menu / pause (pause réelle en solo) | Échap ou bouton ☰ | Bouton ☰ |
+
+Les **options** (qualité graphique Haute / Moyenne / Basse, FPS, minimap, noms, plein écran)
+sont accessibles depuis l'écran titre et le menu en jeu, et sont mémorisées dans le navigateur.
 
 ## Lancer en local
 
@@ -57,7 +61,8 @@ npm test
   - `toon.js` : cel shading (ombres en 3 tons) et contours noirs.
   - La bouche s'ouvre à l'approche de la nourriture, claque en l'avalant, et une bosse
     descend le long du corps.
-- `public/` : page HTML et styles du client.
+- `public/` : page HTML, styles, polices (Lilita One et Nunito, licence OFL, dans `public/fonts`)
+  et modèles 3D (`public/models`).
 
 ## Déploiement (Cloudflare Workers)
 

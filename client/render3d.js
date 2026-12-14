@@ -10,7 +10,7 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SKINS } from './skins.js';
-import { OUTLINE, outlineGroup, outlineMaterial } from './toon.js';
+import { OUTLINE, outlineGroup, outlineMaterial, setOutlines } from './toon.js';
 
 const BG = 0x0a0e17;
 const FOV = 45;
@@ -121,6 +121,20 @@ export class World3D {
     wall.position.y = 18;
     this.scene.add(floor, outside, wall);
     this.arena = { floor, outside, wall };
+  }
+
+  // Qualité graphique : high (tout), medium (moins de pixels et d'ombre), low (ni ombres ni contours)
+  setQuality(q) {
+    const dpr = window.devicePixelRatio || 1;
+    this.renderer.setPixelRatio(q === 'high' ? Math.min(dpr, 2) : q === 'medium' ? Math.min(dpr, 1.5) : 1);
+    if (this.W > 1) this.renderer.setSize(this.W, this.H, false);
+    this.sun.castShadow = q !== 'low';
+    const sm = q === 'high' ? 2048 : 1024;
+    if (this.sun.shadow.mapSize.x !== sm) {
+      this.sun.shadow.mapSize.set(sm, sm);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    }
+    setOutlines(q !== 'low');
   }
 
   resize(W, H) {

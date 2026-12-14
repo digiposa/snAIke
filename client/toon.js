@@ -36,6 +36,12 @@ export const OUTLINE = 0.07; // épaisseur du contour, en fraction du rayon du s
 
 // Contour par « coque inversée » : on redessine l'objet un peu gonflé, faces arrière seulement.
 const outlineCache = new Map();
+let outlinesOn = true;
+// Affiche ou masque tous les contours (option de qualité « Basse »)
+export function setOutlines(on) {
+  outlinesOn = on;
+  for (const m of outlineCache.values()) m.visible = on;
+}
 export function outlineMaterial(thickness) {
   const t = Math.round(thickness * 1000) / 1000;
   let m = outlineCache.get(t);
@@ -48,6 +54,7 @@ export function outlineMaterial(thickness) {
       );
     };
     m.customProgramCacheKey = () => `outline-${t}`;
+    m.visible = outlinesOn;
     outlineCache.set(t, m);
   }
   return m;

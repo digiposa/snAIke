@@ -2,72 +2,128 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Snake Coop</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <title>snAIke</title>
+  <link rel="preload" href="fonts/lilita-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Icônes -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.3 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.4.7-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.8 4.3 7.3C19.5 16.4 12 21 12 21z" fill="currentColor"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.6L13.5 2z" fill="currentColor"/></symbol>
+    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="8.5" cy="8.5" r="1.6" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.2 5.3-1.6-.9a6.9 6.9 0 0 0 0-1.8l1.6-.9-1.8-3.2-1.6.9a7 7 0 0 0-1.6-.9V5.2h-3.6V7a7 7 0 0 0-1.6.9l-1.6-.9-1.8 3.2 1.6.9a6.9 6.9 0 0 0 0 1.8l-1.6.9 1.8 3.2 1.6-.9c.5.4 1 .7 1.6.9v1.8h3.6V17c.6-.2 1.1-.5 1.6-.9l1.6.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  </svg>
+
   <canvas id="gl"></canvas>
   <canvas id="game"></canvas>
 
-  <!-- Menu -->
-  <div id="menu" class="overlay">
-    <div class="card">
-      <h1>Snake <span>Coop</span></h1>
-      <p class="tagline">Faites équipe, grandissez, et survivez aux vagues de serpents ennemis.</p>
-      <div class="skinPick">
-        <span>Ton serpent</span>
-        <div id="skins" class="skins"></div>
-      </div>
-      <div class="tabs" role="tablist">
-        <button id="tabSolo" type="button" class="tab active" role="tab">Solo</button>
-        <button id="tabMulti" type="button" class="tab" role="tab">Multijoueur</button>
-      </div>
-      <div id="soloPane">
-        <p class="paneHint">Seul contre les vagues de serpents IA. Aucun réglage nécessaire.</p>
-        <button id="playSolo" type="button" class="play">Jouer</button>
-      </div>
-      <div id="multiPane" class="hidden">
-        <label>Ton pseudo
-          <input id="name" maxlength="16" placeholder="Pseudo" autocomplete="off">
-        </label>
-        <label>Code de salle
-          <div class="row">
-            <input id="room" maxlength="8" placeholder="ex : K7QZP" autocomplete="off">
-            <button id="newRoom" type="button" class="ghost" title="Nouvelle salle">🎲</button>
-          </div>
-        </label>
-        <button id="play" type="button" class="play">Rejoindre</button>
-      </div>
-      <p id="menuError" class="error"></p>
-      <ul class="help">
-        <li><b>Souris</b> : diriger · <b>clic maintenu</b> / <b>espace</b> : accélérer</li>
-        <li><b>← →</b> : diriger au clavier · sur mobile, bouton ⚡ pour accélérer</li>
-        <li>Les coéquipiers se traversent. Touchez un ennemi avec la tête = mort.</li>
-        <li>Chaque réapparition coûte une vie d'équipe. Finir une vague rend une vie.</li>
-      </ul>
-    </div>
-  </div>
+  <!-- Écran titre -->
+  <main id="menu" class="screen">
+    <section class="title">
+      <h1 class="logo">snAI<span>ke</span></h1>
+      <p class="tagline">Grandis, mords, survis aux vagues de serpents. Seul ou en équipe.</p>
 
-  <!-- HUD -->
+      <div id="modes" class="stack">
+        <button id="playSolo" type="button" class="btn primary xl">Jouer en solo</button>
+        <button id="tabMulti" type="button" class="btn secondary">Multijoueur</button>
+        <button id="openOptions" type="button" class="btn ghost"><svg><use href="#i-gear"/></svg>Options</button>
+      </div>
+
+      <div id="multiPane" class="stack hidden">
+        <button id="tabSolo" type="button" class="link"><svg><use href="#i-back"/></svg>Retour</button>
+        <label class="field">Pseudo
+          <input id="name" maxlength="16" placeholder="Ton pseudo" autocomplete="off">
+        </label>
+        <label class="field">Code de salle
+          <span class="row">
+            <input id="room" maxlength="8" placeholder="K7QZP" autocomplete="off">
+            <button id="newRoom" type="button" class="btn square" title="Code au hasard" aria-label="Code au hasard"><svg><use href="#i-dice"/></svg></button>
+          </span>
+        </label>
+        <button id="play" type="button" class="btn primary xl">Rejoindre la salle</button>
+        <p class="hint">Partage le code (ou le lien en jeu) : vous serez dans la même équipe.</p>
+      </div>
+
+      <p id="menuError" class="error" role="alert"></p>
+    </section>
+
+    <section class="skinDock" aria-label="Choix du serpent">
+      <h2>Ton serpent</h2>
+      <div id="skins" class="skins"></div>
+    </section>
+
+    <footer class="keys" aria-label="Commandes">
+      <span><kbd>Souris</kbd> diriger</span>
+      <span><kbd>Clic</kbd> ou <kbd>Espace</kbd> accélérer</span>
+      <span><kbd>←</kbd><kbd>→</kbd> tourner</span>
+      <span><kbd>Échap</kbd> menu</span>
+    </footer>
+  </main>
+
+  <!-- Jeu -->
   <div id="hud" class="hidden">
-    <div id="teamPanel" class="panel">
-      <div id="waveLine" class="big"></div>
-      <div id="phaseLine"></div>
-      <div id="livesLine"></div>
-      <div id="scoreLine"></div>
-      <div id="roomLine" class="roomLine">Salle <b id="roomCode"></b> <button id="copyLink" class="tiny">Copier le lien</button></div>
+    <button id="menuBtn" type="button" class="iconBtn" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
+    <div id="teamPanel" class="hcard">
+      <div id="waveLine" class="wave"></div>
+      <div id="phaseLine" class="phase"></div>
+      <div class="stats">
+        <span id="livesLine" class="lives"></span>
+        <span id="scoreLine" class="score"></span>
+      </div>
+      <div id="roomLine" class="roomLine">Salle <b id="roomCode"></b>
+        <button id="copyLink" type="button" class="chip"><svg><use href="#i-link"/></svg><span>Inviter</span></button>
+      </div>
     </div>
-    <div id="lbPanel" class="panel">
-      <div class="title">Classement</div>
+    <div id="lbPanel" class="hcard">
+      <div class="lbTitle">Classement</div>
       <ol id="lb"></ol>
     </div>
-    <div id="mePanel" class="panel"></div>
+    <div id="mePanel" class="hcard small"></div>
     <canvas id="minimap" width="170" height="170"></canvas>
     <div id="feed"></div>
     <div id="banner"></div>
     <div id="center"></div>
-    <button id="boostBtn" class="hidden">⚡</button>
+    <button id="boostBtn" type="button" class="hidden" aria-label="Accélérer"><svg><use href="#i-bolt"/></svg></button>
+  </div>
+
+  <!-- Menu en jeu -->
+  <div id="pause" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="panel">
+      <h2 id="pauseTitle">Pause</h2>
+      <p id="pauseHint" class="hint"></p>
+      <div class="stack">
+        <button id="resume" type="button" class="btn primary xl">Reprendre</button>
+        <button id="pauseOptions" type="button" class="btn secondary"><svg><use href="#i-gear"/></svg>Options</button>
+        <button id="quit" type="button" class="btn danger">Quitter la partie</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Options -->
+  <div id="options" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="optTitle">
+    <div class="panel">
+      <h2 id="optTitle">Options</h2>
+      <div class="optGroup">
+        <div class="optLabel">Qualité graphique</div>
+        <div id="quality" class="seg" role="radiogroup">
+          <button type="button" data-q="high" role="radio">Haute</button>
+          <button type="button" data-q="medium" role="radio">Moyenne</button>
+          <button type="button" data-q="low" role="radio">Basse</button>
+        </div>
+        <p id="qualityHint" class="hint"></p>
+      </div>
+      <label class="toggle"><span>Afficher les FPS</span><input id="optFps" type="checkbox"></label>
+      <label class="toggle"><span>Afficher la minimap</span><input id="optMinimap" type="checkbox"></label>
+      <label class="toggle"><span>Afficher les noms</span><input id="optNames" type="checkbox"></label>
+      <button id="fullscreen" type="button" class="btn secondary">Plein écran</button>
+      <button id="closeOptions" type="button" class="btn primary">Retour</button>
+    </div>
   </div>
 
   <div id="fps" aria-hidden="true"></div>
