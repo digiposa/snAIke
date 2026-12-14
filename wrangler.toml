@@ -1,0 +1,18 @@
+name = "snaike"
+main = "src/worker.js"
+compatibility_date = "2025-11-01"
+account_id = "270725599633b38d3d2a05e64a8bf009"
+workers_dev = true
+preview_urls = false
+
+[build]
+command = "node scripts/build-assets.js"
+watch_dir = "public"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

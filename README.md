@@ -47,7 +47,21 @@ npm test
 - `public/` : client Canvas 2D avec interpolation des instantanés, minimap, flèches vers les
   coéquipiers hors écran, fil des éliminations.
 
-## Déploiement
+## Déploiement (Cloudflare Workers)
 
-N'importe quel hébergeur Node qui accepte les WebSockets convient (Render, Railway, Fly.io, un VPS…) :
-commande de démarrage `npm start`, le port est lu dans `PORT`.
+Le jeu est en ligne sur **https://snaike.digiposa-pro.workers.dev**.
+
+```bash
+npm run deploy     # wrangler deploy
+npm run dev        # version Cloudflare en local : http://localhost:8787
+```
+
+- `src/worker.js` : Worker qui sert les fichiers de `public/` et route `/ws?room=CODE`
+  vers un **Durable Object** `Room` (une instance par salle, qui fait tourner `src/game.js`).
+- `scripts/build-assets.js` : intègre `public/` dans le Worker au build (fichier généré
+  `src/assets.gen.js`, ignoré par git).
+- Le token Cloudflare est fourni par l'environnement Claude Code web (proxy) ; en local,
+  définissez `CLOUDFLARE_API_TOKEN`.
+
+`server.js` reste utilisable sur n'importe quel hébergeur Node qui accepte les WebSockets
+(`npm start`, port lu dans `PORT`).

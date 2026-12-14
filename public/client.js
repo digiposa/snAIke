@@ -58,7 +58,7 @@
 
   function connect(name, room) {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${proto}//${location.host}`);
+    ws = new WebSocket(`${proto}//${location.host}/ws?room=${encodeURIComponent(room)}`);
     ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room }));
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = () => {
