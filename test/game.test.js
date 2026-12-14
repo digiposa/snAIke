@@ -254,3 +254,46 @@ test('les bots ne ramassent pas les bonus', () => {
   assert.strictEqual(g.powerups.length, 1);
   assert.ok(!bot.has(2, g.time));
 });
+
+test('foncer dans le corps (pas la tête) d’un plus petit le coupe : il survit, le reste devient des boules', () => {
+  const g = new Game(seeded(18));
+  g.phaseEnd = Infinity;
+  g.think = () => {};
+  g.nextPowerup = Infinity;
+  const pl = g.addPlayer('A');
+  const sa = g.snakes.get(pl.snakeId);
+  sa.ghostUntil = 0;
+  sa.mass = 120;
+  sa.parts.forEach((p, i) => { p.x = -i * 5; p.y = 0; });
+  sa.angle = sa.targetAngle = 0;
+  // Bot plus petit, à la verticale devant A : A le percute au milieu du corps
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 10, isBot: true, mass: 100, x: 100, y: -150, angle: -Math.PI / 2 });
+  bot.parts.forEach((p, i) => { p.x = 100; p.y = -150 + i * 5; });
+  g.snakes.set(bot.id, bot);
+  const before = bot.parts.length, botMass = bot.mass;
+  g.food.length = 0;
+  let cut = null;
+  for (let i = 0; i < 40 && !cut; i++) {
+    g.step(DT);
+    cut = g.takeEvents().find((e) => e.k === 'cut');
+  }
+  assert.ok(cut, 'le bot est coupé');
+  assert.ok(bot.alive, 'le bot survit (sa tête n’a pas été mangée)');
+  assert.ok(sa.alive, 'A survit');
+  assert.ok(bot.parts.length < before && bot.mass < botMass, 'le bot est plus court');
+  const chunks = g.food.filter((f) => f.k !== undefined);
+  assert.ok(chunks.length >= 2, 'des boules sont apparues');
+  assert.ok(chunks.every((f) => f.k === 0 && f.h === 10 && f.r >= 14), 'aux couleurs du bot');
+});
+
+test('se faire couper ne tue jamais, même très près de la tête', () => {
+  const g = new Game(seeded(19));
+  g.phaseEnd = Infinity;
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 40, x: 0, y: 0, angle: 0 });
+  g.snakes.set(bot.id, bot);
+  const killer = new Snake(g.nextId++, { name: 'K', hue: 0, isBot: true, mass: 200, x: 500, y: 500, angle: 0 });
+  g.cutSnake(bot, 5, killer);
+  assert.ok(bot.alive);
+  assert.strictEqual(bot.parts.length, 5);
+  assert.ok(bot.mass >= 4);
+});

@@ -13,6 +13,9 @@ const C = Object.freeze({
   TURN_RATE: 6.0, // rad/s pour un petit serpent (voir turnRateFor)
   START_MASS: 18,
   EAT_GAIN: 0.6, // part de la longueur d'un serpent mangé récupérée par celui qui le mange
+  HEAD_ZONE: 0.12, // contact sur les premiers 12 % du corps = contact « tête » (le plus long mange)
+  CHUNK_EVERY: 4, // un morceau coupé donne une grosse boule tous les 4 segments
+  CHUNK_KEEP: 0.85, // part de la longueur coupée qui se retrouve dans les boules
   MIN_BOOST_MASS: 16,
   BOOST_COST: 7, // masse perdue par seconde en boost
   MAX_PARTS: 260,
@@ -48,6 +51,8 @@ const BOT_NAMES = [
   'Naja', 'Couleuvre', 'Basilic', 'Python', 'Héloderme', 'Sidewinder', 'Krait',
 ];
 const SKINS = ['classic', 'dragon', 'robot'];
+// Longueur (masse) qui correspond à un nombre de segments : inverse de lengthFor
+function massForLength(n) { return Math.max(0, (n - 12) / 0.45); }
 const PLAYER_HUES = [195, 130, 55, 265, 165, 220, 95, 240];
 
 const TAU = Math.PI * 2;
@@ -466,7 +471,7 @@ class Game {
       }
       if (a.isGhost(t)) continue; // vient d'apparaître : traverse tout
       const ra = a.r;
-      let other = null;
+      let other = null, part = null;
       this.grid.query(h.x, h.y, ra + C.MAX_R, (p) => {
         const b = p.s;
         if (b === a || dead.has(b)) return false;
@@ -474,16 +479,53 @@ class Game {
         if (b.isGhost(t)) return false;
         const rr = ra * 0.55 + b.r;
         const dx = p.x - h.x, dy = p.y - h.y;
-        if (dx * dx + dy * dy < rr * rr) { other = p.s; return true; }
+        if (dx * dx + dy * dy < rr * rr) { other = p.s; part = p; return true; }
         return false;
       });
       if (!other) continue;
+      const idx = other.parts.indexOf(part);
+      const headZone = idx < Math.max(4, other.parts.length * C.HEAD_ZONE);
+      if (!headZone && a.mass > other.mass) {
+        // Ma tête dans le corps d'un plus petit : je le coupe à cet endroit
+        if (!other.isSafe(t)) this.cutSnake(other, idx, a);
+        continue;
+      }
+      // Tête contre tête (ou presque), ou je fonce dans plus gros que moi : le plus long mange
       const [big, small] = a.mass > other.mass ? [a, other] : [other, a];
       if (small.isSafe(t)) continue; // protégé : il ne se passe rien
       dead.set(small, { killer: big, eaten: true });
       big.mass += small.mass * C.EAT_GAIN;
     }
     for (const [s, d] of dead) this.killSnake(s, d.killer, false, d.eaten);
+  }
+
+  // Coupe un serpent au segment idx : la partie reliée à la tête survit (une coupe ne tue jamais,
+  // on ne meurt que si sa tête se fait manger), le reste devient de grosses boules à manger,
+  // aux couleurs du serpent.
+  cutSnake(s, idx, by) {
+    const keepMass = Math.max(4, massForLength(idx));
+    const lostParts = s.parts.slice(idx);
+    const lost = Math.max(0, s.mass - keepMass);
+    s.mass = keepMass;
+    s.parts.length = idx;
+    const n = Math.max(1, Math.round(lostParts.length / C.CHUNK_EVERY));
+    const v = (lost * C.CHUNK_KEEP) / n;
+    const r = Math.max(14, s.r * 0.95);
+    for (let i = 0; i < n; i++) {
+      const p = lostParts[Math.min(lostParts.length - 1, Math.floor((i + 0.5) * lostParts.length / n))];
+      this.spawnChunk(p.x, p.y, v, r, s);
+    }
+    if (by.playerId) this.score += 10 + Math.floor(lost);
+    const h = lostParts[0];
+    this.events.push({ k: 'cut', v: s.name, by: by.name, vb: s.isBot ? 1 : 0, x: Math.round(h.x), y: Math.round(h.y), h: s.hue });
+  }
+
+  // Grosse boule laissée par un morceau de serpent coupé (rendue avec le skin du serpent)
+  spawnChunk(x, y, v, r, s) {
+    this.food.push({
+      id: this.nextFoodId = (this.nextFoodId || 0) + 1,
+      x, y, v, r, h: s.hue, k: Math.max(0, SKINS.indexOf(s.skin)), eaten: false,
+    });
   }
 
   killSnake(s, killer, silent, eaten = false) {
@@ -728,7 +770,7 @@ class Game {
     const food = [];
     for (const f of this.food) {
       if (Math.abs(f.x - cx) > V || Math.abs(f.y - cy) > V) continue;
-      food.push(f.id, Math.round(f.x), Math.round(f.y), Math.round(f.r), f.h);
+      food.push(f.id, Math.round(f.x), Math.round(f.y), Math.round(f.r), f.h, f.k === undefined ? -1 : f.k);
     }
     const pu = [];
     for (const p of this.powerups) {

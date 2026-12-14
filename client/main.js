@@ -287,8 +287,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       if (offset === null || est < offset || est - offset > 1000) offset = est;
       else offset += (est - offset) * 0.02;
       msg.byId = new Map(msg.snakes.map((s) => [s.i, s]));
-      msg.foodIdx = new Map(); // id de nourriture -> position dans le tableau (5 valeurs par nourriture)
-      for (let i = 0; i < msg.food.length; i += 5) msg.foodIdx.set(msg.food[i], i);
+      msg.foodIdx = new Map(); // id de nourriture -> position dans le tableau (6 valeurs par nourriture)
+      for (let i = 0; i < msg.food.length; i += 6) msg.foodIdx.set(msg.food[i], i);
       snaps.push(msg);
       if (snaps.length > 30) snaps.shift();
       latest = msg;
@@ -467,6 +467,9 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         else if (e.by && !e.bb) feed(`${e.by} a mangé ${e.v} !`, 'good');
       } else if (e.k === 'wave') {
         banner(`VAGUE ${e.w}<small>${e.w % 5 === 0 ? 'Un Léviathan approche…' : solo ? 'Bonne chance !' : 'Restez groupés !'}</small>`);
+      } else if (e.k === 'cut') {
+        burst(e.x, e.y, e.h, 30);
+        feed(`${e.by} a coupé ${e.v} !`, e.vb ? 'good' : 'bad');
       } else if (e.k === 'pu') {
         const info = POWERUP_INFO[e.t];
         if (!info) continue;
@@ -554,15 +557,17 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     }
     const cam = [a.me.cam[0] + (b.me.cam[0] - a.me.cam[0]) * t, a.me.cam[1] + (b.me.cam[1] - a.me.cam[1]) * t];
     // Nourriture : position interpolée entre les deux instantanés (elle bouge avec l'aimant).
-    // Format de sortie pour le rendu : x, y, rayon, teinte.
-    const fb = b.food, fa = a.food, food = new Array((fb.length / 5) * 4);
-    for (let i = 0, o = 0; i < fb.length; i += 5, o += 4) {
+    // Pour le rendu : food = x, y, rayon, teinte ; chunks (boules de serpent coupé) = x, y, rayon,
+    // teinte, skin, id.
+    const fb = b.food, fa = a.food, food = [], chunks = [];
+    for (let i = 0; i < fb.length; i += 6) {
       const j = a === b ? undefined : a.foodIdx.get(fb[i]);
       let x = fb[i + 1], y = fb[i + 2];
       if (j !== undefined) { x = fa[j + 1] + (x - fa[j + 1]) * t; y = fa[j + 2] + (y - fa[j + 2]) * t; }
-      food[o] = x; food[o + 1] = y; food[o + 2] = fb[i + 3]; food[o + 3] = fb[i + 4];
+      if (fb[i + 5] >= 0) chunks.push(x, y, fb[i + 3], fb[i + 4], fb[i + 5], fb[i]);
+      else food.push(x, y, fb[i + 3], fb[i + 4]);
     }
-    return { snakes: out, food, pu: b.pu || [], me: b.me, team: b.team, cam };
+    return { snakes: out, food, chunks, pu: b.pu || [], me: b.me, team: b.team, cam };
   }
 
   // ---------- Prédiction de mon serpent ----------
@@ -709,7 +714,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     world.setView(cam.x, cam.y, st ? cam.zoom * GAME_ZOOM * zoomNow : cam.zoom);
     updateInput();
 
-    world.update(snakes, food, now, st ? st.pu : []);
+    world.update(snakes, food, now, st ? st.pu : [], st ? st.chunks : []);
     // Turbo : étincelles dorées qui s'échappent derrière la tête
     if (st) {
       for (const s of st.snakes) {

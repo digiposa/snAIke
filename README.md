@@ -5,8 +5,12 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 
 ## Règles
 
-- Mangez les orbes pour grandir. **Au contact d'un ennemi, le plus long mange le plus petit**
-  (quel que soit celui qui fonce ; à égalité, celui qui fonce perd) et récupère 60 % de sa longueur.
+- Mangez les orbes pour grandir. **On ne meurt que si sa tête se fait manger** (ou contre la bordure) :
+  - tête contre tête (ou près de la tête), ou en fonçant dans plus long que soi : **le plus long
+    mange le plus petit** (à égalité, celui qui fonce perd) et récupère 60 % de sa longueur ;
+  - en fonçant dans le **corps** d'un plus petit (ailleurs que la tête) : on le **coupe** à cet
+    endroit. Il survit, plus court, et la partie détachée devient de **grosses boules à manger**
+    au style de son skin.
   La longueur de chaque serpent est affichée au-dessus de lui : **vert** = plus petit que toi
   (mangeable), **rouge** = aussi long ou plus (danger).
 - Les **coéquipiers se traversent** : pas de tir allié.
