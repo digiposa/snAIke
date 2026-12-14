@@ -240,13 +240,34 @@ kbd {
   -webkit-text-stroke: 2px #05070f; paint-order: stroke fill; text-shadow: 0 4px 0 #05070f;
 }
 #center .red { color: var(--red); }
-#boostBtn {
-  position: fixed; left: calc(22px + var(--safe-l)); bottom: calc(80px + var(--safe-b)); z-index: 7;
-  width: 84px; height: 84px; display: grid; place-items: center; border-radius: 50%; cursor: pointer;
-  font-size: 36px; color: #3a2400; background: var(--gold); border: 0; box-shadow: 0 6px 0 var(--gold-dark);
-  opacity: .9;
+#fxBar {
+  position: fixed; left: 50%; bottom: calc(26px + var(--safe-b)); transform: translateX(-50%); z-index: 6;
+  display: flex; gap: 10px; pointer-events: none;
 }
-#boostBtn.on { transform: translateY(4px); box-shadow: 0 2px 0 var(--gold-dark); opacity: 1; }
+.fx {
+  display: flex; align-items: center; gap: 6px; padding: 6px 12px 6px 8px; border-radius: 99px;
+  background: rgba(11,16,32,.8); border: 2px solid var(--c); color: var(--c); font-size: 20px;
+  box-shadow: 0 3px 0 #05070f;
+}
+.fx b { font: 400 20px/1 var(--display); color: var(--ink); min-width: 1.2em; text-align: center; }
+#toast {
+  position: fixed; top: 34%; left: 0; right: 0; z-index: 6; text-align: center; pointer-events: none;
+  display: flex; justify-content: center; align-items: center; gap: 10px;
+  font: 400 clamp(30px, 5vw, 46px)/1 var(--display); color: var(--ink);
+  -webkit-text-stroke: 2px #05070f; paint-order: stroke fill; text-shadow: 0 4px 0 #05070f;
+  opacity: 0;
+}
+#toast svg { width: 1em; height: 1em; filter: drop-shadow(0 3px 0 #05070f); }
+#toast.show { animation: pop 1.4s ease-out forwards; }
+@keyframes pop {
+  0% { opacity: 0; transform: scale(.6); }
+  12% { opacity: 1; transform: scale(1.12); }
+  22% { transform: scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-20px); }
+}
+.bonusKeys { display: inline-flex; align-items: center; gap: 5px; }
+.bonusKeys svg { margin-left: 6px; }
 
 #fps {
   position: fixed; left: 50%; bottom: calc(6px + var(--safe-b)); transform: translateX(-50%); z-index: 6;
@@ -257,6 +278,7 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   .btn, .skin, #banner, .toggle input::after { transition: none; }
+  #toast.show { animation-duration: .01s; opacity: 1; }
 }
 
 /* ---------- Téléphone ---------- */

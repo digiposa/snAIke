@@ -10,6 +10,10 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 - Quand un ennemi meurt (en touchant votre corps, celui d'un allié, un autre bot ou la bordure),
   il se transforme en nourriture. Les éliminations rapportent des points à l'équipe.
 - Chaque **réapparition coûte une vie d'équipe** (3 au départ). On réapparaît près d'un coéquipier vivant.
+- **Bonus** : des pastilles apparaissent au hasard sur la carte (35 s chacune). Passe dessus pour
+  les ramasser : **Turbo** (6 s, vitesse doublée), **Aimant** (9 s, attire la nourriture proche),
+  **Bouclier** (6 s, invincible). Reprendre le même bonus prolonge l'effet. Seuls les joueurs
+  peuvent les ramasser ; il n'y a plus d'accélération manuelle.
 - **Finir une vague rend une vie** (max 9) et donne un bonus. Toutes les 5 vagues, un *Léviathan* apparaît.
 - Plus de vies et plus personne en vie : l'équipe a perdu, une nouvelle partie démarre automatiquement.
 
@@ -18,7 +22,6 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 | Action | Souris / clavier | Mobile |
 | --- | --- | --- |
 | Diriger | Souris, ou ← → (A/D, Q/D) | Glisser le doigt |
-| Accélérer (coûte de la longueur) | Clic maintenu ou Espace | Bouton éclair |
 | Menu / pause (pause réelle en solo) | Échap ou bouton ☰ | Bouton ☰ |
 
 Les **options** (qualité graphique Haute / Moyenne / Basse, FPS, minimap, noms, plein écran)
@@ -58,7 +61,8 @@ npm test
     corps répété, queue) ; les autres pièces sont construites par le code. Voir
     `docs/atelier-skins.html` pour fabriquer de nouveaux modèles.
   - `models.js` : chargement des GLB et découpe des têtes (haut / mâchoire).
-  - `toon.js` : cel shading (ombres en 3 tons) et contours noirs.
+  - `toon.js` : cel shading (ombres en 4 tons, liseré d'ombre) et contours noirs.
+  - `powerups.js` : pastilles des bonus sur la carte et effets sur les serpents.
   - La bouche s'ouvre à l'approche de la nourriture, claque en l'avalant, et une bosse
     descend le long du corps.
 - `public/` : page HTML, styles, polices (Lilita One et Nunito, licence OFL, dans `public/fonts`)

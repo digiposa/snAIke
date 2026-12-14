@@ -26,7 +26,21 @@ const C = Object.freeze({
   MAX_BOTS: 30,
   MAX_PLAYERS: 8,
   VIEW_R: 1500,
+  // Bonus à ramasser (joueurs seulement)
+  POWERUP_BASE: 5, // nombre visé sur la carte, + 1 par joueur
+  POWERUP_LIFE: 35, // secondes avant de disparaître s'il n'est pas pris
+  POWERUP_EVERY: 3, // secondes entre deux apparitions
+  POWERUP_PICK: 26, // distance de ramassage en plus du rayon de la tête
+  MAGNET_R: 320, // rayon d'attraction de l'aimant
+  MAGNET_PULL: 460, // vitesse de la nourriture attirée
 });
+
+// Bonus : durée de l'effet en secondes
+const POWERUPS = Object.freeze([
+  { k: 'speed', name: 'Turbo', dur: 6 },
+  { k: 'magnet', name: 'Aimant', dur: 9 },
+  { k: 'shield', name: 'Bouclier', dur: 6 },
+]);
 
 const BOT_NAMES = [
   'Vipère', 'Cobra', 'Mamba', 'Crotale', 'Anaconda', 'Boa', 'Aspic', 'Taïpan',
@@ -83,6 +97,7 @@ class Snake {
     this.boosting = false;
     this.dropAcc = 0;
     this.ghostUntil = opts.ghostUntil || 0;
+    this.fx = [0, 0, 0]; // fin des effets des bonus : turbo, aimant, bouclier
     this.alive = true;
     this.minX = this.maxX = opts.x;
     this.minY = this.maxY = opts.y;
@@ -106,6 +121,9 @@ class Snake {
   get r() { return radiusFor(this.mass); }
   get head() { return this.parts[0]; }
   isGhost(time) { return time < this.ghostUntil; }
+  has(fx, time) { return time < this.fx[fx]; }
+  // Protégé : invulnérabilité d'apparition ou bouclier
+  isSafe(time) { return this.isGhost(time) || this.has(2, time); }
 }
 
 class Game {
@@ -129,6 +147,8 @@ class Game {
   reset() {
     for (const s of [...this.snakes.values()]) this.snakes.delete(s.id);
     this.food.length = 0;
+    this.powerups = [];
+    this.nextPowerup = this.time + 1;
     this.wave = 0;
     this.phase = 'break';
     this.phaseEnd = this.time + C.FIRST_WAVE_DELAY;
@@ -171,7 +191,7 @@ class Game {
     if (typeof angle === 'number' && Number.isFinite(angle)) pl.inputAngle = normAngle(angle);
     pl.inputBoost = !!boost;
     const s = pl.snakeId && this.snakes.get(pl.snakeId);
-    if (s) { s.targetAngle = pl.inputAngle; s.boost = pl.inputBoost; }
+    if (s) s.targetAngle = pl.inputAngle; // plus d'accélération manuelle : seul le bonus Turbo accélère
   }
 
   // ---------- Apparitions ----------
@@ -278,14 +298,69 @@ class Game {
     this.tick++;
     for (const s of this.snakes.values()) this.moveSnake(s, dt);
     this.rebuildGrid();
+    this.magnets(dt);
     this.eatFood();
+    this.pickPowerups();
     this.collide();
     for (const s of this.snakes.values()) {
       if (s.isBot && (this.tick + s.id) % 2 === 0) this.think(s);
     }
     let missing = C.FOOD_TARGET - this.food.length;
     while (missing-- > 0) this.spawnFood();
+    this.updatePowerups();
     this.updatePhase();
+  }
+
+  // ---------- Bonus ----------
+
+  updatePowerups() {
+    const t = this.time;
+    this.powerups = this.powerups.filter((p) => p.until > t);
+    const target = C.POWERUP_BASE + this.players.size;
+    if (this.powerups.length < target && t >= this.nextPowerup) {
+      this.nextPowerup = t + C.POWERUP_EVERY;
+      const pos = this.randomInDisk(C.WORLD_R * 0.88);
+      this.powerups.push({
+        id: this.nextId++, k: Math.floor(this.rng() * POWERUPS.length),
+        x: pos.x, y: pos.y, until: t + C.POWERUP_LIFE,
+      });
+    }
+  }
+
+  pickPowerups() {
+    if (!this.powerups.length) return;
+    for (const s of this.snakes.values()) {
+      if (s.isBot) continue;
+      const h = s.parts[0];
+      const rr = s.r + C.POWERUP_PICK;
+      for (let i = this.powerups.length - 1; i >= 0; i--) {
+        const p = this.powerups[i];
+        const dx = p.x - h.x, dy = p.y - h.y;
+        if (dx * dx + dy * dy > rr * rr) continue;
+        const def = POWERUPS[p.k];
+        s.fx[p.k] = Math.max(s.fx[p.k], this.time) + def.dur; // reprendre le même bonus prolonge l'effet
+        this.powerups.splice(i, 1);
+        this.events.push({ k: 'pu', t: p.k, n: s.name, p: s.playerId, x: Math.round(p.x), y: Math.round(p.y) });
+      }
+    }
+  }
+
+  // Aimant : la nourriture proche glisse vers la tête
+  magnets(dt) {
+    const t = this.time;
+    const R2 = C.MAGNET_R * C.MAGNET_R;
+    for (const s of this.snakes.values()) {
+      if (!s.has(1, t)) continue;
+      const h = s.parts[0];
+      for (const f of this.food) {
+        const dx = h.x - f.x, dy = h.y - f.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > R2 || d2 < 1) continue;
+        const d = Math.sqrt(d2), step = Math.min(d, C.MAGNET_PULL * dt);
+        f.x += (dx / d) * step;
+        f.y += (dy / d) * step;
+      }
+    }
   }
 
   moveSnake(s, dt) {
@@ -294,13 +369,14 @@ class Game {
     const turn = C.TURN_RATE * dt / (1 + (r - 9) / 30);
     s.angle = normAngle(s.angle + clamp(diff, -turn, turn));
 
-    s.boosting = s.boost && s.mass > C.MIN_BOOST_MASS;
+    const turbo = s.has(0, this.time);
+    s.boosting = turbo || (s.boost && s.mass > C.MIN_BOOST_MASS);
     const speed = s.boosting ? C.BOOST_SPEED : C.BASE_SPEED;
     const h = s.parts[0];
     h.x += Math.cos(s.angle) * speed * dt;
     h.y += Math.sin(s.angle) * speed * dt;
 
-    if (s.boosting) {
+    if (s.boosting && !turbo) { // les bots paient leurs accélérations, pas le Turbo
       const lost = C.BOOST_COST * dt;
       s.mass -= lost;
       s.dropAcc += lost;
@@ -370,9 +446,9 @@ class Game {
     const R = C.WORLD_R;
     for (const a of this.snakes.values()) {
       const h = a.parts[0];
-      const ghost = a.isGhost(this.time);
+      const ghost = a.isSafe(this.time);
       if (h.x * h.x + h.y * h.y > R * R) {
-        if (ghost) { // repoussé au lieu de mourir pendant l'invulnérabilité
+        if (ghost) { // repoussé au lieu de mourir pendant l'invulnérabilité ou sous bouclier
           a.angle = a.targetAngle = Math.atan2(-h.y, -h.x);
           continue;
         }
@@ -583,6 +659,7 @@ class Game {
         i: s.id, n: s.name, h: s.hue, k: s.skin, r: Math.round(s.r * 10) / 10,
         a: Math.round(s.angle * 100) / 100, b: s.boosting ? 1 : 0,
         t: s.isBot ? 1 : 0, g: s.isGhost(this.time) ? 1 : 0, p,
+        f: (s.has(0, this.time) ? 1 : 0) | (s.has(1, this.time) ? 2 : 0) | (s.has(2, this.time) ? 4 : 0),
       });
     }
     const allies = [];
@@ -600,6 +677,7 @@ class Game {
         w: this.wave, ph: this.phase, pe: Math.max(0, Math.ceil(this.phaseEnd - this.time)),
         l: this.lives, sc: Math.floor(this.score), bl: this.botsAlive || 0,
         np: this.players.size, al: allies, bh: botHeads,
+        pw: this.powerups.flatMap((p) => [Math.round(p.x), Math.round(p.y), p.k]),
       },
       lb,
     };
@@ -629,17 +707,23 @@ class Game {
       if (Math.abs(f.x - cx) > V || Math.abs(f.y - cy) > V) continue;
       food.push(Math.round(f.x), Math.round(f.y), Math.round(f.r), f.h);
     }
+    const pu = [];
+    for (const p of this.powerups) {
+      if (Math.abs(p.x - cx) > V || Math.abs(p.y - cy) > V) continue;
+      pu.push(p.id, Math.round(p.x), Math.round(p.y), p.k, Math.ceil(p.until - this.time));
+    }
+    const fx = me ? me.fx.map((u) => Math.max(0, Math.ceil((u - this.time) * 10) / 10)) : [0, 0, 0];
     return {
       t: 's',
       tm: Math.round(this.time * 1000),
       me: {
         s: me ? me.id : 0, m: me ? Math.floor(me.mass) : 0, k: pl.kills,
         rs: me ? 0 : Math.max(0, Math.ceil(pl.respawnAt - this.time)),
-        kb: pl.killedBy, cam: [Math.round(cx), Math.round(cy)],
+        kb: pl.killedBy, cam: [Math.round(cx), Math.round(cy)], fx,
       },
-      snakes, food, team: ser.team, lb: ser.lb, ev: events,
+      snakes, food, pu, team: ser.team, lb: ser.lb, ev: events,
     };
   }
 }
 
-module.exports = { Game, Snake, C, SKINS, radiusFor, normAngle };
+module.exports = { Game, Snake, C, SKINS, POWERUPS, radiusFor, normAngle };

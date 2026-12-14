@@ -1,6 +1,7 @@
 // Client du jeu : menu, réseau, entrées, HUD. Le rendu 3D est dans render3d.js.
 import { World3D } from './render3d.js';
 import { SKIN_LIST, loadModels } from './skins.js';
+import { POWERUP_INFO } from './powerups.js';
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -127,7 +128,6 @@ import { SKIN_LIST, loadModels } from './skins.js';
   function openPause() {
     if (!myPid || pauseOpen) return;
     pauseOpen = true;
-    input.ptrBoost = input.kbBoost = input.touchBoost = false;
     $('pauseTitle').textContent = solo ? 'Pause' : 'Menu';
     $('pauseHint').textContent = solo
       ? 'La partie est en pause.'
@@ -238,7 +238,6 @@ import { SKIN_LIST, loadModels } from './skins.js';
       if (!solo) history.replaceState(null, '', `?room=${roomCode}`);
       $('menu').classList.add('hidden');
       $('hud').classList.remove('hidden');
-      $('boostBtn').classList.toggle('hidden', !isTouch);
       setBusy(false);
     } else if (msg.t === 'error') {
       $('menuError').textContent = msg.msg;
@@ -256,12 +255,14 @@ import { SKIN_LIST, loadModels } from './skins.js';
       latest = msg;
       handleEvents(msg.ev || []);
       updateHud(msg);
+      updateFx(msg.me.fx);
     }
   }
 
   // ---------- Entrées ----------
 
-  const input = { angle: 0, px: 0, py: 0, hasPtr: false, boost: false, kbBoost: false, ptrBoost: false, touchBoost: false, keys: new Set(), useKeys: false };
+  // Plus d'accélération manuelle : on ne fait que diriger (les bonus Turbo accélèrent)
+  const input = { angle: 0, px: 0, py: 0, hasPtr: false, keys: new Set(), useKeys: false };
   let lastSent = { a: 99, b: null, t: 0 };
 
   canvas.addEventListener('pointermove', (e) => {
@@ -272,10 +273,8 @@ import { SKIN_LIST, loadModels } from './skins.js';
   canvas.addEventListener('pointerdown', (e) => {
     input.useKeys = false;
     input.px = e.clientX; input.py = e.clientY; input.hasPtr = true;
-    if (e.pointerType === 'mouse' && e.button === 0) input.ptrBoost = true;
   });
-  addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') input.ptrBoost = false; });
-  addEventListener('blur', () => { input.ptrBoost = input.kbBoost = input.touchBoost = false; input.keys.clear(); });
+  addEventListener('blur', () => { input.keys.clear(); });
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!$('options').classList.contains('hidden')) closeOptions();
@@ -284,20 +283,13 @@ import { SKIN_LIST, loadModels } from './skins.js';
       return;
     }
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
-    if (e.code === 'Space') { input.kbBoost = true; e.preventDefault(); }
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'KeyQ') {
       input.keys.add(e.code); input.useKeys = true;
     }
   });
   addEventListener('keyup', (e) => {
-    if (e.code === 'Space') input.kbBoost = false;
     input.keys.delete(e.code);
   });
-  const bb = $('boostBtn');
-  bb.addEventListener('pointerdown', (e) => { e.stopPropagation(); input.touchBoost = true; bb.classList.add('on'); });
-  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) {
-    bb.addEventListener(ev, () => { input.touchBoost = false; bb.classList.remove('on'); });
-  }
 
   function updateInput(dt) {
     if (input.useKeys) {
@@ -306,13 +298,12 @@ import { SKIN_LIST, loadModels } from './skins.js';
       if (input.keys.has('ArrowRight') || input.keys.has('KeyD')) d += 1;
       input.angle += d * 3.6 * dt;
     }
-    input.boost = input.ptrBoost || input.kbBoost || input.touchBoost;
     const now = performance.now();
     if (!ws || ws.readyState !== 1 || !myPid || pauseOpen) return;
     const da = Math.abs(Math.atan2(Math.sin(input.angle - lastSent.a), Math.cos(input.angle - lastSent.a)));
-    if ((da > 0.015 || input.boost !== lastSent.b) && now - lastSent.t > 33) {
-      ws.send(JSON.stringify({ t: 'in', a: Math.round(input.angle * 1000) / 1000, b: input.boost ? 1 : 0 }));
-      lastSent = { a: input.angle, b: input.boost, t: now };
+    if (da > 0.015 && now - lastSent.t > 33) {
+      ws.send(JSON.stringify({ t: 'in', a: Math.round(input.angle * 1000) / 1000 }));
+      lastSent = { a: input.angle, t: now };
     }
   }
 
@@ -338,6 +329,29 @@ import { SKIN_LIST, loadModels } from './skins.js';
     bannerTimer = setTimeout(() => b.classList.remove('show'), ms);
   }
 
+  // Petit bandeau quand on ramasse un bonus
+  let toastTimer = 0;
+  function toast(info) {
+    const t = $('toast');
+    t.innerHTML = `<svg style="color:${info.css}"><use href="#${info.icon}"/></svg>${info.name} !`;
+    t.classList.remove('show');
+    void t.offsetWidth; // relance l'animation
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+  }
+
+  // Bonus actifs et temps restant, en bas de l'écran
+  function updateFx(fx) {
+    const bar = $('fxBar');
+    const html = (fx || []).map((left, k) => {
+      if (!(left > 0)) return '';
+      const info = POWERUP_INFO[k];
+      return `<div class="fx" style="--c:${info.css}"><svg><use href="#${info.icon}"/></svg><b>${Math.ceil(left)}</b></div>`;
+    }).join('');
+    if (bar.dataset.h !== html) { bar.dataset.h = html; bar.innerHTML = html; }
+  }
+
   function handleEvents(evs) {
     for (const e of evs) {
       if (e.k === 'd') {
@@ -346,6 +360,12 @@ import { SKIN_LIST, loadModels } from './skins.js';
         else if (e.by && !e.bb) feed(`${e.by} a éliminé ${e.v} !`, 'good');
       } else if (e.k === 'wave') {
         banner(`VAGUE ${e.w}<small>${e.w % 5 === 0 ? 'Un Léviathan approche…' : solo ? 'Bonne chance !' : 'Restez groupés !'}</small>`);
+      } else if (e.k === 'pu') {
+        const info = POWERUP_INFO[e.t];
+        if (!info) continue;
+        burst(e.x, e.y, [45, 355, 190][e.t], 24);
+        if (e.p === myPid) toast(info);
+        else if (!solo) feed(`${e.n} a pris ${info.name}`, 'good');
       } else if (e.k === 'clear') {
         banner(`VAGUE ${e.w} TERMINÉE<small>+1 vie${solo ? '' : " d'équipe"} · bonus ${250 * e.w} pts</small>`);
       }
@@ -426,7 +446,7 @@ import { SKIN_LIST, loadModels } from './skins.js';
       out.push({ ...sb, p, r: sa.r + (sb.r - sa.r) * t, a: lerpAngle(sa.a, sb.a, t) });
     }
     const cam = [a.me.cam[0] + (b.me.cam[0] - a.me.cam[0]) * t, a.me.cam[1] + (b.me.cam[1] - a.me.cam[1]) * t];
-    return { snakes: out, food: b.food, me: b.me, team: b.team, cam };
+    return { snakes: out, food: b.food, pu: b.pu || [], me: b.me, team: b.team, cam };
   }
 
   // ---------- Particules ----------
@@ -515,7 +535,18 @@ import { SKIN_LIST, loadModels } from './skins.js';
     }
     updateInput(dt);
 
-    world.update(snakes, food, now);
+    world.update(snakes, food, now, st ? st.pu : []);
+    // Turbo : étincelles dorées qui s'échappent derrière la tête
+    if (st) {
+      for (const s of st.snakes) {
+        if (!(s.f & 1) || Math.random() > 0.6) continue;
+        const k = Math.min(s.p.length / 2 - 1, 2 + Math.floor(Math.random() * 4));
+        particles.push({
+          x: s.p[k * 2] + (Math.random() - 0.5) * s.r, y: s.p[k * 2 + 1] + (Math.random() - 0.5) * s.r,
+          vx: -Math.cos(s.a) * 80, vy: -Math.sin(s.a) * 80, life: 0.7, hue: 45, r: 2 + Math.random() * 2.5,
+        });
+      }
+    }
     world.render();
 
     // Calque 2D
@@ -584,6 +615,11 @@ import { SKIN_LIST, loadModels } from './skins.js';
     const bh = st.team.bh;
     mctx.fillStyle = 'rgba(255,90,90,0.9)';
     for (let i = 0; i < bh.length; i += 2) mctx.fillRect(c + bh[i] * k - 1.5, c + bh[i + 1] * k - 1.5, 3, 3);
+    const pw = st.team.pw || [];
+    for (let i = 0; i < pw.length; i += 3) {
+      mctx.fillStyle = POWERUP_INFO[pw[i + 2]].css;
+      mctx.fillRect(c + pw[i] * k - 2.5, c + pw[i + 1] * k - 2.5, 5, 5);
+    }
     for (const [pid, , x, y, hue] of st.team.al) {
       mctx.fillStyle = pid === myPid ? '#fff' : `hsl(${hue},80%,60%)`;
       mctx.beginPath(); mctx.arc(c + x * k, c + y * k, pid === myPid ? 4 : 3.5, 0, Math.PI * 2); mctx.fill();

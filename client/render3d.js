@@ -10,6 +10,7 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SKINS } from './skins.js';
+import { makePickup, makeSnakeFx } from './powerups.js';
 import { OUTLINE, outlineGroup, outlineMaterial, setOutlines } from './toon.js';
 
 const BG = 0x0a0e17;
@@ -74,6 +75,8 @@ export class World3D {
     }
     this.heads = new Map(); // id du serpent -> { key, group, upper, jaw, animate, open, ... }
     this.tails = new Map(); // id du serpent -> { key, group } pour les skins qui ont une queue
+    this.snakeFx = new Map(); // id du serpent -> effets des bonus (bouclier, aimant)
+    this.pickups = new Map(); // id du bonus -> pastille 3D
     this.bulges = new Map(); // id du serpent -> instants où il a avalé quelque chose
     this.lastNow = 0;
 
@@ -163,13 +166,10 @@ export class World3D {
   }
 
   // Met à jour toutes les instances pour l'image courante.
-  update(snakes, food, now, hidden) {
+  update(snakes, food, now, pu = []) {
     const m = this._m, q = this._q, pos = this._p, sc = this._s, col = this._c;
     const dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 0;
     this.lastNow = now;
-    // Nourriture présente à cette image, pour savoir si celle qu'on visait a été avalée
-    const foodHere = new Set();
-    for (let i = 0; i < food.length; i += 4) foodHere.add(food[i] * 100000 + food[i + 1]);
     for (const id in this.batches) {
       const b = this.batches[id];
       if (b.body.geometry !== b.skin.body.geometry) {
@@ -187,7 +187,7 @@ export class World3D {
       const cnt = counts[skinId];
       const p = s.p, n = p.length / 2;
       if (n < 2) continue;
-      const blink = (s.g && Math.floor(now / 110) % 2 === 0) || (hidden && hidden.has(s.i));
+      const blink = s.g && Math.floor(now / 110) % 2 === 0;
       const bot = !!s.t;
       const r = s.r;
       const y0 = r * 0.62;
@@ -250,8 +250,17 @@ export class World3D {
       head.group.position.set(p[0], y0, p[1]);
       head.group.rotation.y = -s.a;
       head.group.scale.setScalar(r);
-      this.mouth(head, s, food, foodHere, now, dt);
+      this.mouth(head, s, food, now, dt);
       if (head.animate) head.animate(now, s);
+
+      // Effets des bonus (bouclier, aimant)
+      let fx = this.snakeFx.get(s.i);
+      if (s.f && !fx) {
+        fx = makeSnakeFx();
+        this.scene.add(fx.group);
+        this.snakeFx.set(s.i, fx);
+      }
+      if (fx) fx.update(s, y0, now);
 
       // Queue (skins qui en ont une)
       if (batch.skin.tail) {
@@ -285,6 +294,9 @@ export class World3D {
     for (const [id, head] of this.heads) {
       if (!seen.has(id)) { this.scene.remove(head.group); this.heads.delete(id); this.bulges.delete(id); }
     }
+    for (const [id, fx] of this.snakeFx) {
+      if (!seen.has(id)) { this.scene.remove(fx.group); this.snakeFx.delete(id); }
+    }
     for (const [id, tail] of this.tails) {
       if (!seen.has(id)) { this.scene.remove(tail.group); this.tails.delete(id); }
     }
@@ -317,13 +329,31 @@ export class World3D {
       fc++;
     }
     this.food.count = fc;
+
+    // Bonus posés sur la carte : [id, x, y, type, secondes restantes] à la suite
+    const here = new Set();
+    for (let i = 0; i < pu.length; i += 5) {
+      const id = pu[i];
+      here.add(id);
+      let pk = this.pickups.get(id);
+      if (!pk) {
+        pk = makePickup(pu[i + 3]);
+        this.scene.add(pk.group);
+        this.pickups.set(id, pk);
+      }
+      pk.group.position.set(pu[i + 1], 0, pu[i + 2]);
+      pk.animate(now, pu[i + 4]);
+    }
+    for (const [id, pk] of this.pickups) {
+      if (!here.has(id)) { this.scene.remove(pk.group); this.pickups.delete(id); }
+    }
     this.food.instanceMatrix.needsUpdate = true;
     if (this.food.instanceColor) this.food.instanceColor.needsUpdate = true;
   }
 
   // La bouche s'ouvre quand de la nourriture approche devant la tête,
   // puis claque quand elle disparaît (avalée) et une bosse descend le long du corps.
-  mouth(head, s, food, foodHere, now, dt) {
+  mouth(head, s, food, now, dt) {
     if (!head.upper) return;
     if (head.open === undefined) { head.open = 0; head.target = null; head.snapAt = 0; head.cycle = -1; }
     const hx = s.p[0], hy = s.p[1], r = s.r;
@@ -335,7 +365,17 @@ export class World3D {
       if (ph >= 0.8 && head.cycle !== cyc) { head.cycle = cyc; this.swallow(head, s.i, now); }
     } else {
       // A-t-on avalé la nourriture visée à l'image précédente ?
-      if (head.target !== null && !foodHere.has(head.target) && head.open > 0.3) this.swallow(head, s.i, now);
+      // La nourriture visée a-t-elle disparu (avalée) ? On la cherche près de sa dernière position,
+      // car l'aimant la fait glisser.
+      if (head.target && head.open > 0.3) {
+        let still = false;
+        const tx = head.target[0], ty = head.target[1];
+        for (let i = 0; i < food.length && !still; i += 4) {
+          const dx = food[i] - tx, dy = food[i + 1] - ty;
+          still = dx * dx + dy * dy < 45 * 45;
+        }
+        if (!still) this.swallow(head, s.i, now);
+      }
       head.target = null;
       const ca = Math.cos(s.a), sa = Math.sin(s.a), reach = r * 4.5;
       let best = Infinity;
@@ -345,7 +385,7 @@ export class World3D {
         const fwd = dx * ca + dy * sa;
         if (fwd < -r * 0.3) continue; // derrière la tête
         const d = Math.hypot(dx, dy) - food[i + 2];
-        if (d < best) { best = d; if (d < r * 2.2) head.target = food[i] * 100000 + food[i + 1]; }
+        if (d < best) { best = d; if (d < r * 2.2) head.target = [food[i], food[i + 1]]; }
       }
       if (best < reach) want = Math.min(1, 1.25 - best / (r * 3.6));
     }

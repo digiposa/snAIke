@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { Game, Snake, C } = require('../src/game');
+const { Game, Snake, C, POWERUPS } = require('../src/game');
 
 // Générateur pseudo-aléatoire déterministe
 function seeded(seed) {
@@ -140,4 +140,91 @@ test('les skins des joueurs sont validés et transmis dans les instantanés', ()
   const snap = g.snapshotFor(a.id, []);
   const mine = snap.snakes.find((s) => s.i === snap.me.s);
   assert.strictEqual(mine.k, 'dragon');
+});
+
+// Joueur seul, sans vague ni bots, posé au centre et orienté vers la droite
+function soloGame(seed) {
+  const g = new Game(seeded(seed));
+  g.phaseEnd = Infinity;
+  g.think = () => {};
+  const pl = g.addPlayer('A');
+  const s = g.snakes.get(pl.snakeId);
+  s.ghostUntil = 0;
+  s.parts.forEach((p, i) => { p.x = -i * 5; p.y = 0; });
+  s.angle = s.targetAngle = 0;
+  return { g, pl, s };
+}
+
+test("l'accélération manuelle n'existe plus : elle ne coûte ni n'accélère", () => {
+  const { g, pl, s } = soloGame(10);
+  g.powerups = []; g.nextPowerup = Infinity;
+  const mass = s.mass;
+  for (let i = 0; i < 30; i++) { g.setInput(pl.id, 0, true); g.step(DT); }
+  assert.strictEqual(s.boosting, false);
+  assert.ok(s.mass >= mass, 'aucune longueur perdue');
+});
+
+test('les bonus apparaissent sur la carte puis disparaissent', () => {
+  const { g } = soloGame(11);
+  for (let i = 0; i < C.TICK_HZ * 30; i++) g.step(DT);
+  assert.ok(g.powerups.length > 0 && g.powerups.length <= C.POWERUP_BASE + 1);
+  for (const p of g.powerups) assert.ok(Math.hypot(p.x, p.y) < C.WORLD_R);
+  const first = g.powerups[0].id;
+  g.nextPowerup = Infinity;
+  for (let i = 0; i < C.TICK_HZ * (C.POWERUP_LIFE + 1); i++) g.step(DT);
+  assert.ok(!g.powerups.some((p) => p.id === first), 'un bonus non ramassé finit par disparaître');
+});
+
+test('Turbo : ramassé en passant dessus, accélère sans coûter de longueur', () => {
+  const { g, pl, s } = soloGame(12);
+  g.nextPowerup = Infinity;
+  g.powerups = [{ id: 999, k: 0, x: 30, y: 0, until: Infinity }];
+  const mass = s.mass;
+  g.step(DT);
+  assert.strictEqual(g.powerups.length, 0);
+  assert.ok(g.takeEvents().some((e) => e.k === 'pu' && e.t === 0 && e.p === pl.id));
+  const x0 = s.head.x;
+  for (let i = 0; i < C.TICK_HZ; i++) g.step(DT);
+  assert.strictEqual(s.boosting, true);
+  assert.ok(s.head.x - x0 > C.BASE_SPEED * 1.5, 'plus rapide que la vitesse normale');
+  assert.ok(s.mass >= mass, 'aucune longueur perdue');
+  const snap = g.snapshotFor(pl.id, []);
+  assert.ok(snap.me.fx[0] > 0 && snap.me.fx[0] <= POWERUPS[0].dur);
+  for (let i = 0; i < C.TICK_HZ * POWERUPS[0].dur; i++) g.step(DT);
+  assert.strictEqual(s.boosting, false, "l'effet s'arrête");
+});
+
+test('Aimant : la nourriture proche est attirée et mangée', () => {
+  const { g, s } = soloGame(13);
+  g.nextPowerup = Infinity;
+  g.food.length = 0;
+  s.angle = s.targetAngle = Math.PI; // s'éloigne de la nourriture
+  g.spawnFood(250, 0, 5);
+  s.fx[1] = g.time + 5;
+  const mass = s.mass;
+  for (let i = 0; i < C.TICK_HZ * 2; i++) g.step(DT);
+  assert.ok(s.mass >= mass + 5, 'la nourriture a été attirée puis mangée');
+});
+
+test('Bouclier : toucher un ennemi ne tue pas', () => {
+  const { g, s } = soloGame(14);
+  g.nextPowerup = Infinity;
+  s.fx[2] = g.time + 5;
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 30, x: 120, y: -60, angle: Math.PI / 2 });
+  g.snakes.set(bot.id, bot);
+  for (let i = 0; i < 60; i++) g.step(DT);
+  assert.ok(s.alive, 'protégé par le bouclier');
+});
+
+test('les bots ne ramassent pas les bonus', () => {
+  const g = new Game(seeded(15));
+  g.phaseEnd = Infinity;
+  g.think = () => {};
+  g.nextPowerup = Infinity;
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 30, x: 0, y: 0, angle: 0 });
+  g.snakes.set(bot.id, bot);
+  g.powerups = [{ id: 998, k: 2, x: 20, y: 0, until: Infinity }];
+  for (let i = 0; i < 10; i++) g.step(DT);
+  assert.strictEqual(g.powerups.length, 1);
+  assert.ok(!bot.has(2, g.time));
 });
