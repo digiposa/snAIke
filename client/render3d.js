@@ -5,11 +5,12 @@
 import {
   CanvasTexture, CircleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, PCFSoftShadowMap, PerspectiveCamera, PMREMGenerator, Plane, Quaternion,
+  MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Plane, Quaternion,
   Raycaster, RepeatWrapping, RingGeometry, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SKINS } from './skins.js';
+import { OUTLINE, outlineGroup, outlineMaterial } from './toon.js';
 
 const BG = 0x0a0e17;
 const FOV = 45;
@@ -22,7 +23,7 @@ export class World3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPower ? 1.5 : 2));
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.shadowMap.type = PCFShadowMap;
 
     const scene = (this.scene = new Scene());
     scene.background = new Color(BG);
@@ -55,6 +56,12 @@ export class World3D {
       body.count = 0;
       body.frustumCulled = false;
       scene.add(body);
+      // Contour façon dessin animé : même géométrie, mêmes positions, gonflée et en noir
+      const outline = new InstancedMesh(skin.body.geometry, outlineMaterial(OUTLINE), cap);
+      outline.instanceMatrix = body.instanceMatrix;
+      outline.count = 0;
+      outline.frustumCulled = false;
+      scene.add(outline);
       const extras = skin.extras.map((e) => {
         const m = new InstancedMesh(e.geometry, e.material, Math.ceil(cap / e.every));
         m.castShadow = !e.glow;
@@ -63,9 +70,12 @@ export class World3D {
         scene.add(m);
         return { def: e, mesh: m };
       });
-      this.batches[id] = { skin, body, extras };
+      this.batches[id] = { skin, body, outline, extras };
     }
-    this.heads = new Map(); // id du serpent -> { skin, key, group, animate }
+    this.heads = new Map(); // id du serpent -> { key, group, upper, jaw, animate, open, ... }
+    this.tails = new Map(); // id du serpent -> { key, group } pour les skins qui ont une queue
+    this.bulges = new Map(); // id du serpent -> instants où il a avalé quelque chose
+    this.lastNow = 0;
 
     // Nourriture
     this.food = new InstancedMesh(new IcosahedronGeometry(1, 0), new MeshBasicMaterial({ color: 0xffffff }), 3000);
@@ -141,6 +151,18 @@ export class World3D {
   // Met à jour toutes les instances pour l'image courante.
   update(snakes, food, now, hidden) {
     const m = this._m, q = this._q, pos = this._p, sc = this._s, col = this._c;
+    const dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 0;
+    this.lastNow = now;
+    // Nourriture présente à cette image, pour savoir si celle qu'on visait a été avalée
+    const foodHere = new Set();
+    for (let i = 0; i < food.length; i += 4) foodHere.add(food[i] * 100000 + food[i + 1]);
+    for (const id in this.batches) {
+      const b = this.batches[id];
+      if (b.body.geometry !== b.skin.body.geometry) {
+        b.body.geometry = b.outline.geometry = b.skin.body.geometry;
+        b.body.material = b.skin.body.material;
+      }
+    }
     const counts = {};
     for (const id in this.batches) counts[id] = { body: 0, extras: this.batches[id].extras.map(() => 0) };
     const seen = new Set();
@@ -156,27 +178,38 @@ export class World3D {
       const r = s.r;
       const y0 = r * 0.62;
 
+      const bulges = this.bulges.get(s.i);
+      if (bulges) {
+        while (bulges.length && (now - bulges[0]) / BULGE_MS > n + 3) bulges.shift();
+        if (!bulges.length) this.bulges.delete(s.i);
+      }
       if (!blink) {
         for (let k = 1; k < n; k++) {
           if (cnt.body >= batch.body.instanceMatrix.count) break;
           const x = p[k * 2], z = p[k * 2 + 1];
           const yaw = Math.atan2(p[k * 2 - 1] - z, p[k * 2 - 2] - x);
           const t = k / (n - 1);
-          const taper = t > 0.65 ? 1 - ((t - 0.65) / 0.35) * 0.62 : 1;
-          const rr = r * taper;
+          const taper = t > 0.65 ? 1 - ((t - 0.65) / 0.35) * TAPER : 1;
+          let rr = r * taper;
+          if (bulges) {
+            for (const t0 of bulges) {
+              const d = k - (now - t0) / BULGE_MS;
+              if (d > -3 && d < 3) rr *= 1 + 0.42 * Math.exp(-(d * d) / 2.2);
+            }
+          }
           q.setFromAxisAngle(UP, -yaw);
           pos.set(x, y0 * taper + (r - rr) * 0.1, z);
           sc.set(rr, rr, rr);
           m.compose(pos, q, sc);
           batch.body.setMatrixAt(cnt.body, m);
           batch.skin.bodyColor(s.h, bot, k, col);
-          if (s.b) col.lerp(WHITE, 0.22);
+          if (s.b) { if (batch.skin.bodyModel) col.multiplyScalar(1.35); else col.lerp(WHITE, 0.22); }
           batch.body.setColorAt(cnt.body, col);
           cnt.body++;
 
           batch.extras.forEach((ex, j) => {
             const d = ex.def;
-            if (k % d.every !== 0 || t > d.until) return;
+            if (k % d.every !== 0 || t > d.until || (d.hideWithModel && batch.skin.bodyModel)) return;
             if (cnt.extras[j] >= ex.mesh.instanceMatrix.count) return;
             pos.set(x, y0 * taper + d.y * rr, z);
             sc.set(rr * d.scale[0], rr * d.scale[1], rr * d.scale[2]);
@@ -190,11 +223,12 @@ export class World3D {
 
       // Tête
       seen.add(s.i);
-      const key = `${skinId}:${s.h}:${bot ? 1 : 0}`;
+      const key = `${skinId}:${s.h}:${bot ? 1 : 0}:${batch.skin.version || 0}`;
       let head = this.heads.get(s.i);
       if (head && head.key !== key) { this.scene.remove(head.group); head = null; }
       if (!head) {
         head = { key, ...batch.skin.head(s.h, bot) };
+        outlineGroup(head.group);
         this.scene.add(head.group);
         this.heads.set(s.i, head);
       }
@@ -202,16 +236,45 @@ export class World3D {
       head.group.position.set(p[0], y0, p[1]);
       head.group.rotation.y = -s.a;
       head.group.scale.setScalar(r);
+      this.mouth(head, s, food, foodHere, now, dt);
       if (head.animate) head.animate(now, s);
+
+      // Queue (skins qui en ont une)
+      if (batch.skin.tail) {
+        let tail = this.tails.get(s.i);
+        if (tail && tail.key !== key) { this.scene.remove(tail.group); tail = null; }
+        if (!tail) {
+          const group = batch.skin.tail();
+          if (group) {
+            outlineGroup(group, 0.06 / 3.2, 0);
+            tail = { key, group };
+            this.scene.add(group);
+            this.tails.set(s.i, tail);
+          }
+        }
+        if (tail) {
+          const lx = p[(n - 1) * 2], ly = p[(n - 1) * 2 + 1];
+          const yaw = Math.atan2(ly - p[(n - 2) * 2 + 1], lx - p[(n - 2) * 2]);
+          const end = 1 - TAPER, rr = r * end;
+          tail.group.visible = !blink;
+          tail.group.position.set(lx - Math.cos(yaw) * rr * 0.5, y0 * end, ly - Math.sin(yaw) * rr * 0.5);
+          tail.group.rotation.y = -yaw;
+          tail.group.scale.setScalar(r * 3.2);
+        }
+      }
     }
 
     for (const [id, head] of this.heads) {
-      if (!seen.has(id)) { this.scene.remove(head.group); this.heads.delete(id); }
+      if (!seen.has(id)) { this.scene.remove(head.group); this.heads.delete(id); this.bulges.delete(id); }
+    }
+    for (const [id, tail] of this.tails) {
+      if (!seen.has(id)) { this.scene.remove(tail.group); this.tails.delete(id); }
     }
     for (const id in this.batches) {
       const b = this.batches[id];
       b.body.count = counts[id].body;
       b.body.instanceMatrix.needsUpdate = true;
+      b.outline.count = counts[id].body;
       if (b.body.instanceColor) b.body.instanceColor.needsUpdate = true;
       b.extras.forEach((ex, j) => {
         ex.mesh.count = counts[id].extras[j];
@@ -240,6 +303,55 @@ export class World3D {
     if (this.food.instanceColor) this.food.instanceColor.needsUpdate = true;
   }
 
+  // La bouche s'ouvre quand de la nourriture approche devant la tête,
+  // puis claque quand elle disparaît (avalée) et une bosse descend le long du corps.
+  mouth(head, s, food, foodHere, now, dt) {
+    if (!head.upper) return;
+    if (head.open === undefined) { head.open = 0; head.target = null; head.snapAt = 0; head.cycle = -1; }
+    const hx = s.p[0], hy = s.p[1], r = s.r;
+    let want = 0;
+    if (s.i === -1) {
+      // Serpent de démonstration du menu : bouchée toutes les 2,4 s
+      const ph = (now % 2400) / 2400, cyc = Math.floor(now / 2400);
+      want = ph > 0.35 && ph < 0.8 ? Math.min(1, (ph - 0.35) / 0.3) : 0;
+      if (ph >= 0.8 && head.cycle !== cyc) { head.cycle = cyc; this.swallow(head, s.i, now); }
+    } else {
+      // A-t-on avalé la nourriture visée à l'image précédente ?
+      if (head.target !== null && !foodHere.has(head.target) && head.open > 0.3) this.swallow(head, s.i, now);
+      head.target = null;
+      const ca = Math.cos(s.a), sa = Math.sin(s.a), reach = r * 4.5;
+      let best = Infinity;
+      for (let i = 0; i < food.length; i += 4) {
+        const dx = food[i] - hx, dy = food[i + 1] - hy;
+        if (dx > reach || dx < -reach || dy > reach || dy < -reach) continue;
+        const fwd = dx * ca + dy * sa;
+        if (fwd < -r * 0.3) continue; // derrière la tête
+        const d = Math.hypot(dx, dy) - food[i + 2];
+        if (d < best) { best = d; if (d < r * 2.2) head.target = food[i] * 100000 + food[i + 1]; }
+      }
+      if (best < reach) want = Math.min(1, 1.25 - best / (r * 3.6));
+    }
+    if (now - head.snapAt < 140) {
+      head.open = Math.max(0, head.open - dt * 16); // claquement
+    } else {
+      head.open += (want - head.open) * Math.min(1, dt * (want > head.open ? 9 : 5));
+    }
+    const o = head.open;
+    if (head.setOpen) head.setOpen(o);
+    else {
+      head.upper.rotation.z = o * 0.85;
+      head.jaw.rotation.z = -o * 0.55;
+    }
+  }
+
+  swallow(head, id, now) {
+    head.snapAt = now;
+    head.target = null;
+    let list = this.bulges.get(id);
+    if (!list) { list = []; this.bulges.set(id, list); }
+    if (list.length < 6) list.push(now);
+  }
+
   render() {
     this.renderer.render(this.scene, this.camera);
   }
@@ -260,6 +372,8 @@ export class World3D {
 }
 
 const WHITE = new Color(0xffffff);
+const TAPER = 0.4; // le bout du corps rétrécit jusqu'à 60 % du rayon
+const BULGE_MS = 55; // temps pour que la bosse avance d'un segment
 
 // Tuile hexagonale du sol (même motif que l'ancienne version 2D)
 function hexTile() {

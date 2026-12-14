@@ -1,6 +1,6 @@
 // Client du jeu : menu, réseau, entrées, HUD. Le rendu 3D est dans render3d.js.
 import { World3D } from './render3d.js';
-import { SKIN_LIST } from './skins.js';
+import { SKIN_LIST, loadModels } from './skins.js';
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -13,6 +13,7 @@ import { SKIN_LIST } from './skins.js';
   const GAME_ZOOM = 1.9; // caméra 3D plus proche qu'en 2D pour bien voir les skins
   const isTouch = matchMedia('(pointer: coarse)').matches;
   const world = new World3D($('gl'), { lowPower: isTouch });
+  loadModels();
 
   let ws = null;
   let myPid = 0;

@@ -13,15 +13,19 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.glb': 'model/gltf-binary',
 };
 
 const assets = {};
-for (const f of fs.readdirSync(PUBLIC_DIR)) {
-  const type = MIME[path.extname(f)];
-  if (!type) continue;
-  const buf = fs.readFileSync(path.join(PUBLIC_DIR, f));
-  const text = type.startsWith('text/') || type === 'image/svg+xml';
-  assets['/' + f] = { type, body: text ? buf.toString('utf8') : buf.toString('base64'), b64: !text };
-}
+(function walk(dir, prefix) {
+  for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (f.isDirectory()) { walk(path.join(dir, f.name), prefix + f.name + '/'); continue; }
+    const type = MIME[path.extname(f.name)];
+    if (!type) continue;
+    const buf = fs.readFileSync(path.join(dir, f.name));
+    const text = type.startsWith('text/') || type === 'image/svg+xml';
+    assets[prefix + f.name] = { type, body: text ? buf.toString('utf8') : buf.toString('base64'), b64: !text };
+  }
+})(PUBLIC_DIR, '/');
 fs.writeFileSync(OUT, '// Généré par scripts/build-assets.js : ne pas modifier.\nexport default ' + JSON.stringify(assets) + ';\n');
 console.log(`assets: ${Object.keys(assets).join(', ')}`);

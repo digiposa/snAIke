@@ -49,8 +49,14 @@ npm test
   - `main.js` : menu (skin, solo / multijoueur), réseau, entrées, HUD, interpolation, minimap.
   - `render3d.js` : arène 3D (caméra inclinée qui suit le joueur, ombres, corps des serpents
     en instances pour rester fluide sur mobile).
-  - `skins.js` : skins Classique, Dragon et Robot construits par le code. Les modèles Tripo
-    (GLB) viendront remplacer les têtes et les segments, voir `docs/atelier-skins.html`.
+  - `skins.js` : skins Classique, Dragon et Robot. Le Dragon utilise les modèles Tripo de
+    `public/models/` (tête découpée au niveau de la bouche pour pouvoir l'ouvrir, morceau de
+    corps répété, queue) ; les autres pièces sont construites par le code. Voir
+    `docs/atelier-skins.html` pour fabriquer de nouveaux modèles.
+  - `models.js` : chargement des GLB et découpe des têtes (haut / mâchoire).
+  - `toon.js` : cel shading (ombres en 3 tons) et contours noirs.
+  - La bouche s'ouvre à l'approche de la nourriture, claque en l'avalant, et une bosse
+    descend le long du corps.
 - `public/` : page HTML et styles du client.
 
 ## Déploiement (Cloudflare Workers)

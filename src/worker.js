@@ -44,7 +44,8 @@ export default {
     const asset = ASSETS[url.pathname === '/' ? '/index.html' : url.pathname];
     if (!asset) return new Response('Not found', { status: 404 });
     const body = asset.b64 ? Uint8Array.from(atob(asset.body), (ch) => ch.charCodeAt(0)) : asset.body;
-    return new Response(body, { headers: { 'Content-Type': asset.type, 'Cache-Control': 'no-cache' } });
+    const cache = asset.b64 ? 'public, max-age=3600' : 'no-cache'; // les modèles 3D changent rarement
+    return new Response(body, { headers: { 'Content-Type': asset.type, 'Cache-Control': cache } });
   },
 };
 
