@@ -14,16 +14,26 @@
     <div class="card">
       <h1>Snake <span>Coop</span></h1>
       <p class="tagline">Faites équipe, grandissez, et survivez aux vagues de serpents ennemis.</p>
-      <label>Ton pseudo
-        <input id="name" maxlength="16" placeholder="Pseudo" autocomplete="off">
-      </label>
-      <label>Code de salle
-        <div class="row">
-          <input id="room" maxlength="8" placeholder="ex : K7QZP" autocomplete="off">
-          <button id="newRoom" type="button" class="ghost" title="Nouvelle salle">🎲</button>
-        </div>
-      </label>
-      <button id="play" type="button">Jouer</button>
+      <div class="tabs" role="tablist">
+        <button id="tabSolo" type="button" class="tab active" role="tab">Solo</button>
+        <button id="tabMulti" type="button" class="tab" role="tab">Multijoueur</button>
+      </div>
+      <div id="soloPane">
+        <p class="paneHint">Seul contre les vagues de serpents IA. Aucun réglage nécessaire.</p>
+        <button id="playSolo" type="button" class="play">Jouer</button>
+      </div>
+      <div id="multiPane" class="hidden">
+        <label>Ton pseudo
+          <input id="name" maxlength="16" placeholder="Pseudo" autocomplete="off">
+        </label>
+        <label>Code de salle
+          <div class="row">
+            <input id="room" maxlength="8" placeholder="ex : K7QZP" autocomplete="off">
+            <button id="newRoom" type="button" class="ghost" title="Nouvelle salle">🎲</button>
+          </div>
+        </label>
+        <button id="play" type="button" class="play">Rejoindre</button>
+      </div>
       <p id="menuError" class="error"></p>
       <ul class="help">
         <li><b>Souris</b> : diriger · <b>clic maintenu</b> / <b>espace</b> : accélérer</li>
@@ -41,7 +51,7 @@
       <div id="phaseLine"></div>
       <div id="livesLine"></div>
       <div id="scoreLine"></div>
-      <div class="roomLine">Salle <b id="roomCode"></b> <button id="copyLink" class="tiny">Copier le lien</button></div>
+      <div id="roomLine" class="roomLine">Salle <b id="roomCode"></b> <button id="copyLink" class="tiny">Copier le lien</button></div>
     </div>
     <div id="lbPanel" class="panel">
       <div class="title">Classement</div>

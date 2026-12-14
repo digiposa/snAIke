@@ -13,6 +13,7 @@
   let myPid = 0;
   let worldR = 2400;
   let roomCode = '';
+  let solo = false;
   let snaps = []; // instantanés reçus
   let offset = null; // estimation (horloge locale - horloge serveur)
   let latest = null;
@@ -29,6 +30,18 @@
   $('room').value = (params.get('room') || '').toUpperCase();
   $('newRoom').onclick = () => { $('room').value = randomCode(); };
   $('play').onclick = start;
+  $('playSolo').onclick = startSolo;
+  $('tabSolo').onclick = () => setMode('solo');
+  $('tabMulti').onclick = () => setMode('multi');
+  setMode(params.get('room') ? 'multi' : 'solo');
+
+  function setMode(m) {
+    $('tabSolo').classList.toggle('active', m === 'solo');
+    $('tabMulti').classList.toggle('active', m === 'multi');
+    $('soloPane').classList.toggle('hidden', m !== 'solo');
+    $('multiPane').classList.toggle('hidden', m !== 'multi');
+    $('menuError').textContent = '';
+  }
   for (const id of ['name', 'room']) {
     $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
   }
@@ -52,8 +65,22 @@
     localStorage.setItem('snakecoop.name', name);
     const room = $('room').value.trim().toUpperCase() || randomCode();
     $('menuError').textContent = '';
-    $('play').disabled = true;
+    setBusy(true);
+    solo = false;
     connect(name, room);
+  }
+
+  // Solo : salle privée au code long et aléatoire, jamais affiché ni partagé.
+  function startSolo() {
+    $('menuError').textContent = '';
+    setBusy(true);
+    solo = true;
+    connect('Toi', randomCode() + randomCode().slice(0, 3));
+  }
+
+  function setBusy(b) {
+    $('play').disabled = b;
+    $('playSolo').disabled = b;
   }
 
   function connect(name, room) {
@@ -62,7 +89,7 @@
     ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room }));
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = () => {
-      $('play').disabled = false;
+      setBusy(false);
       if (myPid) $('menuError').textContent = 'Connexion perdue.';
       showMenu();
     };
@@ -79,14 +106,15 @@
     if (msg.t === 'welcome') {
       myPid = msg.id; worldR = msg.worldR; roomCode = msg.room;
       $('roomCode').textContent = roomCode;
-      history.replaceState(null, '', `?room=${roomCode}`);
+      $('roomLine').classList.toggle('hidden', solo);
+      if (!solo) history.replaceState(null, '', `?room=${roomCode}`);
       $('menu').classList.add('hidden');
       $('hud').classList.remove('hidden');
       $('boostBtn').classList.toggle('hidden', !isTouch);
-      $('play').disabled = false;
+      setBusy(false);
     } else if (msg.t === 'error') {
       $('menuError').textContent = msg.msg;
-      $('play').disabled = false;
+      setBusy(false);
       myPid = 0;
       ws.close();
     } else if (msg.t === 's') {
@@ -183,9 +211,9 @@
         if (!e.vb) feed(e.by ? `${e.v} a été éliminé par ${e.by}` : `${e.v} s'est écrasé contre la bordure`, 'bad');
         else if (e.by && !e.bb) feed(`${e.by} a éliminé ${e.v} !`, 'good');
       } else if (e.k === 'wave') {
-        banner(`VAGUE ${e.w}<small>${e.w % 5 === 0 ? 'Un Léviathan approche…' : 'Restez groupés !'}</small>`);
+        banner(`VAGUE ${e.w}<small>${e.w % 5 === 0 ? 'Un Léviathan approche…' : solo ? 'Bonne chance !' : 'Restez groupés !'}</small>`);
       } else if (e.k === 'clear') {
-        banner(`VAGUE ${e.w} TERMINÉE<small>+1 vie d'équipe · bonus ${250 * e.w} pts</small>`);
+        banner(`VAGUE ${e.w} TERMINÉE<small>+1 vie${solo ? '' : " d'équipe"} · bonus ${250 * e.w} pts</small>`);
       }
     }
   }
@@ -200,8 +228,9 @@
     $('phaseLine').textContent = t.ph === 'break'
       ? `Prochaine vague dans ${t.pe}s`
       : t.ph === 'wave' ? `${t.bl} ennemi${t.bl > 1 ? 's' : ''} restant${t.bl > 1 ? 's' : ''}` : 'Partie terminée';
-    $('livesLine').textContent = t.l > 0 ? '❤'.repeat(t.l) + `  ${t.l} vie${t.l > 1 ? 's' : ''} d'équipe` : "Plus de vies d'équipe !";
-    $('scoreLine').textContent = `Score d'équipe : ${t.sc.toLocaleString('fr-FR')} · ${t.np} joueur${t.np > 1 ? 's' : ''}`;
+    const team = solo ? '' : " d'équipe";
+    $('livesLine').textContent = t.l > 0 ? '❤'.repeat(t.l) + `  ${t.l} vie${t.l > 1 ? 's' : ''}${team}` : `Plus de vies${team} !`;
+    $('scoreLine').textContent = `Score${team} : ${t.sc.toLocaleString('fr-FR')}` + (solo ? '' : ` · ${t.np} joueur${t.np > 1 ? 's' : ''}`);
 
     const lb = $('lb');
     lb.innerHTML = s.lb.map(([n, m, bot, pid]) =>
@@ -211,7 +240,7 @@
 
     const c = $('center');
     if (t.ph === 'over') {
-      c.innerHTML = `<div class="big red">ÉQUIPE VAINCUE</div>Vague ${t.w} atteinte · score ${t.sc.toLocaleString('fr-FR')}<br>Nouvelle partie dans ${t.pe}s`;
+      c.innerHTML = `<div class="big red">${solo ? "PARTIE TERMINÉE" : "ÉQUIPE VAINCUE"}</div>Vague ${t.w} atteinte · score ${t.sc.toLocaleString('fr-FR')}<br>Nouvelle partie dans ${t.pe}s`;
     } else if (!s.me.s) {
       const who = s.me.kb ? `Éliminé par ${esc(s.me.kb)}` : 'Éliminé';
       c.innerHTML = `<div class="big">${who}</div>` + (t.l > 0
