@@ -180,6 +180,12 @@ kbd {
   background: rgba(11,16,32,.8); box-shadow: 0 4px 0 #05070f;
 }
 .iconBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #05070f; }
+#zoomBtns {
+  position: fixed; z-index: 7; left: calc(14px + var(--safe-l)); top: calc(76px + var(--safe-t));
+  display: flex; flex-direction: column; gap: 8px;
+}
+#zoomBtns .iconBtn { position: static; width: 48px; height: 40px; font: 400 24px/1 var(--display); }
+.seg button { font-size: 16px; }
 #teamPanel { top: calc(14px + var(--safe-t)); left: calc(74px + var(--safe-l)); min-width: 200px; }
 .wave { font: 400 28px/1 var(--display); letter-spacing: .5px; }
 .phase { color: var(--mute); font-size: 14px; margin: 4px 0 8px; }

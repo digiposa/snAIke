@@ -67,6 +67,7 @@
         <svg style="color:#ff4d5e"><use href="#i-magnet"/></svg>Aimant
         <svg style="color:#38d6f5"><use href="#i-shield"/></svg>Bouclier</span>
       <span><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> ou <kbd>ZQSD</kbd> diriger</span>
+      <span><kbd>+</kbd><kbd>−</kbd> zoom</span>
       <span><kbd>Échap</kbd> menu</span>
     </footer>
   </main>
@@ -74,6 +75,10 @@
   <!-- Jeu -->
   <div id="hud" class="hidden">
     <button id="menuBtn" type="button" class="iconBtn" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
+    <div id="zoomBtns">
+      <button id="zoomIn" type="button" class="iconBtn small" aria-label="Zoomer">+</button>
+      <button id="zoomOut" type="button" class="iconBtn small" aria-label="Dézoomer">−</button>
+    </div>
     <div id="teamPanel" class="hcard">
       <div id="waveLine" class="wave"></div>
       <div id="phaseLine" class="phase"></div>
@@ -125,6 +130,16 @@
           <button type="button" data-q="low" role="radio">Basse</button>
         </div>
         <p id="qualityHint" class="hint"></p>
+      </div>
+      <div class="optGroup">
+        <div class="optLabel">Zoom en jeu</div>
+        <div id="zoom" class="seg" role="radiogroup">
+          <button type="button" data-z="near" role="radio">Proche</button>
+          <button type="button" data-z="normal" role="radio">Normal</button>
+          <button type="button" data-z="far" role="radio">Large</button>
+          <button type="button" data-z="xfar" role="radio">Très large</button>
+        </div>
+        <p class="hint">En jeu : molette, touches + et −, ou boutons loupe.</p>
       </div>
       <label class="toggle"><span>Afficher les FPS</span><input id="optFps" type="checkbox"></label>
       <label class="toggle"><span>Afficher la minimap</span><input id="optMinimap" type="checkbox"></label>

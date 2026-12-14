@@ -55,7 +55,7 @@ test('les coéquipiers se traversent sans mourir', () => {
   assert.ok(sa.alive && sb.alive);
 });
 
-test("toucher un ennemi tue et rapporte des points à l'équipe", () => {
+test('au contact, le plus long mange le plus petit (plus petit que le bot : on se fait manger)', () => {
   const g = new Game(seeded(3));
   g.phaseEnd = Infinity; // pas de vague automatique pendant le test
   g.think = () => {}; // bots inertes
@@ -65,27 +65,53 @@ test("toucher un ennemi tue et rapporte des points à l'équipe", () => {
   // A au centre, orienté vers la droite
   sa.parts.forEach((p, i) => { p.x = -i * 5; p.y = 0; });
   sa.angle = sa.targetAngle = 0;
-  // Un bot qui barre la route verticalement, qui descend
-  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 30, x: 120, y: -60, angle: Math.PI / 2 });
+  // Un bot plus long qui barre la route verticalement, qui descend
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 40, x: 120, y: -60, angle: Math.PI / 2 });
   g.snakes.set(bot.id, bot);
+  const botMass = bot.mass;
   let died = false;
   for (let i = 0; i < 60 && !died; i++) { g.step(DT); died = !sa.alive; }
-  assert.ok(died, 'A doit mourir en touchant le bot');
+  assert.ok(died, 'A, plus petit, se fait manger en touchant le bot');
   assert.strictEqual(a.killedBy, 'Bot');
+  assert.ok(bot.alive, 'le bot survit');
+  assert.ok(bot.mass > botMass + C.START_MASS * C.EAT_GAIN * 0.9, 'le bot a récupéré une partie de la longueur de A');
+});
 
-  // Le bot fonce à son tour dans le corps d'un joueur : l'élimination est créditée
+test("au contact, le plus long mange le plus petit (plus grand que le bot : on le mange, même s'il fonce sur nous)", () => {
+  const g = new Game(seeded(16));
+  g.phaseEnd = Infinity;
+  g.think = () => {};
   const before = g.score;
   const b = g.addPlayer('B');
   const sb = g.snakes.get(b.snakeId);
   sb.ghostUntil = 0;
+  sb.mass = 80;
   sb.parts.forEach((p, i) => { p.x = 400; p.y = 300 + i * 5; });
   sb.angle = sb.targetAngle = -Math.PI / 2;
-  bot.parts.forEach((p, i) => { p.x = 320 - i * 5; p.y = 250; });
-  bot.angle = bot.targetAngle = 0;
-  for (let i = 0; i < 30 && bot.alive; i++) g.step(DT);
-  assert.ok(!bot.alive, 'le bot doit mourir');
+  // Le bot, plus petit, fonce dans le flanc de B
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 30, x: 320, y: 330, angle: 0 });
+  bot.parts.forEach((p, i) => { p.x = 320 - i * 5; p.y = 330; });
+  g.snakes.set(bot.id, bot);
+  for (let i = 0; i < 40 && bot.alive; i++) g.step(DT);
+  assert.ok(!bot.alive, 'le bot est mangé');
+  assert.ok(sb.alive, 'B survit');
+  assert.ok(sb.mass >= 80 + 30 * C.EAT_GAIN - 0.01, 'B récupère une partie de la longueur du bot');
   assert.strictEqual(b.kills, 1);
   assert.ok(g.score > before);
+  assert.ok(g.takeEvents().some((e) => e.k === 'd' && e.e === 1 && e.v === 'Bot'), 'événement « mangé »');
+});
+
+test('les bots évitent les plus gros mais pas les plus petits', () => {
+  const g = new Game(seeded(17));
+  g.phaseEnd = Infinity;
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 40, x: 0, y: 0, angle: 0 });
+  g.snakes.set(bot.id, bot);
+  const small = new Snake(g.nextId++, { name: 'Petit', hue: 0, isBot: true, mass: 15, x: 80, y: 0, angle: 0 });
+  const big = new Snake(g.nextId++, { name: 'Gros', hue: 0, isBot: true, mass: 120, x: -400, y: 0, angle: 0 });
+  g.snakes.set(small.id, small); g.snakes.set(big.id, big);
+  g.rebuildGrid();
+  assert.strictEqual(g.isDanger(bot, small.head.x, small.head.y), false, 'un plus petit est une proie');
+  assert.strictEqual(g.isDanger(bot, big.head.x, big.head.y), true, 'un plus gros est un danger');
 });
 
 test("réapparition : coûte une vie, puis fin de partie quand il n'y en a plus", () => {

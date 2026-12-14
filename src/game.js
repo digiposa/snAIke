@@ -11,7 +11,8 @@ const C = Object.freeze({
   BASE_SPEED: 185,
   BOOST_SPEED: 340,
   TURN_RATE: 6.0, // rad/s pour un petit serpent (voir turnRateFor)
-  START_MASS: 12,
+  START_MASS: 18,
+  EAT_GAIN: 0.6, // part de la longueur d'un serpent mangé récupérée par celui qui le mange
   MIN_BOOST_MASS: 16,
   BOOST_COST: 7, // masse perdue par seconde en boost
   MAX_PARTS: 260,
@@ -287,6 +288,7 @@ class Game {
       v = r < 0.6 ? 1 : r < 0.9 ? 2 : 3;
     }
     this.food.push({
+      id: this.nextFoodId = (this.nextFoodId || 0) + 1, // identifiant stable : le client lisse son mouvement (aimant)
       x, y, v,
       r: Math.min(12, 3.5 + Math.sqrt(v) * 2.2),
       h: Math.floor(this.rng() * 360),
@@ -444,46 +446,54 @@ class Game {
     }
   }
 
+  // Contact entre ennemis (joueurs contre bots, ou bots entre eux) : le plus long mange le plus
+  // petit, quel que soit celui qui a foncé. À égalité, celui qui a foncé perd. Le bouclier et
+  // l'invulnérabilité d'apparition protègent ; les coéquipiers se traversent.
   collide() {
-    const dead = new Map();
+    const dead = new Map(); // serpent -> { killer, eaten }
+    const t = this.time;
     const R = C.WORLD_R;
     for (const a of this.snakes.values()) {
+      if (dead.has(a)) continue;
       const h = a.parts[0];
-      const ghost = a.isSafe(this.time);
       if (h.x * h.x + h.y * h.y > R * R) {
-        if (ghost) { // repoussé au lieu de mourir pendant l'invulnérabilité ou sous bouclier
+        if (a.isSafe(t)) { // repoussé au lieu de mourir pendant l'invulnérabilité ou sous bouclier
           a.angle = a.targetAngle = Math.atan2(-h.y, -h.x);
           continue;
         }
-        dead.set(a, null);
+        dead.set(a, { killer: null, eaten: false });
         continue;
       }
-      if (ghost) continue;
+      if (a.isGhost(t)) continue; // vient d'apparaître : traverse tout
       const ra = a.r;
-      let killer = null;
+      let other = null;
       this.grid.query(h.x, h.y, ra + C.MAX_R, (p) => {
         const b = p.s;
-        if (b === a) return false;
+        if (b === a || dead.has(b)) return false;
         if (!a.isBot && !b.isBot) return false; // coéquipiers : on se traverse
-        if (b.isGhost(this.time)) return false;
+        if (b.isGhost(t)) return false;
         const rr = ra * 0.55 + b.r;
         const dx = p.x - h.x, dy = p.y - h.y;
-        if (dx * dx + dy * dy < rr * rr) { killer = b; return true; }
+        if (dx * dx + dy * dy < rr * rr) { other = p.s; return true; }
         return false;
       });
-      if (killer) dead.set(a, killer);
+      if (!other) continue;
+      const [big, small] = a.mass > other.mass ? [a, other] : [other, a];
+      if (small.isSafe(t)) continue; // protégé : il ne se passe rien
+      dead.set(small, { killer: big, eaten: true });
+      big.mass += small.mass * C.EAT_GAIN;
     }
-    for (const [s, killer] of dead) this.killSnake(s, killer, false);
+    for (const [s, d] of dead) this.killSnake(s, d.killer, false, d.eaten);
   }
 
-  killSnake(s, killer, silent) {
+  killSnake(s, killer, silent, eaten = false) {
     if (!s.alive) return;
     s.alive = false;
     this.snakes.delete(s.id);
     const h = s.parts[0];
 
-    // Le cadavre se transforme en nourriture
-    const total = s.mass * 0.7;
+    // Le cadavre se transforme en nourriture (moins s'il a été mangé : le mangeur en a déjà pris)
+    const total = s.mass * (eaten ? 0.25 : 0.7);
     const count = Math.max(1, Math.min(s.parts.length, Math.ceil(total / 2.5)));
     const step = s.parts.length / count;
     const v = total / count;
@@ -509,7 +519,7 @@ class Game {
     }
     if (!silent) {
       this.events.push({
-        k: 'd', v: s.name, vb: s.isBot ? 1 : 0, by: killer ? killer.name : null,
+        k: 'd', v: s.name, vb: s.isBot ? 1 : 0, by: killer ? killer.name : null, e: eaten ? 1 : 0,
         bb: killer ? (killer.isBot ? 1 : 0) : 0,
         x: Math.round(h.x), y: Math.round(h.y), h: s.hue,
       });
@@ -562,6 +572,7 @@ class Game {
     let hit = false;
     this.grid.query(x, y, r + C.MAX_R + 10, (p) => {
       if (p.s === b) return false;
+      if (p.s.mass < b.mass && !p.s.isSafe(this.time)) return false; // plus petit : c'est une proie
       const rr = p.s.r + r + 8;
       const dx = p.x - x, dy = p.y - y;
       if (dx * dx + dy * dy < rr * rr) { hit = true; return true; }
@@ -583,17 +594,26 @@ class Game {
         b.prey = null;
         let best = null, bestD = 650;
         for (const s of this.snakes.values()) {
-          if (s.isBot || s.isGhost(t)) continue;
+          if (s.isBot || s.isSafe(t) || s.mass > b.mass * 0.9) continue; // seulement les plus petits
           const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
           if (d < bestD) { bestD = d; best = s; }
         }
         if (best && this.rng() < b.aggr) { b.prey = best; b.huntUntil = t + 3 + this.rng() * 3; }
       }
     }
-    const prey = b.prey && b.prey.alive && t < b.huntUntil ? b.prey : null;
-    if (prey) {
+    const prey = b.prey && b.prey.alive && t < b.huntUntil && b.prey.mass < b.mass ? b.prey : null;
+    // Fuir un joueur plus gros tout proche
+    let threat = null, threatD = 260 + r * 3;
+    for (const s of this.snakes.values()) {
+      if (s.isBot || s.mass <= b.mass) continue;
+      const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
+      if (d < threatD) { threatD = d; threat = s; }
+    }
+    if (threat) {
+      desired = Math.atan2(h.y - threat.head.y, h.x - threat.head.x);
+    } else if (prey) {
       const ph = prey.head;
-      const lead = prey.r * 4 + 70;
+      const lead = prey.r * 1.5 + 20; // on vise la tête : au contact, le plus gros mange
       const tx = ph.x + Math.cos(prey.angle) * lead;
       const ty = ph.y + Math.sin(prey.angle) * lead;
       desired = Math.atan2(ty - h.y, tx - h.x);
@@ -659,7 +679,7 @@ class Game {
         p.push(Math.round(s.parts[i].x), Math.round(s.parts[i].y));
       }
       out.set(s.id, {
-        i: s.id, n: s.name, h: s.hue, k: s.skin, r: Math.round(s.r * 10) / 10,
+        i: s.id, n: s.name, h: s.hue, k: s.skin, m: Math.floor(s.mass), r: Math.round(s.r * 10) / 10,
         a: Math.round(s.angle * 100) / 100, b: s.boosting ? 1 : 0,
         t: s.isBot ? 1 : 0, g: s.isGhost(this.time) ? 1 : 0, p,
         f: (s.has(0, this.time) ? 1 : 0) | (s.has(1, this.time) ? 2 : 0) | (s.has(2, this.time) ? 4 : 0),
@@ -708,7 +728,7 @@ class Game {
     const food = [];
     for (const f of this.food) {
       if (Math.abs(f.x - cx) > V || Math.abs(f.y - cy) > V) continue;
-      food.push(Math.round(f.x), Math.round(f.y), Math.round(f.r), f.h);
+      food.push(f.id, Math.round(f.x), Math.round(f.y), Math.round(f.r), f.h);
     }
     const pu = [];
     for (const p of this.powerups) {

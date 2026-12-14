@@ -13,6 +13,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 
   const INTERP_DELAY = 100; // ms de retard volontaire pour lisser les autres serpents
   const GAME_ZOOM = 1.9; // caméra 3D plus proche qu'en 2D pour bien voir les skins
+  let zoomNow = 1; // niveau de zoom choisi (options), atteint en douceur
   const isTouch = matchMedia('(pointer: coarse)').matches;
   const world = new World3D($('gl'), { lowPower: isTouch });
   loadModels();
@@ -74,9 +75,12 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     medium: 'Bon compromis, conseillé sur téléphone.',
     low: 'Sans ombres ni contours : le plus fluide.',
   };
-  const settings = { quality: isTouch ? 'medium' : 'high', fps: true, minimap: true, names: true };
+  const ZOOMS = { near: 1.35, normal: 1, far: 0.78, xfar: 0.62 }; // plus grand = plus près
+  const ZOOM_ORDER = ['near', 'normal', 'far', 'xfar'];
+  const settings = { quality: isTouch ? 'medium' : 'high', zoom: 'normal', fps: true, minimap: true, names: true };
   try { Object.assign(settings, JSON.parse(localStorage.getItem('snakecoop.settings') || '{}')); } catch { /* ignoré */ }
   if (!QUALITY_HINT[settings.quality]) settings.quality = 'high';
+  if (!ZOOMS[settings.zoom]) settings.zoom = 'normal';
   function saveSettings() {
     try { localStorage.setItem('snakecoop.settings', JSON.stringify(settings)); } catch { /* ignoré */ }
   }
@@ -87,6 +91,10 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       b.setAttribute('aria-checked', b.dataset.q === settings.quality);
     }
     $('qualityHint').textContent = QUALITY_HINT[settings.quality];
+    for (const b of $('zoom').children) {
+      b.classList.toggle('active', b.dataset.z === settings.zoom);
+      b.setAttribute('aria-checked', b.dataset.z === settings.zoom);
+    }
     $('optFps').checked = settings.fps;
     $('optMinimap').checked = settings.minimap;
     $('optNames').checked = settings.names;
@@ -99,6 +107,27 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     settings.quality = b.dataset.q;
     saveSettings(); applySettings();
   };
+  $('zoom').onclick = (e) => {
+    const b = e.target.closest('[data-z]');
+    if (!b) return;
+    settings.zoom = b.dataset.z;
+    saveSettings(); applySettings();
+  };
+  // En jeu : molette, + / - ou les boutons loupe changent aussi le zoom (et le mémorisent)
+  function stepZoom(dir) {
+    const i = ZOOM_ORDER.indexOf(settings.zoom);
+    const j = Math.max(0, Math.min(ZOOM_ORDER.length - 1, i + dir));
+    if (j === i) return;
+    settings.zoom = ZOOM_ORDER[j];
+    saveSettings(); applySettings();
+  }
+  canvas.addEventListener('wheel', (e) => {
+    if (!myPid) return;
+    e.preventDefault();
+    stepZoom(e.deltaY > 0 ? 1 : -1);
+  }, { passive: false });
+  $('zoomIn').onclick = () => stepZoom(-1);
+  $('zoomOut').onclick = () => stepZoom(1);
   for (const [id, key] of [['optFps', 'fps'], ['optMinimap', 'minimap'], ['optNames', 'names']]) {
     $(id).onchange = () => { settings[key] = $(id).checked; saveSettings(); applySettings(); };
   }
@@ -258,6 +287,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       if (offset === null || est < offset || est - offset > 1000) offset = est;
       else offset += (est - offset) * 0.02;
       msg.byId = new Map(msg.snakes.map((s) => [s.i, s]));
+      msg.foodIdx = new Map(); // id de nourriture -> position dans le tableau (5 valeurs par nourriture)
+      for (let i = 0; i < msg.food.length; i += 5) msg.foodIdx.set(msg.food[i], i);
       snaps.push(msg);
       if (snaps.length > 30) snaps.shift();
       latest = msg;
@@ -338,6 +369,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       return;
     }
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    if (myPid && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) { stepZoom(-1); return; }
+    if (myPid && (e.key === '-' || e.code === 'NumpadSubtract')) { stepZoom(1); return; }
     if (KEY_DIRS[e.code]) {
       if (e.code.startsWith('Arrow')) e.preventDefault();
       input.keys.add(e.code);
@@ -430,8 +463,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     for (const e of evs) {
       if (e.k === 'd') {
         burst(e.x, e.y, e.h, e.vb ? 26 : 40);
-        if (!e.vb) feed(e.by ? `${e.v} a été éliminé par ${e.by}` : `${e.v} s'est écrasé contre la bordure`, 'bad');
-        else if (e.by && !e.bb) feed(`${e.by} a éliminé ${e.v} !`, 'good');
+        if (!e.vb) feed(e.by ? `${e.by} a mangé ${e.v}` : `${e.v} s'est écrasé contre la bordure`, 'bad');
+        else if (e.by && !e.bb) feed(`${e.by} a mangé ${e.v} !`, 'good');
       } else if (e.k === 'wave') {
         banner(`VAGUE ${e.w}<small>${e.w % 5 === 0 ? 'Un Léviathan approche…' : solo ? 'Bonne chance !' : 'Restez groupés !'}</small>`);
       } else if (e.k === 'pu') {
@@ -480,7 +513,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     if (t.ph === 'over') {
       c.innerHTML = `<div class="big red">${solo ? "PARTIE TERMINÉE" : "ÉQUIPE VAINCUE"}</div>Vague ${t.w} atteinte · score ${t.sc.toLocaleString('fr-FR')}<br>Nouvelle partie dans ${t.pe}s`;
     } else if (!s.me.s) {
-      const who = s.me.kb ? `Éliminé par ${esc(s.me.kb)}` : 'Éliminé';
+      const who = !s.me.kb || s.me.kb === 'la bordure' ? 'Éliminé par la bordure' : `Mangé par ${esc(s.me.kb)}`;
       c.innerHTML = `<div class="big">${who}</div>` + (t.l > 0
         ? `Réapparition${t.np > 1 ? " près d'un coéquipier" : ''} dans ${s.me.rs}s`
         : "Plus de vies d'équipe… tes coéquipiers doivent finir la vague pour te ramener !");
@@ -520,7 +553,16 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       out.push({ ...sb, p, r: sa.r + (sb.r - sa.r) * t, a: lerpAngle(sa.a, sb.a, t) });
     }
     const cam = [a.me.cam[0] + (b.me.cam[0] - a.me.cam[0]) * t, a.me.cam[1] + (b.me.cam[1] - a.me.cam[1]) * t];
-    return { snakes: out, food: b.food, pu: b.pu || [], me: b.me, team: b.team, cam };
+    // Nourriture : position interpolée entre les deux instantanés (elle bouge avec l'aimant).
+    // Format de sortie pour le rendu : x, y, rayon, teinte.
+    const fb = b.food, fa = a.food, food = new Array((fb.length / 5) * 4);
+    for (let i = 0, o = 0; i < fb.length; i += 5, o += 4) {
+      const j = a === b ? undefined : a.foodIdx.get(fb[i]);
+      let x = fb[i + 1], y = fb[i + 2];
+      if (j !== undefined) { x = fa[j + 1] + (x - fa[j + 1]) * t; y = fa[j + 2] + (y - fa[j + 2]) * t; }
+      food[o] = x; food[o + 1] = y; food[o + 2] = fb[i + 3]; food[o + 3] = fb[i + 4];
+    }
+    return { snakes: out, food, pu: b.pu || [], me: b.me, team: b.team, cam };
   }
 
   // ---------- Prédiction de mon serpent ----------
@@ -663,7 +705,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       snakes = [demoSnake(now)]; food = demoFood;
     }
 
-    world.setView(cam.x, cam.y, st ? cam.zoom * GAME_ZOOM : cam.zoom);
+    if (st) zoomNow += (ZOOMS[settings.zoom] - zoomNow) * Math.min(1, dt * 6); // transition douce
+    world.setView(cam.x, cam.y, st ? cam.zoom * GAME_ZOOM * zoomNow : cam.zoom);
     updateInput();
 
     world.update(snakes, food, now, st ? st.pu : []);
@@ -684,18 +727,29 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.textAlign = 'center';
-    if (st && settings.names) {
-      ctx.font = '800 13px Nunito, system-ui, sans-serif';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(5,7,15,0.85)';
+    if (st) {
+      // Au-dessus de chaque serpent : sa longueur (le plus long mange le plus petit), puis son nom.
+      // Ennemis : vert = plus petit que moi (mangeable), rouge = aussi long ou plus (danger).
+      const myLen = mine ? mine.m : 0;
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(5,7,15,0.9)';
       for (const s of st.snakes) {
         const isMe = s.i === st.me.s;
         const pr = world.project(s.p[0], s.p[1], s.r * 2.6);
         if (!pr.front) continue;
+        let col = isMe ? '#ffc23d' : '#5ff0b5';
+        if (s.t) col = myLen && s.m < myLen ? '#5ff0b5' : '#ff4d5e';
+        ctx.font = '400 19px "Lilita One", system-ui, sans-serif';
+        ctx.fillStyle = s.t || isMe ? col : '#f2f4fa';
+        ctx.strokeText(String(s.m), pr.x, pr.y);
+        ctx.fillText(String(s.m), pr.x, pr.y);
+        if (!settings.names) continue;
         const label = s.t || isMe ? s.n : `★ ${s.n}`;
-        ctx.fillStyle = s.t ? '#ff9aa4' : isMe ? '#ffc23d' : '#5ff0b5';
-        ctx.strokeText(label, pr.x, pr.y);
-        ctx.fillText(label, pr.x, pr.y);
+        ctx.font = '800 12px Nunito, system-ui, sans-serif';
+        ctx.fillStyle = s.t ? '#ffb3ba' : isMe ? '#ffc23d' : '#5ff0b5';
+        ctx.strokeText(label, pr.x, pr.y - 18);
+        ctx.fillText(label, pr.x, pr.y - 18);
       }
     }
 

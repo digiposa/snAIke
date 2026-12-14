@@ -5,7 +5,10 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 
 ## Règles
 
-- Mangez les orbes pour grandir. Touchez le corps d'un ennemi avec votre tête : vous mourez.
+- Mangez les orbes pour grandir. **Au contact d'un ennemi, le plus long mange le plus petit**
+  (quel que soit celui qui fonce ; à égalité, celui qui fonce perd) et récupère 60 % de sa longueur.
+  La longueur de chaque serpent est affichée au-dessus de lui : **vert** = plus petit que toi
+  (mangeable), **rouge** = aussi long ou plus (danger).
 - Les **coéquipiers se traversent** : pas de tir allié.
 - Quand un ennemi meurt (en touchant votre corps, celui d'un allié, un autre bot ou la bordure),
   il se transforme en nourriture. Les éliminations rapportent des points à l'équipe.
@@ -22,6 +25,7 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 | Action | Souris / clavier | Mobile |
 | --- | --- | --- |
 | Diriger | Souris (le serpent va vers le pointeur), ou flèches / ZQSD / WASD en 8 directions | Joystick flottant : pose le doigt n'importe où et glisse |
+| Zoom (4 niveaux, mémorisé) | Molette, + / − ou boutons loupe | Boutons + / − |
 | Menu / pause (pause réelle en solo) | Échap ou bouton ☰ | Bouton ☰ |
 
 Les **options** (qualité graphique Haute / Moyenne / Basse, FPS, minimap, noms, plein écran)
