@@ -207,21 +207,24 @@ function prepareWings(gltf) {
 }
 
 // Prépare un modèle répété le long du corps : centré, face avant vers +X, matériau toon texturé.
-function prepareSegment(gltf, scale, stretch = 1) {
+// axis : axe du modèle dans le sens de la marche ('z' pour le dragon, 'x' pour le robot).
+function prepareSegment(gltf, scale, stretch = 1, axis = 'z') {
   const { geometry, material } = firstMesh(gltf);
   geometry.computeBoundingBox();
   const b = geometry.boundingBox;
   geometry.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
-  geometry.rotateY(Math.PI / 2);
+  if (axis === 'z') geometry.rotateY(Math.PI / 2);
   // Allongé dans le sens de la marche : les morceaux se chevauchent et forment un corps continu
   geometry.scale(scale * stretch, scale, scale);
   ellipsoidNormals(geometry); // grands aplats de cel shading malgré les écailles en relief
   return { geometry, material: toon({ map: material.map }) };
 }
 
-// Queue : base à l'origine, pointe vers +X (on l'oriente ensuite vers l'arrière du serpent)
-function prepareTail(gltf) {
+// Queue : base à l'origine, pointe vers +X (on l'oriente ensuite vers l'arrière du serpent).
+// flip : le modèle a sa base côté +X (robot) au lieu de -X (dragon).
+function prepareTail(gltf, flip = false) {
   const { geometry, material } = firstMesh(gltf);
+  if (flip) geometry.rotateY(Math.PI);
   geometry.computeBoundingBox();
   const b = geometry.boundingBox;
   geometry.translate(-b.min.x, -(b.min.y + b.max.y) / 2 + 0.06, -(b.min.z + b.max.z) / 2);
@@ -229,20 +232,23 @@ function prepareTail(gltf) {
   return { geometry, material: toon({ map: material.map }) };
 }
 
-function prepareDragon(gltf) {
+// Tête Tripo coupée le long de la ligne de la bouche (cut, relevée sur le profil du modèle)
+function prepareHead(gltf, cut) {
   const { geometry, material } = firstMesh(gltf);
-  const parts = splitHead(geometry, DRAGON_GLB.cut);
+  const parts = splitHead(geometry, cut);
   return { ...parts, material: toon({ map: material.map }) };
 }
 
-function modelDragonHead(M) {
+// Monte une tête Tripo : repère du modèle (face vers +Z, sol à y = 0) → repère de la tête
+// (avant = +X, sol à -0,62), haut et mâchoire articulés autour de la charnière.
+function mountHead(M, cfg, palate, floor) {
   const g = new Group();
-  const wrap = new Group(); // passe du repère du modèle à celui de la tête (avant = +X, sol à -0,62)
+  const wrap = new Group();
   wrap.rotation.y = Math.PI / 2;
-  wrap.scale.setScalar(DRAGON_GLB.scale);
+  wrap.scale.setScalar(cfg.scale);
   wrap.position.set(0.15, -0.62, 0);
   g.add(wrap);
-  const { y: hy, z: hz } = DRAGON_GLB.hinge;
+  const { y: hy, z: hz } = cfg.hinge;
   const upper = new Group(), jaw = new Group();
   upper.position.set(0, hy, hz);
   jaw.position.set(0, hy, hz);
@@ -253,9 +259,14 @@ function modelDragonHead(M) {
     m.castShadow = true;
     return m;
   };
+  upper.add(mesh(M.upper, M.material), mesh(M.capUpper, palate));
+  jaw.add(mesh(M.jaw, M.material), mesh(M.capJaw, floor));
+  return { g, upper, jaw, mesh, hy, hz };
+}
+
+function modelDragonHead(M) {
   const Mo = MOUTH();
-  upper.add(mesh(M.upper, M.material), mesh(M.capUpper, Mo.palate));
-  jaw.add(mesh(M.jaw, M.material), mesh(M.capJaw, Mo.floor));
+  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, DRAGON_GLB, Mo.palate, Mo.floor);
   // Langue posée sur le plancher de la bouche, crocs aux coins des lèvres
   const tz = 0.17, tilt = Math.atan(DRAGON_GLB.cut.slope);
   const tongueMesh = mesh(G.box, Mo.tongue);
@@ -288,19 +299,92 @@ function modelDragonHead(M) {
 // Charge les modèles 3D ; tant qu'ils ne sont pas là, les têtes construites par le code servent.
 export async function loadModels() {
   const jobs = [
-    [DRAGON_GLB.url, (g) => { dragon.model = prepareDragon(g); }],
+    [DRAGON_GLB.url, (g) => { dragon.model = prepareHead(g, DRAGON_GLB.cut); }],
     [DRAGON_BODY_GLB.url, (g) => { dragon.body = prepareSegment(g, DRAGON_BODY_GLB.scale, DRAGON_BODY_GLB.stretch); dragon.bodyModel = true; }],
     [DRAGON_TAIL_GLB.url, (g) => { dragon.tailModel = prepareTail(g); }],
     [DRAGON_WINGS_GLB.url, (g) => { dragon.wingsModel = prepareWings(g); }],
+    [ROBOT_GLB.head.url, (g) => { robot.model = prepareHead(g, ROBOT_GLB.head.cut); }],
+    [ROBOT_GLB.body.url, (g) => {
+      robot.body = prepareSegment(g, ROBOT_GLB.body.scale, ROBOT_GLB.body.stretch, 'x');
+      robot.bodyModel = true;
+    }],
+    [ROBOT_GLB.tail.url, (g) => { robot.tailModel = prepareTail(g, true); }],
+    [ROBOT_GLB.pack.url, (g) => { robot.packModel = prepareJetpack(g); }],
   ];
   await Promise.all(jobs.map(async ([url, use]) => {
     try { use(await loadGLB(url)); } catch (e) { console.warn('Modèle 3D indisponible :', url, e.message); }
   }));
   dragon.version++;
+  robot.version++;
+}
+
+// ---------- Robot Tripo ----------
+// Tête : face vers +Z. Corps : tonneau dans l'axe X. Queue : cône, base côté +X.
+// Jetpack : réacteurs tournés vers +Z (on les oriente vers l'arrière du serpent).
+const ROBOT_GLB = {
+  head: {
+    url: 'models/robot-head.glb', scale: 2.8,
+    cut: { y0: 0.13, z0: 0.34, slope: 0.35 }, // sous la plaque du nez, au-dessus du menton
+    hinge: { y: 0.33, z: -0.22 },
+  },
+  body: { url: 'models/robot-body.glb', scale: 2.15, stretch: 1.35 },
+  tail: { url: 'models/robot-tail.glb' },
+  pack: { url: 'models/robot-jetpack.glb', scale: 2.3, nozzles: [[-0.27, 0.16, 0.3], [0.27, 0.16, 0.3]] },
+};
+
+function prepareJetpack(gltf) {
+  const { geometry, material } = firstMesh(gltf);
+  return { geometry, material: toon({ map: material.map }) };
+}
+
+const FLAME = new ConeGeometry(1, 1, 12).rotateX(Math.PI / 2).translate(0, 0, 0.5); // pointe vers +Z
+
+// Jetpack posé sur le dos, juste derrière la tête ; flammes aux réacteurs pendant le Turbo
+function addJetpack(g, P, h) {
+  const { scale, nozzles } = ROBOT_GLB.pack;
+  const wrap = new Group();
+  wrap.rotation.y = -Math.PI / 2; // réacteurs (+Z du modèle) vers l'arrière du serpent
+  wrap.scale.setScalar(scale);
+  wrap.position.set(-1.25, 0.55, 0);
+  const m = new Mesh(P.geometry, P.material);
+  m.castShadow = true;
+  wrap.add(m);
+  const flameMat = basic(`rf:${h}`, { color: hsl(h, 1, 0.7), transparent: true, opacity: 0.85 });
+  const flames = nozzles.map(([x, y, z]) => {
+    const f = new Mesh(FLAME, flameMat);
+    f.position.set(x, y, z);
+    f.scale.set(0.1, 0.1, 0.45);
+    wrap.add(f);
+    return f;
+  });
+  g.add(wrap);
+  return (now, s) => {
+    wrap.position.y = 0.55 + 0.04 * Math.sin(now / 220); // léger flottement
+    for (const f of flames) {
+      f.visible = !!s.b;
+      if (s.b) f.scale.z = 0.45 + 0.15 * Math.sin(now / 30 + f.position.x * 10);
+    }
+  };
+}
+
+function modelRobotHead(M, h) {
+  const glow = basic(`rg:${h}`, { color: hsl(h, 1, 0.62), side: DoubleSide }); // bouche lumineuse
+  const grill = std('robot-grill', { color: 0x1a1f2b, roughness: 0.8, side: DoubleSide });
+  const { g, upper, jaw } = mountHead(M, ROBOT_GLB.head, grill, glow);
+  const fly = robot.packModel ? addJetpack(g, robot.packModel, h) : null;
+  return {
+    group: g, upper, jaw,
+    setOpen(o) {
+      upper.rotation.x = -o * 0.8;
+      jaw.rotation.x = o * 0.5;
+    },
+    animate: fly,
+  };
 }
 
 const dragon = {
   body: { geometry: new SphereGeometry(1, 16, 10), material: toon() },
+  tailScale: [3.2, 1.75, 2.9], // longueur, hauteur, largeur (en rayons)
   bodyColor(h, bot, i, out) {
     if (dragon.bodyModel) return out.setScalar(1); // la texture du modèle donne déjà les couleurs
     return out.set(i % 2 ? 0x8c0f0c : 0xb01a10); // rouge feu, comme la tête du modèle Tripo
@@ -384,18 +468,31 @@ const dragon = {
 
 const robot = {
   body: { geometry: new SphereGeometry(1, 12, 8), material: toon() },
+  version: 0,
+  model: null,
+  tailScale: [3.2, 1.18, 1.3], // longueur, hauteur, largeur (en rayons) : la base tient dans le corps
   bodyColor(h, bot, i, out) {
+    if (robot.bodyModel) return out.setScalar(1);
     return out.set(i % 3 === 0 ? 0x6f7a90 : 0xb3bccc);
+  },
+  tail() {
+    if (!robot.tailModel) return null;
+    const m = new Mesh(robot.tailModel.geometry, robot.tailModel.material);
+    m.castShadow = true;
+    const g = new Group();
+    g.add(m);
+    return g;
   },
   extras: [
     {
       // Anneaux lumineux autour du corps, à la couleur du joueur
       geometry: new TorusGeometry(1, 0.09, 8, 24).rotateY(Math.PI / 2),
       material: new MeshBasicMaterial({ color: 0xffffff }),
-      every: 3, until: 0.92, y: 0, scale: [1.04, 1.04, 1.04], glow: true,
+      every: 3, until: 0.92, y: 0, scale: [1.04, 1.04, 1.04], glow: true, hideWithModel: true,
     },
   ],
   head(h) {
+    if (robot.model) return modelRobotHead(robot.model, h);
     const g = new Group();
     const metal = std('robot-metal', { color: 0xc3cbd9, roughness: 0.3, metalness: 0.75, flatShading: true });
     const dark = std('robot-dark', { color: 0x4a5368, roughness: 0.5, metalness: 0.6 });

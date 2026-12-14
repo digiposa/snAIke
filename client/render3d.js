@@ -269,7 +269,7 @@ export class World3D {
         if (!tail) {
           const group = batch.skin.tail();
           if (group) {
-            outlineGroup(group, 0.06 / TAIL_SCALE[1], 0);
+            outlineGroup(group, 0.06 / (batch.skin.tailScale || TAIL_SCALE)[1], 0);
             tail = { key, group };
             this.scene.add(group);
             this.tails.set(s.i, tail);
@@ -286,7 +286,8 @@ export class World3D {
           const inset = rr * 1.0;
           tail.group.position.set(lx - Math.cos(yaw) * inset, y0 * end - rr * 0.12, ly - Math.sin(yaw) * inset);
           tail.group.rotation.y = -yaw;
-          tail.group.scale.set(r * TAIL_SCALE[0], r * TAIL_SCALE[1], r * TAIL_SCALE[2]);
+          const ts = batch.skin.tailScale || TAIL_SCALE;
+          tail.group.scale.set(r * ts[0], r * ts[1], r * ts[2]);
         }
       }
     }
