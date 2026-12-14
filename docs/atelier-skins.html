@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atelier des skins snAIke</title>
-<meta name="claude:search" content="Guide illustré pour créer des skins 3D de serpent avec Tripo pour le jeu snAIke. On y trouve la liste des prompts à copier pour les skins dragon et robot (tête, corps, queue, ailes), les réglages d'export GLB, les noms de fichiers attendus et un générateur de prompt pour inventer ses propres skins. Ambiance arène de jeu de nuit, vert menthe, rouge dragon et cyan robot.">
+<meta name="claude:search" content="Guide illustré pour créer des skins 3D de serpent avec Tripo pour le jeu snAIke. On y trouve la liste des prompts à copier pour les skins dragon et robot (tête, corps, queue, ailes), le budget de polygones et de texture de chaque pièce, les réglages d'export GLB, les noms de fichiers attendus et un générateur de prompt pour inventer ses propres skins. Ambiance arène de jeu de nuit, vert menthe, rouge dragon et cyan robot.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -84,6 +84,7 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:15px}
   <a href="#dragon">Dragon</a>
   <a href="#robot">Robot</a>
   <a href="#reglages">Réglages</a>
+  <a href="#budget">Polygones</a>
   <a href="#fichiers">Fichiers</a>
   <a href="#inventer">Inventer un skin</a>
 </div></nav>
@@ -165,6 +166,16 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:15px}
   <div class="rules" id="rules"></div>
 </div></section>
 
+<section id="budget" class="band" style="background:var(--bg2)"><div class="wrap">
+  <h2>Budget de polygones par pièce</h2>
+  <p>Vise la fourchette conseillée et ne dépasse jamais le maximum. Ces limites gardent le jeu fluide sur un téléphone, ombres comprises.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Pièce</th><th>Triangles conseillés</th><th>Maximum</th><th>Texture</th><th>Poids du fichier</th></tr></thead>
+    <tbody id="budgetRows"></tbody>
+  </table></div>
+  <div class="rules" id="budgetNotes"></div>
+</div></section>
+
 <section id="fichiers" class="band" style="background:var(--bg2)"><div class="wrap">
   <h2>Noms de fichiers à envoyer</h2>
   <p>Renomme chaque fichier avant de l'envoyer dans le chat : Claude saura tout de suite où le placer dans le jeu.</p>
@@ -226,30 +237,48 @@ const steps = [
 document.getElementById('steps').innerHTML = steps.map(([t, d], i) =>
   `<div class="step"><i>${i + 1}</i><h3>${t}</h3><p>${d}</p></div>`).join('');
 
+const BUDGET = {
+  head: { name: 'Tête', tri: '2 000 – 4 000', max: '5 000', tex: '1024 × 1024', kb: '500 Ko' },
+  body: { name: 'Morceau de corps', tri: '150 – 300', max: '400', tex: '512 × 512', kb: '150 Ko' },
+  tail: { name: 'Bout de queue', tri: '300 – 800', max: '1 000', tex: '512 × 512', kb: '150 Ko' },
+  wings: { name: 'Ailes (la paire)', tri: '500 – 1 200', max: '1 500', tex: '512 × 512', kb: '200 Ko' },
+  jet: { name: 'Réacteur', tri: '300 – 800', max: '1 000', tex: '512 × 512', kb: '150 Ko' },
+};
+document.getElementById('budgetRows').innerHTML = Object.values(BUDGET).map((b) =>
+  `<tr><td>${b.name}</td><td><code>${b.tri}</code></td><td>${b.max}</td><td>${b.tex}</td><td>${b.kb} max</td></tr>`).join('');
+const notes = [
+  ['Pourquoi le corps est si léger', 'Un morceau de corps est répété jusqu’à 130 fois par serpent. À 8 joueurs, ça fait environ 1 000 morceaux à l’écran : à 300 triangles, c’est déjà 300 000 triangles, et les ombres doublent le calcul.'],
+  ['La tête peut être détaillée', 'Il n’y a qu’une tête par serpent : c’est là qu’il faut mettre les détails (yeux, cornes, visière).'],
+  ['Faces ou triangles ?', 'Si Tripo compte en faces carrées (quads), divise les chiffres par deux : 1 face carrée = 2 triangles.'],
+  ['Poids total', 'Vise environ 1 Mo par skin complet. Au-delà, Claude devra stocker les modèles à part sur Cloudflare.'],
+  ['Trop lourd ? Envoie quand même', 'Si Tripo ne descend pas assez bas, envoie le fichier : Claude peut l’alléger (moins de triangles, texture réduite) avant de l’ajouter.'],
+];
+document.getElementById('budgetNotes').innerHTML = notes.map(([b, t]) => `<div class="rule"><b>${b}</b><span>${t}</span></div>`).join('');
+
 const dragon = [
-  { part: 'Tête', file: 'dragon-head.glb', why: 'La pièce la plus visible. Bouche fermée, sans cou : le corps se branche derrière.',
+  { key: 'head', part: 'Tête', file: 'dragon-head.glb', why: 'La pièce la plus visible. Bouche fermée, sans cou : le corps se branche derrière.',
     p: `Stylized cartoon dragon head for a snake video game, cute but fierce, big yellow eyes with slit pupils, two curved golden horns pointing backwards, small golden spikes on top of the head, fiery red scales, short rounded snout with nostrils, mouth closed, no neck, no body, ${END}` },
-  { part: 'Morceau de corps', file: 'dragon-body.glb', why: 'Répété des dizaines de fois à la suite : il doit être court, rond et pareil devant et derrière.',
+  { key: 'body', part: 'Morceau de corps', file: 'dragon-body.glb', why: 'Répété des dizaines de fois à la suite : il doit être court, rond et pareil devant et derrière.',
     p: `Single body segment of a cartoon dragon snake, short rounded cylinder shape like a thick disc, fiery red scales on top and sides, golden belly plates underneath, one small golden dorsal spike on top, symmetrical front and back, ${END}` },
-  { part: 'Bout de queue', file: 'dragon-tail.glb', why: 'Termine le serpent. La partie large se colle au dernier morceau de corps.',
+  { key: 'tail', part: 'Bout de queue', file: 'dragon-tail.glb', why: 'Termine le serpent. La partie large se colle au dernier morceau de corps.',
     p: `Cartoon dragon tail tip, short and tapered, fiery red scales, golden arrow-shaped spade at the end, wide round base on one side, ${END}` },
-  { part: 'Ailes', file: 'dragon-wings.glb', why: 'Posées sur le dos, juste derrière la tête. Elles battront pendant le jeu.', opt: true,
+  { key: 'wings', part: 'Ailes', file: 'dragon-wings.glb', why: 'Posées sur le dos, juste derrière la tête. Elles battront pendant le jeu.', opt: true,
     p: `Pair of small cartoon dragon wings, bat-like membrane, red with golden bones, spread open, symmetrical, seen from the front, ${END}` },
 ];
 const robot = [
-  { part: 'Tête', file: 'robot-head.glb', why: 'Forme de casque arrondi, la visière doit regarder vers l’avant.',
+  { key: 'head', part: 'Tête', file: 'robot-head.glb', why: 'Forme de casque arrondi, la visière doit regarder vers l’avant.',
     p: `Stylized cartoon robot snake head for a video game, rounded metal helmet shape, glowing cyan visor strip as eyes, small antenna with a glowing cyan ball on top, visible bolts and panel lines, brushed silver and dark gray metal, mouth plate closed, no neck, no body, ${END}` },
-  { part: 'Morceau de corps', file: 'robot-body.glb', why: 'Un anneau mécanique, répété tout le long du serpent.',
+  { key: 'body', part: 'Morceau de corps', file: 'robot-body.glb', why: 'Un anneau mécanique, répété tout le long du serpent.',
     p: `Single mechanical body segment of a robot snake, short rounded metal cylinder, glowing cyan ring around the middle, silver and dark gray armor panels, small bolts, symmetrical front and back, ${END}` },
-  { part: 'Bout de queue', file: 'robot-tail.glb', why: 'Une pointe en plaques métalliques avec une petite lumière.',
+  { key: 'tail', part: 'Bout de queue', file: 'robot-tail.glb', why: 'Une pointe en plaques métalliques avec une petite lumière.',
     p: `Robot snake tail tip, short tapered metal cone made of overlapping plates, small glowing cyan light at the tip, silver and dark gray metal, wide round base on one side, ${END}` },
-  { part: 'Réacteur', file: 'robot-jet.glb', why: 'Petit propulseur sur le dos qui s’allume quand on accélère.', opt: true,
+  { key: 'jet', part: 'Réacteur', file: 'robot-jet.glb', why: 'Petit propulseur sur le dos qui s’allume quand on accélère.', opt: true,
     p: `Small cartoon jet thruster backpack for a robot snake, rounded silver metal with a glowing cyan nozzle, compact, ${END}` },
 ];
 const cards = (list) => list.map((c, i) => `
   <article class="card">
     <header><h3>${c.part}</h3><span class="file">${c.file}</span></header>
-    ${c.opt ? '<span class="opt" style="align-self:flex-start">Facultatif</span>' : ''}
+    <div class="chips">${c.opt ? '<span class="opt">Facultatif</span>' : ''}<span class="opt">${BUDGET[c.key].tri} triangles</span><span class="opt">Texture ${BUDGET[c.key].tex}</span></div>
     <p class="why">${c.why}</p>
     <pre>${esc(c.p)}</pre>
     <button type="button" data-copy="${esc(c.p)}">Copier le prompt</button>
@@ -259,7 +288,7 @@ document.getElementById('robotCards').innerHTML = cards(robot);
 
 const rules = [
   ['Format GLB', 'Avec la texture incluse dans le fichier. Pas de FBX ni d’OBJ.'],
-  ['Version légère', 'Choisis l’option low poly / smart low poly ou une limite de faces si elle est proposée : 5 000 faces maximum pour une tête, 2 000 pour un morceau de corps.'],
+  ['Version légère', 'Choisis l’option low poly / smart low poly, ou une limite de faces si elle est proposée, et règle-la sur les chiffres du tableau « Budget de polygones » plus bas.'],
   ['Un seul objet', 'Pas de socle, pas de sol, pas de deuxième objet à côté. Si Tripo ajoute un socle, régénère.'],
   ['Texture simple', 'Couleurs franches, style dessin animé. Les détails trop fins ne se voient pas en jeu.'],
   ['Peu importe l’orientation', 'Claude tourne et met à l’échelle chaque modèle dans le jeu. Garde juste la tête bouche fermée.'],
@@ -282,6 +311,7 @@ const check = [
   'Il n’y a qu’un objet, sans socle ni sol.',
   'La tête a la bouche fermée et pas de cou.',
   'Le morceau de corps est court et pareil des deux côtés.',
+  'Le nombre de triangles respecte le tableau « Budget de polygones ».',
 ];
 document.getElementById('check').innerHTML = check.map((c) => `<li>${c}</li>`).join('');
 
