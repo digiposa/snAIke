@@ -295,6 +295,114 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     if (!err) { $('giftCode').value = ''; sound.play('clear'); }
   };
 
+  // ---------- Pseudo ----------
+  $('saveName').onclick = async () => {
+    const err = await profile.action('rename', { name: $('myName').value });
+    $('nameMsg').textContent = err || 'Pseudo enregistré.';
+  };
+  $('myName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('saveName').click(); });
+
+  // ---------- Cadeau du jour ----------
+  let dailyShown = false;
+  function maybeShowDaily(d) {
+    if (dailyShown || !d.daily || !d.daily.available || myPid) return;
+    dailyShown = true;
+    const { day, rewards, reward } = d.daily;
+    $('dailyHint').textContent = day > 1 ? `Jour ${day} d'affilée : continue demain pour gagner encore plus !` : 'Reviens chaque jour : le cadeau grossit !';
+    $('dailyDays').innerHTML = rewards.map((r, i) => `<div class="dayBox${i + 1 < day ? ' done' : ''}${i + 1 === day ? ' today' : ''}">
+      J${i + 1}<b>${coinIcon}${r}</b></div>`).join('');
+    $('claimDaily').innerHTML = `<svg><use href="#i-gift"/></svg>Récupérer ${reward}`;
+    $('dailyError').textContent = '';
+    $('dailyModal').classList.remove('hidden');
+  }
+  $('claimDaily').onclick = async () => {
+    const err = await profile.action('daily', {});
+    if (err) { $('dailyError').textContent = err; return; }
+    sound.play('clear');
+    $('dailyModal').classList.add('hidden');
+  };
+  profile.onChange(maybeShowDaily);
+
+  // ---------- Classement ----------
+  let boardTab = 'day', boardData = null;
+  function renderBoard() {
+    $('boardDay').classList.toggle('active', boardTab === 'day');
+    $('boardAll').classList.toggle('active', boardTab === 'all');
+    if (!boardData) { $('boardList').innerHTML = '<li class="empty">Chargement…</li>'; return; }
+    const b = boardData[boardTab];
+    $('boardList').innerHTML = b.top.length ? b.top.map((x) => `<li class="${x.me ? 'me' : ''}">
+        <span class="r">${x.r}</span><span class="n">${esc(x.n)}</span><span class="w">vague ${x.w}</span><span class="s">${x.s.toLocaleString('fr-FR')}</span>
+      </li>`).join('') : '<li class="empty">Personne encore : sois le premier !</li>';
+    $('boardMe').textContent = b.me
+      ? (b.me.r > b.top.length ? `Toi : ${b.me.r}e avec ${b.me.s.toLocaleString('fr-FR')} points` : '')
+      : 'Termine une partie pour entrer dans le classement.';
+  }
+  async function openBoard() {
+    boardData = null;
+    renderBoard();
+    $('boardModal').classList.remove('hidden');
+    try {
+      const r = await fetch(`/api/leaderboard?code=${encodeURIComponent(profile.code)}`);
+      boardData = await r.json();
+    } catch { boardData = { day: { top: [], me: null }, all: { top: [], me: null } }; }
+    renderBoard();
+  }
+  $('openBoard').onclick = openBoard;
+  $('boardDay').onclick = () => { boardTab = 'day'; renderBoard(); };
+  $('boardAll').onclick = () => { boardTab = 'all'; renderBoard(); };
+  $('closeBoard').onclick = () => $('boardModal').classList.add('hidden');
+
+  // ---------- Connexion Google (si configurée sur le serveur) ----------
+  async function setupGoogle() {
+    let clientId = '';
+    try { clientId = (await (await fetch('/api/config')).json()).googleClientId; } catch { /* hors ligne */ }
+    if (!clientId) return;
+    $('googleGroup').classList.remove('hidden');
+    await new Promise((ok, ko) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://accounts.google.com/gsi/client';
+      sc.async = true; sc.onload = ok; sc.onerror = ko;
+      document.head.appendChild(sc);
+    }).catch(() => { $('googleHint').textContent = 'Connexion Google indisponible pour le moment.'; });
+    if (!window.google || !google.accounts) return;
+    google.accounts.id.initialize({
+      client_id: clientId,
+      callback: async ({ credential }) => {
+        const r = await profile.request('/api/google', { credential, code: profile.code });
+        if (!r.ok) { $('googleMsg').textContent = r.data.error || 'Connexion impossible'; return; }
+        profile.set(r.data);
+        $('googleMsg').textContent = r.data.linked === 'existing'
+          ? 'Progression de ton compte Google chargée.'
+          : 'Compte Google relié : ta progression est sauvegardée.';
+      },
+    });
+    google.accounts.id.renderButton($('googleBtn'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', locale: 'fr' });
+  }
+  setupGoogle();
+  profile.onChange((d) => {
+    if (document.activeElement !== $('myName')) $('myName').value = d.name || '';
+    if (!$('name').value && d.name) $('name').value = d.name;
+    if (d.google) $('googleHint').textContent = 'Compte Google relié. Sur un autre appareil, connecte-toi pour retrouver ta progression.';
+  });
+
+  // ---------- Application installable ----------
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let installEvt = null;
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $('installApp').classList.remove('hidden'); });
+  addEventListener('appinstalled', () => $('installApp').classList.add('hidden'));
+  if (ios && !standalone) $('installApp').classList.remove('hidden');
+  $('installApp').onclick = async () => {
+    if (installEvt) {
+      installEvt.prompt();
+      const { outcome } = await installEvt.userChoice;
+      if (outcome === 'accepted') $('installApp').classList.add('hidden');
+      installEvt = null;
+    } else if (ios) $('iosModal').classList.remove('hidden');
+  };
+  $('closeIos').onclick = () => $('iosModal').classList.add('hidden');
+
   // Récapitulatif des gains en fin de partie (calculés par le serveur)
   let rewardTimer = 0;
   function showRewards(r) {
@@ -485,6 +593,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 
   function start() {
     const name = $('name').value.trim();
+    if (profile.data && name && name !== profile.data.name) profile.action('rename', { name });
     localStorage.setItem('snakecoop.name', name);
     const room = $('room').value.trim().toUpperCase() || randomCode();
     $('menuError').textContent = '';
@@ -645,7 +754,9 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!$('skinsModal').classList.contains('hidden')) $('skinsModal').classList.add('hidden');
+      const open = ['dailyModal', 'boardModal', 'iosModal'].find((id) => !$(id).classList.contains('hidden'));
+      if (open) $(open).classList.add('hidden');
+      else if (!$('skinsModal').classList.contains('hidden')) $('skinsModal').classList.add('hidden');
       else if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
       else if (!$('options').classList.contains('hidden')) closeOptions();
       else if (pauseOpen) closePause();

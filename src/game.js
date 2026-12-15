@@ -386,7 +386,7 @@ class Game {
   takeStats(pid) {
     const pl = this.players.get(pid);
     if (!pl) return null;
-    const st = { ...pl.stats };
+    const st = { ...pl.stats, score: Math.floor(this.score) }; // score de l'équipe (classement)
     pl.stats = { eats: 0, cuts: 0, pickups: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0 };
     return st;
   }

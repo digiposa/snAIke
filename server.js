@@ -6,6 +6,8 @@ const path = require('path');
 const { WebSocketServer } = require('ws');
 const { Game, C } = require('./src/game');
 const P = require('./src/progress');
+const LB = require('./src/leaderboard');
+const { verifyIdToken } = require('./src/google');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -20,20 +22,34 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.glb': 'model/gltf-binary',
   '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
+  '.json': 'application/json',
 };
 
 // ---------- Profils (méta-progression), enregistrés dans data/profiles.json ----------
 
 const DATA_FILE = path.join(__dirname, 'data', 'profiles.json');
-let profiles = {};
-try { profiles = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { profiles = {}; }
+const BOARD_FILE = path.join(__dirname, 'data', 'leaderboard.json');
+const ACCOUNTS_FILE = path.join(__dirname, 'data', 'accounts.json');
+const load = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const profiles = load(DATA_FILE, {});
+const board = load(BOARD_FILE, { all: [], days: {} });
+const accounts = load(ACCOUNTS_FILE, {}); // identifiant Google -> code joueur
 let saveTimer = null;
 function saveProfiles() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
     fs.writeFileSync(DATA_FILE, JSON.stringify(profiles));
+    fs.writeFileSync(BOARD_FILE, JSON.stringify(board));
+    fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(accounts));
   }, 500);
+}
+function submitScore(e) {
+  const day = P.dayKey();
+  board.all = LB.submit(board.all, e);
+  board.days = { [day]: LB.submit(board.days[day] || [], e) }; // ne garde que le jour en cours
+  saveProfiles();
 }
 function sendJson(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -47,6 +63,26 @@ function readBody(req) {
   });
 }
 async function api(req, res, url) {
+  if (url.pathname === '/api/config') return sendJson(res, 200, { googleClientId: process.env.GOOGLE_CLIENT_ID || '' });
+  if (url.pathname === '/api/leaderboard' && req.method === 'GET') {
+    const code = P.cleanCode(url.searchParams.get('code')) || '';
+    return sendJson(res, 200, { day: LB.view(board.days[P.dayKey()] || [], code), all: LB.view(board.all, code) });
+  }
+  if (url.pathname === '/api/google' && req.method === 'POST') {
+    const body = await readBody(req);
+    let sub;
+    try { ({ sub } = await verifyIdToken(body && body.credential, process.env.GOOGLE_CLIENT_ID)); } catch (e) {
+      return sendJson(res, 401, { error: e.message });
+    }
+    const linked = profiles[accounts[sub]];
+    if (linked) return sendJson(res, 200, { ...P.publicView(linked), linked: 'existing' });
+    const p = profiles[P.cleanCode(body.code)];
+    if (!p) return sendJson(res, 404, { error: 'Code joueur inconnu' });
+    p.google = true;
+    accounts[sub] = p.code;
+    saveProfiles();
+    return sendJson(res, 200, { ...P.publicView(p), linked: 'new' });
+  }
   if (url.pathname === '/api/profile/new' && req.method === 'POST') {
     let code;
     do code = P.newCode(); while (profiles[code]);
@@ -69,6 +105,8 @@ async function api(req, res, url) {
       : body.op === 'upgrade' ? P.upgrade(p, String(body.id || ''))
         : body.op === 'equip' ? P.equip(p, String(body.skin || ''), String(body.variant || ''))
           : body.op === 'redeem' ? P.redeem(p, String(body.gift || '').trim().toUpperCase(), P.giftAmount(process.env.GIFT_CODES, body.gift))
+            : body.op === 'rename' ? P.rename(p, body.name)
+              : body.op === 'daily' ? P.claimDaily(p)
           : { ok: false, error: 'Action inconnue' };
     if (r.ok) saveProfiles();
     return sendJson(res, r.ok ? 200 : 400, { ...r, profile: P.publicView(p) });
@@ -83,6 +121,7 @@ function creditPlayer(ws) {
   const stats = room.game.takeStats(ws.pid);
   if (!stats || !stats.maxLen) return;
   const out = P.credit(p, stats);
+  if (stats.score > 0) submitScore({ c: p.code, n: P.displayName(p), s: stats.score, w: stats.bestWave, k: p.equip.skin });
   saveProfiles();
   if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'reward', ...out, profile: P.publicView(p) }));
 }

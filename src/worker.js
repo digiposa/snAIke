@@ -7,6 +7,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Game, C } from './game.js';
 import * as P from './progress.js';
+import * as LB from './leaderboard.js';
+import { verifyIdToken } from './google.js';
 import ASSETS from './assets.gen.js';
 
 const SEND_EVERY = 2; // 30 Hz de simulation, 15 Hz d'envoi
@@ -38,7 +40,43 @@ async function profileCall(env, code, path, body) {
   return { status: res.status, data: await res.json() };
 }
 
+const boardStub = (env) => env.BOARD.get(env.BOARD.idFromName('global'));
+async function boardCall(env, path, body) {
+  const res = await boardStub(env).fetch(`https://board${path}`, {
+    method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+  });
+  return res.json();
+}
+
 async function api(request, env, url) {
+  if (url.pathname === '/api/config') {
+    return json({ googleClientId: env.GOOGLE_CLIENT_ID || '' });
+  }
+  if (url.pathname === '/api/leaderboard' && request.method === 'GET') {
+    const code = P.cleanCode(url.searchParams.get('code')) || '';
+    return json(await boardCall(env, `/view?code=${encodeURIComponent(code)}`));
+  }
+  if (url.pathname === '/api/google' && request.method === 'POST') {
+    // Connexion Google : relie le compte au profil actuel, ou recharge le profil déjà relié
+    let body;
+    try { body = await request.json(); } catch { return json({ error: 'Requête invalide' }, 400); }
+    let sub;
+    try { ({ sub } = await verifyIdToken(body.credential, env.GOOGLE_CLIENT_ID)); } catch (e) {
+      return json({ error: e.message }, 401);
+    }
+    const acc = env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`google:${sub}`));
+    const linked = await (await acc.fetch('https://account/get')).json();
+    if (linked.code) {
+      const r = await profileCall(env, linked.code, '/view');
+      return json({ ...r.data, linked: 'existing' }, r.status);
+    }
+    const code = P.cleanCode(body.code);
+    if (!code) return json({ error: 'Code joueur invalide' }, 400);
+    const r = await profileCall(env, code, '/action', { op: 'google' });
+    if (r.status !== 200) return json(r.data, r.status);
+    await acc.fetch('https://account/set', { method: 'POST', body: JSON.stringify({ code }) });
+    return json({ ...r.data.profile, linked: 'new' });
+  }
   if (url.pathname === '/api/profile/new' && request.method === 'POST') {
     const code = P.newCode();
     const r = await profileCall(env, code, '/init', { code });
@@ -55,13 +93,13 @@ async function api(request, env, url) {
     try { body = await request.json(); } catch { return json({ error: 'Requête invalide' }, 400); }
     const code = P.cleanCode(body && body.code);
     if (!code) return json({ error: 'Code joueur invalide' }, 400);
-    if (!['buy', 'upgrade', 'equip', 'redeem'].includes(body.op)) return json({ error: 'Action inconnue' }, 400);
+    if (!['buy', 'upgrade', 'equip', 'redeem', 'rename', 'daily'].includes(body.op)) return json({ error: 'Action inconnue' }, 400);
     // Code cadeau : validé ici, contre la liste secrète GIFT_CODES (le profil ne voit que le montant)
     const gift = String(body.gift || '').trim().toUpperCase();
     const amount = body.op === 'redeem' ? P.giftAmount(env.GIFT_CODES, gift) : 0;
     if (body.op === 'redeem' && !amount) return json({ error: 'Code cadeau invalide' }, 400);
     const r = await profileCall(env, code, '/action', {
-      op: body.op, item: body.item, id: body.id, skin: body.skin, variant: body.variant, gift, amount,
+      op: body.op, item: body.item, id: body.id, skin: body.skin, variant: body.variant, gift, amount, name: body.name,
     });
     return json(r.data, r.status);
   }
@@ -114,6 +152,9 @@ export class Profile extends DurableObject {
       const r = body.op === 'buy' ? P.buy(p, String(body.item || ''))
         : body.op === 'upgrade' ? P.upgrade(p, String(body.id || ''))
           : body.op === 'redeem' ? P.redeem(p, body.gift, body.amount)
+            : body.op === 'rename' ? P.rename(p, body.name)
+              : body.op === 'daily' ? P.claimDaily(p)
+                : body.op === 'google' ? (p.google = true, { ok: true })
             : P.equip(p, String(body.skin || ''), String(body.variant || ''));
       if (r.ok) await this.ctx.storage.put('p', p);
       return json({ ...r, profile: P.publicView(p) }, r.ok ? 200 : 400);
@@ -124,6 +165,41 @@ export class Profile extends DurableObject {
       return json({ ...out, profile: P.publicView(p) });
     }
     return json({ error: 'Introuvable' }, 404);
+  }
+}
+
+// ---------- Classement (une seule instance) ----------
+
+export class Leaderboard extends DurableObject {
+  async fetch(request) {
+    const url = new URL(request.url);
+    const day = P.dayKey();
+    const all = (await this.ctx.storage.get('all')) || [];
+    const today = (await this.ctx.storage.get(`day:${day}`)) || [];
+    if (url.pathname === '/submit') {
+      const e = await request.json();
+      await this.ctx.storage.put('all', LB.submit(all, e));
+      await this.ctx.storage.put(`day:${day}`, LB.submit(today, e));
+      const yesterday = new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 10);
+      await this.ctx.storage.delete(`day:${yesterday}`); // ménage : ne garde qu'aujourd'hui et hier
+      return json({ ok: true });
+    }
+    const code = url.searchParams.get('code') || '';
+    return json({ day: LB.view(today, code), all: LB.view(all, code) });
+  }
+}
+
+// ---------- Compte Google -> code joueur ----------
+
+export class Account extends DurableObject {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/set') {
+      const { code } = await request.json();
+      await this.ctx.storage.put('code', code);
+      return json({ ok: true });
+    }
+    return json({ code: (await this.ctx.storage.get('code')) || '' });
   }
 }
 
@@ -207,7 +283,14 @@ export class Room extends DurableObject {
     if (!stats || !stats.maxLen) return;
     try {
       const r = await profileCall(this.env, conn.profile, '/credit', { stats });
-      if (r.status === 200) conn.ws.send(JSON.stringify({ t: 'reward', ...r.data }));
+      if (r.status !== 200) return;
+      try { conn.ws.send(JSON.stringify({ t: 'reward', ...r.data })); } catch { /* déjà parti */ }
+      if (stats.score > 0) {
+        const pr = r.data.profile;
+        await boardCall(this.env, '/submit', {
+          c: conn.profile, n: pr.displayName, s: stats.score, w: stats.bestWave, k: pr.equip.skin,
+        });
+      }
     } catch { /* joueur parti ou profil indisponible */ }
   }
 

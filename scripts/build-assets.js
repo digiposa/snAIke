@@ -15,6 +15,8 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.glb': 'model/gltf-binary',
   '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
+  '.json': 'application/json',
 };
 
 const assets = {};

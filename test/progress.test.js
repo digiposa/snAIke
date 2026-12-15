@@ -111,3 +111,46 @@ test('code cadeau : crédité une fois par profil, codes inconnus refusés', () 
   assert.strictEqual(p.coins, 5000);
   assert.strictEqual(P.redeem(p, '', 0).ok, false);
 });
+
+const LB = require('../src/leaderboard');
+
+test('pseudo : nettoyé et validé', () => {
+  const p = P.newProfile('BOA-NAME23');
+  assert.match(P.displayName(p), /^Joueur /);
+  assert.strictEqual(P.rename(p, '  Léo <script>  ').ok, true);
+  assert.strictEqual(p.name, 'Léo script');
+  assert.strictEqual(P.rename(p, '!').ok, false);
+  assert.strictEqual(P.rename(p, 'Un pseudo beaucoup trop long').ok, true);
+  assert.strictEqual(p.name.length, 16);
+});
+
+test('récompense quotidienne : une par jour, la série monte puis repart à zéro', () => {
+  const p = P.newProfile('BOA-DAYS23');
+  assert.strictEqual(P.claimDaily(p, '2026-12-15').amount, P.DAILY_REWARDS[0]);
+  assert.strictEqual(P.claimDaily(p, '2026-12-15').ok, false, 'une seule fois par jour');
+  assert.strictEqual(P.claimDaily(p, '2026-12-16').amount, P.DAILY_REWARDS[1], 'jour suivant : série');
+  assert.strictEqual(P.dailyInfo(p, '2026-12-16').available, false);
+  assert.strictEqual(P.claimDaily(p, '2026-12-18').amount, P.DAILY_REWARDS[0], 'un jour sauté : on repart');
+  assert.strictEqual(p.coins, P.DAILY_REWARDS[0] * 2 + P.DAILY_REWARDS[1]);
+  // 8 jours d'affilée : le cycle de 7 recommence
+  const q = P.newProfile('BOA-CYCL23');
+  let last;
+  for (let d = 1; d <= 8; d++) last = P.claimDaily(q, `2027-01-0${d}`.replace('0-', '-').slice(0, 10));
+  assert.strictEqual(last.day, 1);
+});
+
+test('classement : meilleur score par profil, trié, sans exposer les codes', () => {
+  let list = [];
+  list = LB.submit(list, { c: 'A', n: 'Alice', s: 100, w: 2, k: 'dragon' });
+  list = LB.submit(list, { c: 'B', n: 'Bob', s: 300, w: 4, k: 'robot' });
+  list = LB.submit(list, { c: 'A', n: 'Alice', s: 50, w: 1, k: 'dragon' });
+  assert.strictEqual(list.find((x) => x.c === 'A').s, 100, 'un moins bon score ne remplace pas');
+  list = LB.submit(list, { c: 'A', n: 'Alice2', s: 400, w: 5, k: 'dragon' });
+  assert.deepStrictEqual(list.map((x) => x.c), ['A', 'B']);
+  const v = LB.view(list, 'B');
+  assert.strictEqual(v.me.r, 2);
+  assert.ok(v.top.every((x) => x.c === undefined));
+  assert.strictEqual(v.top[1].me, true);
+  for (let i = 0; i < 80; i++) list = LB.submit(list, { c: `X${i}`, n: 'x', s: i, w: 0, k: 'classic' });
+  assert.strictEqual(list.length, LB.MAX);
+});

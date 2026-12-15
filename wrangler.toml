@@ -25,3 +25,20 @@ class_name = "Profile"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Profile"]
+
+# Classement et comptes Google
+[[durable_objects.bindings]]
+name = "BOARD"
+class_name = "Leaderboard"
+
+[[durable_objects.bindings]]
+name = "ACCOUNTS"
+class_name = "Account"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Leaderboard", "Account"]
+
+[vars]
+# Identifiant client OAuth Google (public). Vide = bouton Google masqué.
+GOOGLE_CLIENT_ID = ""

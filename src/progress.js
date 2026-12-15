@@ -67,7 +67,46 @@ function newProfile(code) {
     up: { start: 0, bonus: 0, magnet: 0 },
     day: '', missions: [], // missions du jour : { id, tier, progress, done }
     stats: { games: 0, eats: 0, cuts: 0, pickups: 0, bestWave: 0, maxLen: 0 },
+    name: '', // pseudo (classement, multijoueur)
+    daily: { last: '', streak: 0 }, // récompense quotidienne
   };
+}
+
+// ---------- Pseudo ----------
+// Lettres (accents compris), chiffres, espace, - et _ ; 2 à 16 caractères.
+function cleanName(name) {
+  const n = String(name || '').normalize('NFC').replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
+  return n.length >= 2 ? n : '';
+}
+function rename(p, name) {
+  const n = cleanName(name);
+  if (!n) return { ok: false, error: 'Pseudo invalide (2 à 16 lettres ou chiffres)' };
+  p.name = n;
+  return { ok: true };
+}
+const displayName = (p) => p.name || `Joueur ${p.code.split('-')[1].slice(0, 4)}`;
+
+// ---------- Récompense quotidienne ----------
+// Une par jour ; jouer des jours d'affilée fait monter la récompense (cycle de 7 jours).
+const DAILY_REWARDS = [50, 70, 90, 110, 140, 170, 250];
+function prevDay(day) {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+function dailyInfo(p, today = dayKey()) {
+  const d = p.daily || { last: '', streak: 0 };
+  const available = d.last !== today;
+  const streak = available ? (d.last === prevDay(today) ? d.streak + 1 : 1) : d.streak;
+  const day = ((streak - 1) % DAILY_REWARDS.length) + 1;
+  return { available, streak, day, reward: DAILY_REWARDS[day - 1], rewards: DAILY_REWARDS };
+}
+function claimDaily(p, today = dayKey()) {
+  const info = dailyInfo(p, today);
+  if (!info.available) return { ok: false, error: 'Déjà récupérée aujourd’hui' };
+  p.daily = { last: today, streak: info.streak };
+  p.coins += info.reward;
+  return { ok: true, amount: info.reward, day: info.day };
 }
 
 // Petit générateur déterministe : mêmes missions pour un joueur donné un jour donné
@@ -238,6 +277,7 @@ function publicView(p, today = dayKey()) {
     code: p.code, coins: p.coins, xp: p.xp, level: p.level, next: xpForLevel(p.level),
     owned: p.owned, equip: p.equip, up: p.up, stats: p.stats,
     missions: p.missions.map(missionInfo),
+    name: p.name || '', displayName: displayName(p), daily: dailyInfo(p, today), google: !!p.google,
   };
 }
 
@@ -257,5 +297,5 @@ function cleanCode(code) {
 module.exports = {
   CATALOG, UPGRADES, MISSIONS, SKIN_ORDER, LEVEL_COINS,
   newProfile, xpForLevel, rewardsFor, credit, refreshMissions, missionInfo, dayKey,
-  buy, upgrade, equip, redeem, giftAmount, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
+  buy, upgrade, equip, redeem, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
 };

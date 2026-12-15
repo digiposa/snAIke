@@ -36,6 +36,12 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
   variantes de couleur (dragon de glace / des ombres, robot doré / néon), et 3 améliorations à 5 niveaux (longueur de départ, durée des
   bonus, rayon de l'aimant).
 - **Missions du jour** : 3 objectifs par jour, récompensés en pièces.
+- **Cadeau du jour** : 50 à 250 pièces, de plus en plus quand on joue des jours d'affilée (cycle de 7 jours).
+- **Classement** en ligne (du jour et depuis toujours) : meilleur score de chaque profil, avec son pseudo.
+- **Pseudo** modifiable dans les options ; **connexion Google** optionnelle (variable `GOOGLE_CLIENT_ID`,
+  vide = désactivée) qui relie le compte au profil, sans garder l'e-mail.
+- **Application installable** (manifest, icônes, service worker) : bouton « Installer » sur l'écran titre,
+  aide pas à pas sur iPhone.
 - **Code joueur** (ex. `NAJA-D2D63A`), visible dans les options : il permet de retrouver sa
   progression sur un autre appareil. Pas de compte ni de mot de passe.
 - Stockage : un Durable Object `Profile` par code sur Cloudflare ; `data/profiles.json` avec

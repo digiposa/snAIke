@@ -266,6 +266,34 @@ kbd {
 #rewards .lv { margin-top: 8px; font: 400 20px var(--display); color: var(--ally); }
 #rewards .ms { margin-top: 6px; font-size: 14px; color: var(--ally); }
 
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.row2 > .btn { width: 100%; }
+.row2 > .btn.hidden + * , .row2:has(> .hidden) { grid-template-columns: 1fr; }
+
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.dayBox {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border-radius: 12px;
+  background: #0f1628; border: 2px solid var(--line); font: 800 11px var(--text); color: var(--mute);
+}
+.dayBox b { font: 400 15px var(--display); color: var(--gold); display: flex; align-items: center; gap: 2px; }
+.dayBox b svg { width: 12px; height: 12px; }
+.dayBox.done { opacity: .5; }
+.dayBox.today { border-color: var(--gold); background: #2a2410; color: var(--ink); box-shadow: 0 0 0 3px rgba(255,194,61,.25); }
+.board { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 52vh; overflow-y: auto; }
+.board li {
+  display: grid; grid-template-columns: 34px 1fr auto auto; gap: 10px; align-items: center;
+  padding: 8px 12px; border-radius: 12px; background: #0f1628;
+}
+.board li .r { font: 400 18px var(--display); color: var(--mute); text-align: center; }
+.board li:nth-child(1) .r { color: #ffc23d; } .board li:nth-child(2) .r { color: #d6dde8; } .board li:nth-child(3) .r { color: #e3955a; }
+.board li .n { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board li .w { font-size: 12px; color: var(--mute); }
+.board li .s { font: 400 18px var(--display); color: var(--gold); }
+.board li.me { background: #2a2410; outline: 2px solid var(--gold); }
+.board .empty { grid-template-columns: 1fr; text-align: center; color: var(--mute); }
+.steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; }
+#googleBtn { min-height: 44px; }
+
 /* ---------- Fenêtres (pause, options) ---------- */
 
 .modal {
