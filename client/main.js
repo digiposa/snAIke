@@ -72,32 +72,116 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     const cols = tint ? [hex(tint), ...SWATCH[id].slice(1)] : SWATCH[id] || [];
     return `<span class="swatch">${cols.map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
   }
-  function renderSkins() {
-    const shown = SKIN_LIST.filter((k) => owns(k.id) || k.id === 'dragon' || k.id === 'robot');
-    const more = SKIN_LIST.length - shown.length;
-    $('skins').innerHTML = shown.map((k) => {
-      const owned = owns(k.id), price = CATALOG.skins[k.id].price;
-      const v = k.id === skin && variant ? CATALOG.skins[k.id].variants.find((x) => x.id === variant) : null;
-      return `<button type="button" class="skin${k.id === skin ? ' active' : ''}${owned ? '' : ' locked'}" data-skin="${k.id}"
-        aria-pressed="${k.id === skin}">
-        ${owned ? '' : '<svg class="lockIcon"><use href="#i-lock"/></svg>'}
-        ${swatch(k.id, v && v.tint)}${k.label}
-        ${owned ? '' : `<span class="price">${coinIcon}${price}</span>`}
-      </button>`;
-    }).join('') + (more > 0 ? `<button type="button" class="skin more" data-shop="1">
-        <span class="swatch"><i style="background:#ff8fd1"></i><i style="background:#ffc21a"></i><i style="background:#38d6f5"></i></span>+${more} skins
-        <span class="price">Boutique</span></button>` : '');
-  }
-  $('skins').onclick = async (e) => {
-    if (e.target.closest('[data-shop]')) { openShop('skins'); return; }
-    const b = e.target.closest('[data-skin]');
-    if (!b) return;
-    const id = b.dataset.skin;
-    if (!owns(id)) { openShop('skins'); return; }
-    skin = id; variant = '';
-    renderSkins();
-    if (profile.data) await profile.action('equip', { skin, variant });
+  // Choix du serpent. Écran titre : skin actuel + flèches pour passer d'un skin possédé à l'autre.
+  // « Mes skins » : grille de tous les skins, un clic pour équiper, pastilles pour les couleurs.
+  const skinName = (id, v) => {
+    const def = CATALOG.skins[id];
+    const x = v && def.variants.find((y) => y.id === v);
+    return { name: x ? x.name : def.name, tint: x ? x.tint : 0 };
   };
+  // Tous les looks possédés (skin, ou skin + variante), dans l'ordre de la liste
+  function ownedLooks() {
+    const out = [];
+    for (const k of SKIN_LIST) {
+      if (!owns(k.id)) continue;
+      out.push({ skin: k.id, variant: '' });
+      for (const v of CATALOG.skins[k.id].variants) if (owns(`${k.id}:${v.id}`)) out.push({ skin: k.id, variant: v.id });
+    }
+    return out;
+  }
+  function renderSkins() {
+    const cur = skinName(skin, variant);
+    $('skinCurrent').innerHTML = `${swatch(skin, cur.tint)}<span class="nm">${cur.name}</span>
+      <span class="vn">${ownedLooks().length > 1 ? 'Touche pour voir tous tes skins' : 'Débloque d’autres skins !'}</span>`;
+    const total = SKIN_LIST.length;
+    const mine = SKIN_LIST.filter((k) => owns(k.id)).length;
+    $('openSkins').textContent = `Tous mes skins (${mine}/${total})`;
+    if (!$('skinsModal').classList.contains('hidden')) renderSkinsGrid();
+  }
+  async function equipLook(look) {
+    if (look.skin === skin && look.variant === variant) return;
+    skin = look.skin; variant = look.variant;
+    renderSkins();
+    sound.play('select');
+    if (profile.data) await profile.action('equip', look);
+  }
+  function stepSkin(dir) {
+    const looks = ownedLooks();
+    if (looks.length < 2) { openSkins(); return; }
+    let i = looks.findIndex((l) => l.skin === skin && l.variant === variant);
+    i = (i + dir + looks.length) % looks.length;
+    equipLook(looks[i]);
+  }
+  $('skinPrev').onclick = () => stepSkin(-1);
+  $('skinNext').onclick = () => stepSkin(1);
+  $('skinCurrent').onclick = () => openSkins();
+  $('openSkins').onclick = () => openSkins();
+  $('closeSkins').onclick = () => $('skinsModal').classList.add('hidden');
+  // Flèches gauche / droite du clavier sur l'écran titre
+  addEventListener('keydown', (e) => {
+    if (myPid || document.activeElement?.tagName === 'INPUT') return;
+    if (!document.querySelector('.modal:not(.hidden)') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      stepSkin(e.key === 'ArrowLeft' ? -1 : 1);
+    }
+  });
+
+  function openSkins() {
+    $('skinsError').textContent = '';
+    renderSkinsGrid();
+    $('skinsModal').classList.remove('hidden');
+  }
+  function renderSkinsGrid() {
+    const coins = profile.data ? profile.data.coins : 0;
+    $('skinsCoins').textContent = coins;
+    // Possédés d'abord, puis les autres du moins cher au plus cher
+    const list = SKIN_LIST.slice().sort((a, b) => (owns(b.id) - owns(a.id)) || (CATALOG.skins[a.id].price - CATALOG.skins[b.id].price));
+    $('skinsGrid').innerHTML = list.map((k) => {
+      const def = CATALOG.skins[k.id];
+      const owned = owns(k.id);
+      const on = skin === k.id;
+      const shown = on ? skinName(k.id, variant) : { name: def.name, tint: 0 };
+      let dots = '';
+      if (owned && def.variants.length) {
+        const all = [{ id: '', tint: 0, price: 0 }, ...def.variants];
+        dots = `<div class="vdots">${all.map((v) => {
+          const item = v.id ? `${k.id}:${v.id}` : k.id;
+          const have = owns(item);
+          const col = v.tint ? hex(v.tint) : SWATCH[k.id][0];
+          const title = v.id ? `${v.name}${have ? '' : ` : ${v.price} pièces`}` : def.name;
+          return `<button type="button" class="vdot${on && variant === v.id ? ' on' : ''}${have ? '' : ' locked'}"
+            style="background:${col}" data-look="${item}" title="${title}" aria-label="${title}"></button>`;
+        }).join('')}</div>`;
+      }
+      const tag = on ? 'Équipé' : owned ? '' : '';
+      const buy = owned ? '' : `<button type="button" class="btn primary" data-buyskin="${k.id}"${coins < def.price ? ' disabled' : ''}>${coinIcon}${def.price}</button>`;
+      return `<div class="pick${on ? ' equipped' : ''}${owned ? '' : ' locked'}" data-pick="${k.id}">
+        ${owned ? '' : '<svg class="lockIcon"><use href="#i-lock"/></svg>'}
+        ${swatch(k.id, shown.tint)}<div class="name">${shown.name}</div><div class="tag">${tag}</div>${dots}${buy}
+      </div>`;
+    }).join('');
+  }
+  $('skinsGrid').onclick = async (e) => {
+    let err = '';
+    const dot = e.target.closest('[data-look]');
+    const buy = e.target.closest('[data-buyskin]');
+    if (dot) {
+      const [sk, v] = dot.dataset.look.split(':');
+      if (owns(dot.dataset.look)) { await equipLook({ skin: sk, variant: v || '' }); return; }
+      err = await profile.action('buy', { item: dot.dataset.look }); // variante pas encore achetée
+      if (!err) sound.play('clear');
+    } else if (buy) {
+      if (buy.disabled) return;
+      err = await profile.action('buy', { item: buy.dataset.buyskin });
+      if (!err) sound.play('clear');
+    } else {
+      const card = e.target.closest('[data-pick]');
+      if (card && owns(card.dataset.pick)) await equipLook({ skin: card.dataset.pick, variant: '' });
+      return;
+    }
+    $('skinsError').textContent = err;
+    renderSkinsGrid();
+  };
+  $('skinsModal').onclick = (e) => { if (e.target === $('skinsModal')) $('skinsModal').classList.add('hidden'); };
   renderSkins();
 
   // Carte profil de l'écran titre : niveau, XP, pièces, missions du jour
@@ -561,7 +645,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
+      if (!$('skinsModal').classList.contains('hidden')) $('skinsModal').classList.add('hidden');
+      else if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
       else if (!$('options').classList.contains('hidden')) closeOptions();
       else if (pauseOpen) closePause();
       else if (myPid) openPause();

@@ -167,6 +167,54 @@ kbd {
 }
 .skin .price svg { width: 14px; height: 14px; }
 .skin.locked { opacity: .8; }
+/* Choix du serpent : carte actuelle + flèches, et grille « Mes skins » */
+.skinDock { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.skinPick { display: flex; align-items: center; gap: 10px; }
+.arrowBtn {
+  width: 52px; height: 52px; display: grid; place-items: center; cursor: pointer; flex: none;
+  border: 2px solid var(--line); border-radius: 50%; background: rgba(18,26,46,.9); color: var(--ink);
+  font-size: 22px; box-shadow: 0 4px 0 #05070f;
+}
+.arrowBtn.next svg { transform: scaleX(-1); }
+.arrowBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #05070f; }
+.skinCard {
+  width: 190px; padding: 14px 12px 12px; border-radius: 18px; cursor: pointer;
+  background: rgba(18,26,46,.92); border: 3px solid var(--gold); color: var(--ink); text-align: center;
+  box-shadow: 0 0 0 4px rgba(255,194,61,.2);
+}
+.skinCard .swatch i { width: 34px; height: 34px; }
+.skinCard .nm { display: block; margin-top: 8px; font: 400 22px var(--display); }
+.skinCard .vn { display: block; font-size: 13px; color: var(--mute); }
+.skinDock .btn { min-height: 44px; font-size: 17px; }
+#skinsModal .panel { overflow: hidden; }
+#skinsModal .pickGrid { overflow-y: auto; min-height: 0; flex: 1; padding: 4px; margin: -4px; }
+.pickGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.pick {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 14px 10px 12px; border-radius: 16px; background: #0f1628; border: 3px solid var(--line);
+  color: var(--ink); cursor: pointer; text-align: center; font: inherit;
+}
+.pick:hover { border-color: #3a4870; }
+.pick.equipped { border-color: var(--gold); box-shadow: 0 0 0 4px rgba(255,194,61,.2); }
+.pick.locked { cursor: default; }
+.pick.locked .swatch { opacity: .45; }
+.pick .swatch i { width: 30px; height: 30px; }
+.pick .name { font: 400 18px/1.1 var(--display); }
+.pick .tag { font: 800 12px var(--text); color: var(--gold); min-height: 1em; }
+.pick .lockIcon { position: absolute; top: 10px; right: 10px; color: var(--mute); }
+.pick .btn { min-height: 38px; font-size: 15px; padding: 4px 12px; width: 100%; }
+.pick .btn svg { width: 16px; height: 16px; }
+.vdots { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.vdot {
+  position: relative; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; padding: 0;
+  border: 3px solid #26304a; box-shadow: 0 2px 0 #05070f;
+}
+.vdot.on { border-color: #fff; }
+.vdot.locked::after {
+  content: ""; position: absolute; inset: 7px; border-radius: 50%;
+  background: rgba(5,7,15,.65) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='11' width='12' height='9' rx='2' fill='white'/%3E%3Cpath d='M9 11V8.5a3 3 0 0 1 6 0V11' fill='none' stroke='white' stroke-width='2.4'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+.vprice { font-size: 12px; color: var(--mute); min-height: 1em; }
 .skins { overflow-x: auto; max-width: min(640px, 60vw); padding-bottom: 4px; justify-content: flex-end; }
 .skin { flex: none; }
 .skin.more { border-style: dashed; }
@@ -432,7 +480,22 @@ kbd {
   .profileCard { grid-column: 1; grid-row: 3; justify-self: stretch; width: auto; margin-bottom: 10px; padding: 10px 14px; }
   .profileCard .pcTitle, .profileCard .missions { display: none; }
   .lvl { width: 46px; height: 46px; }
-  .skinDock { grid-column: 1; grid-row: 4; align-self: end; justify-self: stretch; text-align: left; margin-bottom: 14px; }
+  .skinDock { grid-column: 1; grid-row: 4; align-self: end; justify-self: stretch; text-align: left; margin-bottom: 14px; align-items: stretch; }
+  .skinPick { justify-content: center; }
+  .skinCard { flex: 1; width: auto; padding: 10px; }
+  .skinCard .nm { font-size: 19px; margin-top: 4px; }
+  .skinDock .btn { display: none; }
+  .pickGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .pick { padding: 10px 4px 8px; gap: 4px; }
+  .pick .swatch i { width: 20px; height: 20px; margin: 0 -3px; }
+  .pick .name { font-size: 14px; }
+  .pick .tag { font-size: 11px; }
+  .vdot { width: 24px; height: 24px; }
+  .vdots { gap: 5px; }
+  .pick .btn { min-height: 34px; font-size: 13px; padding: 2px 6px; }
+  .pick .lockIcon { top: 6px; right: 6px; width: 14px; height: 14px; }
+  #skinsModal .panel { max-height: calc(100% - 24px); }
+  #skinsModal .panel > .hint { font-size: 13px; }
   .skinDock h2 { font-size: 15px; margin-bottom: 6px; }
   .skins { gap: 8px; }
   .skins { max-width: none; justify-content: flex-start; }

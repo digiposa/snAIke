@@ -71,7 +71,12 @@
 
     <section class="skinDock" aria-label="Choix du serpent">
       <h2>Ton serpent</h2>
-      <div id="skins" class="skins"></div>
+      <div class="skinPick">
+        <button id="skinPrev" type="button" class="arrowBtn" aria-label="Skin précédent"><svg><use href="#i-back"/></svg></button>
+        <button id="skinCurrent" type="button" class="skinCard" aria-label="Choisir mon serpent"></button>
+        <button id="skinNext" type="button" class="arrowBtn next" aria-label="Skin suivant"><svg><use href="#i-back"/></svg></button>
+      </div>
+      <button id="openSkins" type="button" class="btn secondary">Tous mes skins</button>
     </section>
 
     <footer class="keys" aria-label="Commandes">
@@ -131,6 +136,20 @@
         <button id="pauseOptions" type="button" class="btn secondary"><svg><use href="#i-gear"/></svg>Options</button>
         <button id="quit" type="button" class="btn danger">Quitter la partie</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Choix du serpent -->
+  <div id="skinsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="skinsTitle">
+    <div class="panel wide">
+      <div class="shopHead">
+        <h2 id="skinsTitle">Mes skins</h2>
+        <div class="coins big"><svg><use href="#i-coin"/></svg><b id="skinsCoins">0</b></div>
+      </div>
+      <p class="hint left">Touche un serpent pour le choisir. Les pastilles en dessous changent sa couleur.</p>
+      <div id="skinsGrid" class="pickGrid"></div>
+      <p id="skinsError" class="error" role="alert"></p>
+      <button id="closeSkins" type="button" class="btn primary">C'est parti !</button>
     </div>
   </div>
 
