@@ -98,3 +98,16 @@ test('codes joueur : format lisible et validation', () => {
   assert.strictEqual(P.cleanCode(c.toLowerCase()), c);
   assert.strictEqual(P.cleanCode('n importe quoi'), null);
 });
+
+test('code cadeau : crédité une fois par profil, codes inconnus refusés', () => {
+  const p = P.newProfile('BOA-GIFT23');
+  const list = JSON.stringify({ 'TEST-5000': 5000 });
+  assert.strictEqual(P.giftAmount(list, 'test-5000'), 5000);
+  assert.strictEqual(P.giftAmount(list, 'AUTRE'), 0);
+  assert.strictEqual(P.giftAmount(undefined, 'TEST-5000'), 0);
+  assert.strictEqual(P.redeem(p, 'TEST-5000', 5000).ok, true);
+  assert.strictEqual(p.coins, 5000);
+  assert.strictEqual(P.redeem(p, 'TEST-5000', 5000).ok, false, 'une seule fois');
+  assert.strictEqual(p.coins, 5000);
+  assert.strictEqual(P.redeem(p, '', 0).ok, false);
+});

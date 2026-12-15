@@ -188,6 +188,24 @@ function equip(p, skin, variant = '') {
   return { ok: true };
 }
 
+// Code cadeau (ex. pièces de test) : montant validé par le serveur, utilisable une fois par profil
+function redeem(p, gift, amount) {
+  if (!gift || !(amount > 0)) return { ok: false, error: 'Code cadeau invalide' };
+  p.redeemed = p.redeemed || {};
+  if (p.redeemed[gift]) return { ok: false, error: 'Code cadeau déjà utilisé sur ce profil' };
+  p.redeemed[gift] = true;
+  p.coins += amount;
+  return { ok: true, amount };
+}
+// Liste des codes cadeaux : variable d'environnement GIFT_CODES = {"CODE": montant}
+function giftAmount(giftCodes, gift) {
+  try {
+    const list = typeof giftCodes === 'string' ? JSON.parse(giftCodes) : giftCodes || {};
+    const key = String(gift || '').trim().toUpperCase();
+    return Number(list[key]) || 0;
+  } catch { return 0; }
+}
+
 // Ce que le serveur de jeu applique au serpent du joueur
 function perksOf(p) {
   const u = p.up || {};
@@ -239,5 +257,5 @@ function cleanCode(code) {
 module.exports = {
   CATALOG, UPGRADES, MISSIONS, SKIN_ORDER, LEVEL_COINS,
   newProfile, xpForLevel, rewardsFor, credit, refreshMissions, missionInfo, dayKey,
-  buy, upgrade, equip, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
+  buy, upgrade, equip, redeem, giftAmount, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
 };

@@ -202,6 +202,15 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     if (!err) $('otherCode').value = '';
   };
 
+  // Code cadeau (pièces offertes, utilisable une fois par profil)
+  $('useGift').onclick = async () => {
+    const before = profile.data ? profile.data.coins : 0;
+    const err = await profile.action('redeem', { gift: $('giftCode').value });
+    const gained = profile.data ? profile.data.coins - before : 0;
+    $('giftMsg').textContent = err || `+${gained} pièces !`;
+    if (!err) { $('giftCode').value = ''; sound.play('clear'); }
+  };
+
   // Récapitulatif des gains en fin de partie (calculés par le serveur)
   let rewardTimer = 0;
   function showRewards(r) {

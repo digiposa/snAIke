@@ -202,7 +202,7 @@ kbd {
   background: #0d1426; border: 2px dashed var(--line); font: 400 22px var(--display); letter-spacing: 2px; color: var(--gold);
   user-select: text; -webkit-user-select: text;
 }
-#otherCode { text-transform: uppercase; letter-spacing: 2px; }
+#otherCode, #giftCode { text-transform: uppercase; letter-spacing: 2px; }
 
 #rewards {
   position: fixed; left: 50%; bottom: calc(70px + var(--safe-b)); transform: translateX(-50%); z-index: 8;

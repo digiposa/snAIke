@@ -68,6 +68,7 @@ async function api(req, res, url) {
     const r = body.op === 'buy' ? P.buy(p, String(body.item || ''))
       : body.op === 'upgrade' ? P.upgrade(p, String(body.id || ''))
         : body.op === 'equip' ? P.equip(p, String(body.skin || ''), String(body.variant || ''))
+          : body.op === 'redeem' ? P.redeem(p, String(body.gift || '').trim().toUpperCase(), P.giftAmount(process.env.GIFT_CODES, body.gift))
           : { ok: false, error: 'Action inconnue' };
     if (r.ok) saveProfiles();
     return sendJson(res, r.ok ? 200 : 400, { ...r, profile: P.publicView(p) });

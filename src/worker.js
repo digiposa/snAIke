@@ -55,8 +55,14 @@ async function api(request, env, url) {
     try { body = await request.json(); } catch { return json({ error: 'Requête invalide' }, 400); }
     const code = P.cleanCode(body && body.code);
     if (!code) return json({ error: 'Code joueur invalide' }, 400);
-    if (!['buy', 'upgrade', 'equip'].includes(body.op)) return json({ error: 'Action inconnue' }, 400);
-    const r = await profileCall(env, code, '/action', { op: body.op, item: body.item, id: body.id, skin: body.skin, variant: body.variant });
+    if (!['buy', 'upgrade', 'equip', 'redeem'].includes(body.op)) return json({ error: 'Action inconnue' }, 400);
+    // Code cadeau : validé ici, contre la liste secrète GIFT_CODES (le profil ne voit que le montant)
+    const gift = String(body.gift || '').trim().toUpperCase();
+    const amount = body.op === 'redeem' ? P.giftAmount(env.GIFT_CODES, gift) : 0;
+    if (body.op === 'redeem' && !amount) return json({ error: 'Code cadeau invalide' }, 400);
+    const r = await profileCall(env, code, '/action', {
+      op: body.op, item: body.item, id: body.id, skin: body.skin, variant: body.variant, gift, amount,
+    });
     return json(r.data, r.status);
   }
   return json({ error: 'Introuvable' }, 404);
@@ -107,7 +113,8 @@ export class Profile extends DurableObject {
     if (url.pathname === '/action') {
       const r = body.op === 'buy' ? P.buy(p, String(body.item || ''))
         : body.op === 'upgrade' ? P.upgrade(p, String(body.id || ''))
-          : P.equip(p, String(body.skin || ''), String(body.variant || ''));
+          : body.op === 'redeem' ? P.redeem(p, body.gift, body.amount)
+            : P.equip(p, String(body.skin || ''), String(body.variant || ''));
       if (r.ok) await this.ctx.storage.put('p', p);
       return json({ ...r, profile: P.publicView(p) }, r.ok ? 200 : 400);
     }
