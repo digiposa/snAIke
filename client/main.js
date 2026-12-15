@@ -91,11 +91,9 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }
   function renderSkins() {
     const cur = skinName(skin, variant);
-    $('skinCurrent').innerHTML = `${swatch(skin, cur.tint)}<span class="nm">${cur.name}</span>
-      <span class="vn">${ownedLooks().length > 1 ? 'Touche pour voir tous tes skins' : 'Débloque d’autres skins !'}</span>`;
     const total = SKIN_LIST.length;
     const mine = SKIN_LIST.filter((k) => owns(k.id)).length;
-    $('openSkins').textContent = `Tous mes skins (${mine}/${total})`;
+    $('skinCurrent').innerHTML = `${swatch(skin, cur.tint)}<span class="nm">${cur.name}</span><span class="ct">${mine}/${total}</span>`;
     if (!$('skinsModal').classList.contains('hidden')) renderSkinsGrid();
   }
   async function equipLook(look) {
@@ -188,13 +186,22 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   function renderProfile(d) {
     if (d.equip) { skin = d.equip.skin; variant = d.equip.variant || ''; }
     $('pLevel').textContent = d.level;
+    $('pName').textContent = d.displayName || 'Joueur';
+    $('missionsDot').classList.toggle('hidden', !(d.daily && d.daily.available));
+    const dl = d.daily;
+    if (dl) {
+      $('dailyRow').classList.toggle('ready', dl.available);
+      $('dailyRow').innerHTML = `<svg><use href="#i-gift"/></svg><div><b>Cadeau du jour</b><span>${dl.available
+        ? `Jour ${dl.day} : ${dl.reward} pièces`
+        : `Récupéré. Reviens demain (jour ${(dl.day % 7) + 1})`}</span></div>${dl.available ? '<span class="go">Ouvrir</span>' : ''}`;
+    }
     $('pXpFill').style.width = `${Math.min(100, (d.xp / d.next) * 100)}%`;
     $('pXpText').textContent = `${d.xp} / ${d.next} XP`;
     $('pCoins').textContent = d.coins;
     $('shopCoins').textContent = d.coins;
     $('pMissions').innerHTML = d.missions.map((m) => `
       <li class="${m.done ? 'done' : ''}">
-        <div class="mrow"><span>${m.text}</span><b>${coinIcon}${m.reward}</b></div>
+        <div class="mrow"><span>${m.done ? '<svg><use href="#i-check"/></svg>' : ''}${m.text}</span><b>${coinIcon}${m.reward}</b></div>
         <div class="mbar"><i style="width:${Math.min(100, (m.progress / m.goal) * 100)}%"></i></div>
       </li>`).join('');
     $('myCode').textContent = d.code;
@@ -322,6 +329,19 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     $('dailyModal').classList.add('hidden');
   };
   profile.onChange(maybeShowDaily);
+
+  // ---------- Missions ----------
+  $('openMissions').onclick = () => $('missionsModal').classList.remove('hidden');
+  $('closeMissions').onclick = () => $('missionsModal').classList.add('hidden');
+  $('dailyRow').onclick = () => {
+    const d = profile.data;
+    if (!d || !d.daily.available) return;
+    dailyShown = false;
+    $('missionsModal').classList.add('hidden');
+    maybeShowDaily(d);
+  };
+  $('coinsChip').onclick = () => openShop('skins');
+  $('openProfile').onclick = () => openOptions('account');
 
   // ---------- Classement ----------
   let boardTab = 'day', boardData = null;
@@ -514,11 +534,23 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     } catch { /* refusé par le navigateur */ }
   };
   document.addEventListener('fullscreenchange', fsLabel);
-  function openOptions() { applySettings(); fsLabel(); $('options').classList.remove('hidden'); $('closeOptions').focus(); }
+  function optTab(t) {
+    $('optTabGame').classList.toggle('active', t === 'game');
+    $('optTabAccount').classList.toggle('active', t === 'account');
+    $('optGame').classList.toggle('hidden', t !== 'game');
+    $('optAccount').classList.toggle('hidden', t !== 'account');
+  }
+  function openOptions(tab = 'game') {
+    applySettings(); fsLabel(); optTab(typeof tab === 'string' ? tab : 'game');
+    $('options').classList.remove('hidden'); $('xOptions').focus();
+  }
+  $('optTabGame').onclick = () => optTab('game');
+  $('optTabAccount').onclick = () => optTab('account');
   function closeOptions() { $('options').classList.add('hidden'); }
   $('openOptions').onclick = openOptions;
   $('pauseOptions').onclick = openOptions;
   $('closeOptions').onclick = closeOptions;
+  $('xOptions').onclick = closeOptions;
   $('options').onclick = (e) => { if (e.target === $('options')) closeOptions(); };
   applySettings();
 
@@ -567,8 +599,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   setMode(invite ? 'multi' : 'solo'); // Solo par défaut
 
   function setMode(m) {
-    $('modes').classList.toggle('hidden', m !== 'solo');
-    $('multiPane').classList.toggle('hidden', m !== 'multi');
+    $('multiModal').classList.toggle('hidden', m !== 'multi');
     $('menuError').textContent = '';
     if (m === 'multi' && !isTouch) setTimeout(() => $(($('name').value ? 'room' : 'name')).focus(), 0);
   }
@@ -650,6 +681,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       $('roomLine').classList.toggle('hidden', solo);
       if (!solo) history.replaceState(null, '', `?room=${roomCode}`);
       $('menu').classList.add('hidden');
+      $('multiModal').classList.add('hidden');
       $('hud').classList.remove('hidden');
       showTouchHint();
       sound.music('game');
@@ -754,7 +786,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      const open = ['dailyModal', 'boardModal', 'iosModal'].find((id) => !$(id).classList.contains('hidden'));
+      const open = ['dailyModal', 'boardModal', 'iosModal', 'missionsModal', 'multiModal'].find((id) => !$(id).classList.contains('hidden'));
       if (open) $(open).classList.add('hidden');
       else if (!$('skinsModal').classList.contains('hidden')) $('skinsModal').classList.add('hidden');
       else if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
@@ -1111,7 +1143,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     } else {
       // Le panneau du menu occupe la gauche (ou le bas sur téléphone) : le serpent se montre à côté
       const narrow = W <= 760 || (H <= 520 && W > H);
-      cam.x = narrow ? 0 : -Math.min(420, W * 0.28); cam.y = narrow ? 260 : 0; cam.zoom = narrow ? 0.95 : 1.1;
+      cam.x = 0; cam.y = narrow ? 40 : 30; cam.zoom = narrow ? 0.9 : 1.1;
       snakes = [demoSnake(now)]; food = demoFood;
     }
 
@@ -1155,7 +1187,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         ctx.strokeText(String(s.m), pr.x, pr.y);
         ctx.fillText(String(s.m), pr.x, pr.y);
         if (!settings.names) continue;
-        const label = s.t || isMe ? s.n : `★ ${s.n}`;
+        const label = s.n;
         ctx.font = '800 12px Nunito, system-ui, sans-serif';
         ctx.fillStyle = s.t ? '#ffb3ba' : isMe ? '#ffc23d' : '#5ff0b5';
         ctx.strokeText(label, pr.x, pr.y - 18);

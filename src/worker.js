@@ -126,7 +126,7 @@ export default {
     const asset = ASSETS[url.pathname === '/' ? '/index.html' : url.pathname];
     if (!asset) return new Response('Not found', { status: 404 });
     const body = asset.b64 ? Uint8Array.from(atob(asset.body), (ch) => ch.charCodeAt(0)) : asset.body;
-    const cache = asset.b64 ? 'public, max-age=3600' : 'no-cache'; // les modèles 3D changent rarement
+    const cache = asset.b64 ? 'public, max-age=300' : 'no-cache'; // fichiers lourds : 5 min, le service worker revalide
     return new Response(body, { headers: { 'Content-Type': asset.type, 'Cache-Control': cache } });
   },
 };

@@ -17,103 +17,112 @@
 </head>
 <body>
   <!-- Icônes -->
+  <!-- Icônes snAIke : trait arrondi 2,2 px + aplat léger, même style partout -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></symbol>
-    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.3 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.4.7-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.8 4.3 7.3C19.5 16.4 12 21 12 21z" fill="currentColor"/></symbol>
-    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.6L13.5 2z" fill="currentColor"/></symbol>
- <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M5 4h4.5v8a2.5 2.5 0 0 0 5 0V4H19v8a7 7 0 0 1-14 0V4z" fill="currentColor"/><path d="M5 4h4.5v3H5zM14.5 4H19v3h-4.5z" fill="#fff"/></symbol>
-    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5 4 5.5v5.8c0 5 3.4 8.9 8 10.2 4.6-1.3 8-5.2 8-10.2V5.5l-8-3z" fill="currentColor"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z" fill="currentColor"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5" fill="currentColor" opacity=".28"/><circle cx="9" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5 5.2a3.3 3.3 0 0 1 0 6.6M18 14.8c2 .7 3.2 2.4 3.5 5.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M4.5 8h15l-1.2 11.2a2 2 0 0 1-2 1.8H7.7a2 2 0 0 1-2-1.8L4.5 8z" fill="currentColor" opacity=".28"/><path d="M4.5 8h15l-1.2 11.2a2 2 0 0 1-2 1.8H7.7a2 2 0 0 1-2-1.8L4.5 8z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-snake" viewBox="0 0 24 24"><path d="M17 5.5c-3-2.5-9-1.5-8.5 2.5.4 3.5 7.5 2.5 7.5 6.5s-6 4.5-10 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4" opacity=".28"/><path d="M17 5.5c-3-2.5-9-1.5-8.5 2.5.4 3.5 7.5 2.5 7.5 6.5s-6 4.5-10 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18.6" cy="5.4" r="2.6" fill="currentColor"/><circle cx="19.2" cy="4.8" r=".8" fill="#0b1020"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor" opacity=".28"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 3.5h10v4.5a5 5 0 0 1-10 0V3.5z" fill="currentColor" opacity=".28"/><path d="M7 3.5h10v4.5a5 5 0 0 1-10 0V3.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 5.5H4.5a3 3 0 0 0 3 3.6M17 5.5h2.5a3 3 0 0 1-3 3.6M12 13v3.5M8 20.5h8M9.5 20.5c0-2 1-4 2.5-4s2.5 2 2.5 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 2.8l1.6 2.1 2.6-.4.9 2.5 2.4 1-.3 2.6 1.9 1.8-1.9 1.8.3 2.6-2.4 1-.9 2.5-2.6-.4L12 21.2l-1.6-2.1-2.6.4-.9-2.5-2.4-1 .3-2.6L2.9 12l1.9-1.8-.3-2.6 2.4-1 .9-2.5 2.6.4z" fill="currentColor" opacity=".28"/><path d="M12 2.8l1.6 2.1 2.6-.4.9 2.5 2.4 1-.3 2.6 1.9 1.8-1.9 1.8.3 2.6-2.4 1-.9 2.5-2.6-.4L12 21.2l-1.6-2.1-2.6.4-.9-2.5-2.4-1 .3-2.6L2.9 12l1.9-1.8-.3-2.6 2.4-1 .9-2.5 2.6.4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10.5" rx="2" fill="currentColor" opacity=".28"/><rect x="4" y="10" width="16" height="10.5" rx="2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="2.8" y="6.8" width="18.4" height="3.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 6.8v13.7M12 6.8c-1.5-3.6-6-3.2-4.6-.2M12 6.8c1.5-3.6 6-3.2 4.6-.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#ffc23d" stroke="#8a5a00" stroke-width="1.6"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="#c98a12" stroke-width="1.6"/><path d="M12 8.5v7" stroke="#8a5a00" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.4"/></symbol>
-    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 3h10v4a5 5 0 0 1-10 0V3z" fill="currentColor"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.5 12h3v4h-3zM8 17h8v3H8z" fill="currentColor"/></symbol>
-    <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="12" rx="2" fill="currentColor"/><rect x="2" y="6" width="20" height="4" rx="1.5" fill="currentColor"/><path d="M12 6v15" stroke="#0b1020" stroke-width="2.4"/><path d="M12 6c-2-4-7-3-5 0M12 6c2-4 7-3 5 0" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
-    <symbol id="i-install" viewBox="0 0 24 24"><path d="M12 3v11m0 0-4-4m4 4 4-4M5 17v3h14v-3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="8.5" cy="8.5" r="1.6" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
-    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
-    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
-    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.2 5.3-1.6-.9a6.9 6.9 0 0 0 0-1.8l1.6-.9-1.8-3.2-1.6.9a7 7 0 0 0-1.6-.9V5.2h-3.6V7a7 7 0 0 0-1.6.9l-1.6-.9-1.8 3.2 1.6.9a6.9 6.9 0 0 0 0 1.8l-1.6.9 1.8 3.2 1.6-.9c.5.4 1 .7 1.6.9v1.8h3.6V17c.6-.2 1.1-.5 1.6-.9l1.6.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4.5 7h15M4.5 12h15M4.5 17h15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.3 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.4.7-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.8 4.3 7.3C19.5 16.4 12 21 12 21z" fill="currentColor"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.6L13.5 2z" fill="currentColor"/></symbol>
+    <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M5 4h4.5v8a2.5 2.5 0 0 0 5 0V4H19v8a7 7 0 0 1-14 0V4z" fill="currentColor"/><path d="M5 4h4.5v3H5zM14.5 4H19v3h-4.5z" fill="#fff"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5 4 5.5v5.8c0 5 3.4 8.9 8 10.2 4.6-1.3 8-5.2 8-10.2V5.5l-8-3z" fill="currentColor"/></symbol>
+    <symbol id="i-install" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="3" fill="currentColor" opacity=".28"/><rect x="5" y="2.5" width="14" height="19" rx="3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7v7m0 0-3-3m3 3 3-3M10 18h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="currentColor" opacity=".28"/><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></symbol>
+    <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5" fill="currentColor" opacity=".28"/><rect x="2.5" y="6" width="19" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h1.5M7 14h10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z" fill="currentColor"/></symbol>
   </svg>
 
   <canvas id="gl"></canvas>
   <canvas id="game"></canvas>
 
   <!-- Écran titre -->
-  <main id="menu" class="screen">
-    <section class="title">
-      <h1 class="logo">snAI<span>ke</span></h1>
-      <p class="tagline">Grandis, mords, survis aux vagues de serpents. Seul ou en équipe.</p>
-
-      <div id="modes" class="stack">
-        <button id="playSolo" type="button" class="btn primary xl">Jouer en solo</button>
-        <button id="tabMulti" type="button" class="btn secondary">Multijoueur</button>
-        <div class="row2">
-          <button id="openShop" type="button" class="btn secondary"><svg><use href="#i-coin"/></svg>Boutique</button>
-          <button id="openBoard" type="button" class="btn secondary"><svg><use href="#i-trophy"/></svg>Classement</button>
-        </div>
-        <div class="row2">
-          <button id="openOptions" type="button" class="btn ghost"><svg><use href="#i-gear"/></svg>Options</button>
-          <button id="installApp" type="button" class="btn ghost hidden"><svg><use href="#i-install"/></svg>Installer</button>
-        </div>
+  <main id="menu" class="screen home">
+    <header class="topbar">
+      <button id="openProfile" type="button" class="profileChip" aria-label="Mon profil">
+        <span class="lvl"><b id="pLevel">1</b></span>
+        <span class="pinfo"><span id="pName" class="pname">Joueur</span><span class="xpBar"><i id="pXpFill"></i></span><span id="pXpText" class="xptext"></span></span>
+      </button>
+      <div class="topRight">
+        <button id="coinsChip" type="button" class="coinChip" aria-label="Boutique"><svg><use href="#i-coin"/></svg><b id="pCoins">0</b><span class="plus"><svg><use href="#i-plus"/></svg></span></button>
+        <button id="openOptions" type="button" class="iconBtn flat" aria-label="Options"><svg><use href="#i-gear"/></svg></button>
       </div>
+    </header>
 
-      <div id="multiPane" class="stack hidden">
-        <button id="tabSolo" type="button" class="link"><svg><use href="#i-back"/></svg>Retour</button>
-        <label class="field">Pseudo
-          <input id="name" maxlength="16" placeholder="Ton pseudo" autocomplete="off">
-        </label>
-        <label class="field">Code de salle
-          <span class="row">
-            <input id="room" maxlength="8" placeholder="K7QZP" autocomplete="off">
-            <button id="newRoom" type="button" class="btn square" title="Code au hasard" aria-label="Code au hasard"><svg><use href="#i-dice"/></svg></button>
-          </span>
-        </label>
-        <button id="play" type="button" class="btn primary xl">Rejoindre la salle</button>
-        <p class="hint">Partage le code (ou le lien en jeu) : vous serez dans la même équipe.</p>
+    <h1 class="logo">snAI<span>ke</span></h1>
+
+    <section class="stage" aria-label="Ton serpent">
+      <div class="skinPick">
+        <button id="skinPrev" type="button" class="arrowBtn" aria-label="Skin précédent"><svg><use href="#i-back"/></svg></button>
+        <button id="skinCurrent" type="button" class="skinPill" aria-label="Choisir mon serpent"></button>
+        <button id="skinNext" type="button" class="arrowBtn next" aria-label="Skin suivant"><svg><use href="#i-back"/></svg></button>
       </div>
-
-      <p id="menuError" class="error" role="alert"></p>
-    </section>
-
-    <section id="profileCard" class="profileCard" aria-label="Progression">
-      <div class="pcTop">
-        <div class="lvl"><span>Niv.</span><b id="pLevel">1</b></div>
-        <div class="xp"><div class="xpBar"><i id="pXpFill"></i></div><span id="pXpText"></span></div>
-        <div class="coins"><svg><use href="#i-coin"/></svg><b id="pCoins">0</b></div>
-      </div>
-      <h2 class="pcTitle">Missions du jour</h2>
-      <ul id="pMissions" class="missions"></ul>
       <p id="pNote" class="hint"></p>
     </section>
 
-    <section class="skinDock" aria-label="Choix du serpent">
-      <h2>Ton serpent</h2>
-      <div class="skinPick">
-        <button id="skinPrev" type="button" class="arrowBtn" aria-label="Skin précédent"><svg><use href="#i-back"/></svg></button>
-        <button id="skinCurrent" type="button" class="skinCard" aria-label="Choisir mon serpent"></button>
-        <button id="skinNext" type="button" class="arrowBtn next" aria-label="Skin suivant"><svg><use href="#i-back"/></svg></button>
-      </div>
-      <button id="openSkins" type="button" class="btn secondary">Tous mes skins</button>
-    </section>
+    <div id="modes" class="playArea">
+      <button id="tabMulti" type="button" class="btn friends"><svg><use href="#i-users"/></svg>Jouer avec des amis</button>
+    </div>
 
-    <footer class="keys" aria-label="Commandes">
-      <span><kbd>Souris</kbd> diriger</span>
-      <span class="bonusKeys">Bonus
-        <svg style="color:#ffc23d"><use href="#i-bolt"/></svg>Turbo
-        <svg style="color:#ff4d5e"><use href="#i-magnet"/></svg>Aimant
-        <svg style="color:#38d6f5"><use href="#i-shield"/></svg>Bouclier</span>
-      <span><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> ou <kbd>ZQSD</kbd> diriger</span>
-      <span><kbd>+</kbd><kbd>−</kbd> zoom</span>
-      <span><kbd>M</kbd> son</span>
-      <span><kbd>Échap</kbd> menu</span>
-    </footer>
+    <nav class="tabbar" aria-label="Menu principal">
+      <button id="openShop" type="button" class="tab"><svg><use href="#i-bag"/></svg><span>Boutique</span></button>
+      <button id="openSkins" type="button" class="tab"><svg><use href="#i-snake"/></svg><span>Skins</span></button>
+      <button id="playSolo" type="button" class="playFab" aria-label="Jouer"><svg><use href="#i-play"/></svg><span>Jouer</span></button>
+      <button id="openMissions" type="button" class="tab"><svg><use href="#i-target"/></svg><span>Missions</span><i id="missionsDot" class="dot hidden"></i></button>
+      <button id="openBoard" type="button" class="tab"><svg><use href="#i-trophy"/></svg><span>Classement</span></button>
+    </nav>
   </main>
+
+  <p id="menuError" class="menuError" role="alert"></p>
+
+  <!-- Jouer avec des amis -->
+  <div id="multiModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="multiTitle">
+    <div id="multiPane" class="panel">
+      <div class="panelHead"><h2 id="multiTitle">Avec des amis</h2><button id="tabSolo" type="button" class="iconBtn flat close" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
+      <p class="hint">Entrez le même code de salle : vous jouez dans la même équipe.</p>
+      <label class="field">Pseudo
+        <input id="name" maxlength="16" placeholder="Ton pseudo" autocomplete="off">
+      </label>
+      <label class="field">Code de salle
+        <span class="row">
+          <input id="room" maxlength="8" placeholder="K7QZP" autocomplete="off">
+          <button id="newRoom" type="button" class="btn square" title="Code au hasard" aria-label="Code au hasard"><svg><use href="#i-dice"/></svg></button>
+        </span>
+      </label>
+      <button id="play" type="button" class="btn primary xl">Rejoindre la salle</button>
+    </div>
+  </div>
+
+  <!-- Missions du jour -->
+  <div id="missionsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="missionsTitle">
+    <div class="panel">
+      <div class="panelHead"><h2 id="missionsTitle">Missions</h2><button id="closeMissions" type="button" class="iconBtn flat close" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
+      <button id="dailyRow" type="button" class="dailyRow"></button>
+      <h3 class="subTitle">Missions du jour</h3>
+      <ul id="pMissions" class="missions"></ul>
+      <p class="hint">Les missions se renouvellent chaque jour. Les récompenses sont versées automatiquement.</p>
+    </div>
+  </div>
 
   <!-- Jeu -->
   <div id="hud" class="hidden">
     <button id="menuBtn" type="button" class="iconBtn" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
     <div id="zoomBtns">
-      <button id="zoomIn" type="button" class="iconBtn small" aria-label="Zoomer">+</button>
-      <button id="zoomOut" type="button" class="iconBtn small" aria-label="Dézoomer">−</button>
+      <button id="zoomIn" type="button" class="iconBtn small" aria-label="Zoomer"><svg><use href="#i-plus"/></svg></button>
+      <button id="zoomOut" type="button" class="iconBtn small" aria-label="Dézoomer"><svg><use href="#i-minus"/></svg></button>
     </div>
     <div id="teamPanel" class="hcard">
       <div id="waveLine" class="wave"></div>
@@ -228,7 +237,12 @@
   <!-- Options -->
   <div id="options" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="optTitle">
     <div class="panel">
-      <h2 id="optTitle">Options</h2>
+      <div class="panelHead"><h2 id="optTitle">Options</h2><button id="xOptions" type="button" class="iconBtn flat close" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
+      <div class="seg" role="tablist">
+        <button id="optTabGame" type="button" class="active" role="tab">Jeu</button>
+        <button id="optTabAccount" type="button" role="tab">Compte</button>
+      </div>
+      <div id="optGame" class="optPane">
       <div class="optGroup">
         <div class="optLabel">Qualité graphique</div>
         <div id="quality" class="seg" role="radiogroup">
@@ -246,7 +260,7 @@
           <button type="button" data-z="far" role="radio">Large</button>
           <button type="button" data-z="xfar" role="radio">Très large</button>
         </div>
-        <p class="hint">En jeu : molette, touches + et −, ou boutons loupe.</p>
+        <p class="hint">En jeu : molette, touches + et -, ou boutons + / - en jeu.</p>
       </div>
       <div class="optGroup">
         <div class="optLabel">Son</div>
@@ -257,6 +271,21 @@
       <label class="toggle"><span>Afficher les FPS</span><input id="optFps" type="checkbox"></label>
       <label class="toggle"><span>Afficher la minimap</span><input id="optMinimap" type="checkbox"></label>
       <label class="toggle"><span>Afficher les noms</span><input id="optNames" type="checkbox"></label>
+      <details class="optGroup help">
+        <summary class="optLabel"><svg><use href="#i-keys"/></svg>Commandes et bonus</summary>
+        <ul class="helpList">
+          <li><kbd>Souris</kbd> ou <kbd>flèches</kbd> / <kbd>ZQSD</kbd> : diriger. Sur téléphone : pose le doigt et glisse.</li>
+          <li><kbd>+</kbd> <kbd>-</kbd> ou molette : zoom · <kbd>M</kbd> : son · <kbd>Échap</kbd> : pause</li>
+          <li><svg style="color:#ffc23d"><use href="#i-bolt"/></svg><b>Turbo</b> : vitesse doublée</li>
+          <li><svg style="color:#ff4d5e"><use href="#i-magnet"/></svg><b>Aimant</b> : attire la nourriture</li>
+          <li><svg style="color:#38d6f5"><use href="#i-shield"/></svg><b>Bouclier</b> : invincible</li>
+          <li>Le plus long mange le plus petit. Fonce dans le corps d'un plus petit pour le couper.</li>
+        </ul>
+      </details>
+      <button id="fullscreen" type="button" class="btn secondary">Plein écran</button>
+            </div>
+      <div id="optAccount" class="optPane hidden">
+      <button id="installApp" type="button" class="btn secondary hidden"><svg><use href="#i-install"/></svg>Installer l'application</button>
       <div class="optGroup">
         <div class="optLabel">Ton pseudo</div>
         <div class="row">
@@ -289,8 +318,8 @@
         </div>
         <p id="giftMsg" class="hint left"></p>
       </div>
-      <button id="fullscreen" type="button" class="btn secondary">Plein écran</button>
-      <button id="closeOptions" type="button" class="btn primary">Retour</button>
+      </div>
+<button id="closeOptions" type="button" class="btn primary">Retour</button>
     </div>
   </div>
 
