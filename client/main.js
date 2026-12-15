@@ -771,11 +771,14 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }
   $('copyLink').onclick = async () => {
     const url = `${location.origin}${location.pathname}?invite=${roomCode}`;
-    const label = $('copyLink').querySelector('span');
-    try { await navigator.clipboard.writeText(url); label.textContent = 'Lien copié'; } catch {
+    const btn = $('copyLink'), label = btn.querySelector('span');
+    if (isTouch && navigator.share) {
+      try { await navigator.share({ title: 'snAIke', text: 'Viens jouer avec moi à snAIke !', url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(url); label.textContent = 'Lien copié'; btn.classList.add('copied'); } catch {
       prompt('Lien à partager :', url);
     }
-    setTimeout(() => { label.textContent = 'Inviter'; }, 1500);
+    setTimeout(() => { label.textContent = 'Inviter'; btn.classList.remove('copied'); }, 1500);
   };
 
   function randomCode() {

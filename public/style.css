@@ -891,3 +891,33 @@ input.sw:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .rcMissions li { display: flex; align-items: center; gap: 8px; justify-content: center; color: var(--ally); font-weight: 800; font-size: 14px; }
 .rcMissions svg { width: 18px; height: 18px; }
 @media (prefers-reduced-motion: reduce) { #comboBadge.bump b, .rec, .rcLevelUp { animation: none; } }
+
+/* ---------- Téléphone tenu en hauteur : le HUD du haut ne se chevauche plus ---------- */
+@media (max-width: 600px) and (orientation: portrait) {
+  #lbPanel { width: 132px; padding: 8px 10px; }
+  .lbTitle { font-size: 13px; margin-bottom: 4px; }
+  #lb li { gap: 6px; }
+  #lb li:nth-child(n+4) { display: none; }
+  #lb li span:first-child { max-width: none; }
+  #teamPanel {
+    max-width: calc(100vw - 70px - 132px - 22px - var(--safe-l) - var(--safe-r));
+    padding: 8px 10px;
+  }
+  .wave { font-size: 20px; }
+  .phase { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stats { flex-wrap: wrap; gap: 2px 10px; }
+  .lives.out { font-size: 12px; }
+  .score { font-size: 15px; white-space: nowrap; }
+  .roomLine { gap: 6px; font-size: 12px; margin-top: 6px; }
+  .roomLine b { letter-spacing: 1px; }
+  #copyLink { padding: 5px 8px; }
+  #copyLink:not(.copied) span { display: none; }
+  /* Sous les panneaux du haut */
+  #feed { top: calc(186px + var(--safe-t)); width: 90vw; font-size: 13px; }
+  #comboBadge { top: calc(168px + var(--safe-t)); }
+  #comboBadge b { font-size: 38px; }
+  #banner { top: 30%; font-size: 46px; }
+  #center { width: 90vw; font-size: 15px; }
+  #center .big { font-size: 34px; }
+  #minimap { width: 96px; height: 96px; }
+}
