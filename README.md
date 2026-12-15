@@ -35,7 +35,8 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 | Zoom (4 niveaux, mémorisé) | Molette, + / − ou boutons loupe | Boutons + / − |
 | Menu / pause (pause réelle en solo) | Échap ou bouton ☰ | Bouton ☰ |
 
-Les **options** (qualité graphique Haute / Moyenne / Basse, FPS, minimap, noms, plein écran)
+Les **options** (qualité graphique Haute / Moyenne / Basse, zoom, volume de la musique et des
+effets, FPS, minimap, noms, plein écran ; touche **M** pour couper le son)
 sont accessibles depuis l'écran titre et le menu en jeu, et sont mémorisées dans le navigateur.
 
 ## Lancer en local
@@ -78,6 +79,8 @@ npm test
     est construit par le code. Voir
     `docs/atelier-skins.html` pour fabriquer de nouveaux modèles.
   - `models.js` : chargement des GLB et découpe des têtes (haut / mâchoire).
+  - `audio.js` : sons et musique générés par le code (Web Audio API, aucun fichier audio) :
+    bouchées, coupe, bonus, vagues, mort ; musique d'écran titre calme et musique de jeu rythmée.
   - `toon.js` : cel shading (ombres en 4 tons, liseré d'ombre) et contours noirs.
   - `powerups.js` : pastilles des bonus sur la carte et effets sur les serpents.
   - La bouche s'ouvre à l'approche de la nourriture, claque en l'avalant, et une bosse

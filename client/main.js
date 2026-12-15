@@ -2,6 +2,7 @@
 import { World3D } from './render3d.js';
 import { SKIN_LIST, loadModels } from './skins.js';
 import { POWERUP_INFO } from './powerups.js';
+import { Sound } from './audio.js';
 import { C as SIM, turnRateFor } from '../src/game.js';
 
 (() => {
@@ -16,6 +17,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   let zoomNow = 1; // niveau de zoom choisi (options), atteint en douceur
   const isTouch = matchMedia('(pointer: coarse)').matches;
   const world = new World3D($('gl'), { lowPower: isTouch });
+  const sound = new Sound();
+  let myName = '', lastMass = 0, lastMeId = 0;
   loadModels();
 
   let ws = null;
@@ -77,7 +80,10 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   };
   const ZOOMS = { near: 1.35, normal: 1, far: 0.78, xfar: 0.62 }; // plus grand = plus près
   const ZOOM_ORDER = ['near', 'normal', 'far', 'xfar'];
-  const settings = { quality: isTouch ? 'medium' : 'high', zoom: 'normal', fps: true, minimap: true, names: true };
+  const settings = {
+    quality: isTouch ? 'medium' : 'high', zoom: 'normal', fps: true, minimap: true, names: true,
+    music: 50, sfx: 70, muted: false,
+  };
   try { Object.assign(settings, JSON.parse(localStorage.getItem('snakecoop.settings') || '{}')); } catch { /* ignoré */ }
   if (!QUALITY_HINT[settings.quality]) settings.quality = 'high';
   if (!ZOOMS[settings.zoom]) settings.zoom = 'normal';
@@ -99,6 +105,11 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     $('optMinimap').checked = settings.minimap;
     $('optNames').checked = settings.names;
     $('fps').classList.toggle('hidden', !settings.fps);
+    $('optMusic').value = settings.music;
+    $('optSfx').value = settings.sfx;
+    $('optMute').checked = !settings.muted;
+    sound.setVolumes(settings.music / 100, settings.sfx / 100);
+    sound.setMuted(settings.muted);
     $('minimap').classList.toggle('hidden', !settings.minimap);
   }
   $('quality').onclick = (e) => {
@@ -128,6 +139,20 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }, { passive: false });
   $('zoomIn').onclick = () => stepZoom(-1);
   $('zoomOut').onclick = () => stepZoom(1);
+  for (const [id, key] of [['optMusic', 'music'], ['optSfx', 'sfx']]) {
+    $(id).oninput = () => { settings[key] = +$(id).value; saveSettings(); applySettings(); };
+  }
+  $('optSfx').onchange = () => sound.play('pop');
+  $('optMute').onchange = () => { settings.muted = !$('optMute').checked; saveSettings(); applySettings(); };
+  // Le navigateur n'autorise le son qu'après un geste : on l'active au premier clic ou à la première touche
+  const unlockAudio = () => { sound.unlock(); sound.music(myPid ? 'game' : 'menu'); };
+  addEventListener('pointerdown', unlockAudio, true);
+  addEventListener('keydown', unlockAudio, true);
+  // Petits sons d'interface
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.skin')) sound.play('select');
+    else if (e.target.closest('.btn, .seg button, .chip, .iconBtn, .link')) sound.play('click');
+  });
   for (const [id, key] of [['optFps', 'fps'], ['optMinimap', 'minimap'], ['optNames', 'names']]) {
     $(id).onchange = () => { settings[key] = $(id).checked; saveSettings(); applySettings(); };
   }
@@ -164,6 +189,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       : 'La partie continue pendant que ce menu est ouvert.';
     $('pause').classList.remove('hidden');
     $('resume').focus();
+    sound.setDuck(0.35);
     sendPause(true);
   }
   function closePause() {
@@ -171,6 +197,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     pauseOpen = false;
     $('pause').classList.add('hidden');
     sendPause(false);
+    sound.setDuck(1);
   }
   function quitGame() {
     const old = ws;
@@ -253,6 +280,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }
 
   function showMenu() {
+    sound.music('menu');
+    sound.setDuck(1);
     stick.id = null;
     $('stick').classList.add('hidden');
     pred.err = [0, 0]; pred.aErr = 0; pred.last = null;
@@ -272,6 +301,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       $('menu').classList.add('hidden');
       $('hud').classList.remove('hidden');
       showTouchHint();
+      sound.music('game');
+      lastMass = 0; lastMeId = 0;
       setBusy(false);
     } else if (msg.t === 'error') {
       $('menuError').textContent = msg.msg;
@@ -292,6 +323,12 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       snaps.push(msg);
       if (snaps.length > 30) snaps.shift();
       latest = msg;
+      const meS = msg.byId.get(msg.me.s);
+      if (meS) {
+        myName = meS.n;
+        if (meS.i === lastMeId && msg.me.m > lastMass) sound.play(msg.me.m - lastMass >= 4 ? 'gulp' : 'pop');
+        lastMeId = meS.i; lastMass = msg.me.m;
+      } else { lastMeId = 0; lastMass = 0; }
       handleEvents(msg.ev || []);
       updateHud(msg);
       updateFx(msg.me.fx);
@@ -369,6 +406,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       return;
     }
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    // Touche M (e.key : la bonne touche en AZERTY comme en QWERTY) : couper / remettre le son
+    if (e.key === 'm' || e.key === 'M') { settings.muted = !settings.muted; saveSettings(); applySettings(); return; }
     if (myPid && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) { stepZoom(-1); return; }
     if (myPid && (e.key === '-' || e.code === 'NumpadSubtract')) { stepZoom(1); return; }
     if (KEY_DIRS[e.code]) {
@@ -461,6 +500,11 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 
   function handleEvents(evs) {
     for (const e of evs) {
+      if (e.k === 'd' && !e.vb && e.v === myName) sound.play('death');
+      if (e.k === 'cut') sound.play(e.by === myName ? 'cut' : e.v === myName ? 'hurt' : 'none');
+      if (e.k === 'pu' && e.p === myPid) sound.play(['turbo', 'magnet', 'shield'][e.t]);
+      if (e.k === 'wave') sound.play('wave');
+      if (e.k === 'clear') sound.play('clear');
       if (e.k === 'd') {
         burst(e.x, e.y, e.h, e.vb ? 26 : 40);
         if (!e.vb) feed(e.by ? `${e.by} a mangé ${e.v}` : `${e.v} s'est écrasé contre la bordure`, 'bad');
@@ -524,6 +568,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       c.innerHTML = '';
     }
     if (lastPhase === 'over' && t.ph !== 'over') banner('NOUVELLE PARTIE<small>Bonne chance !</small>');
+    if (lastPhase && lastPhase !== 'over' && t.ph === 'over') sound.play('over');
     lastPhase = t.ph;
   }
 

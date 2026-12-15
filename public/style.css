@@ -150,6 +150,21 @@ kbd {
   background: transparent; color: var(--mute); font: 400 17px var(--display);
 }
 .seg button.active { background: var(--gold); color: #3a2400; }
+.slider { display: flex; align-items: center; gap: 14px; min-height: 40px; font-weight: 800; }
+.slider span { width: 74px; flex: none; }
+.slider input {
+  -webkit-appearance: none; appearance: none; flex: 1; min-height: 0; height: 10px; padding: 0;
+  border: 0; border-radius: 99px; background: #2a3554; cursor: pointer;
+}
+.slider input::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: var(--gold);
+  box-shadow: 0 3px 0 var(--gold-dark); cursor: pointer;
+}
+.slider input::-moz-range-thumb {
+  width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--gold); box-shadow: 0 3px 0 var(--gold-dark);
+}
+.slider input:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.toggle small { font-size: 13px; }
 .toggle {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   min-height: 48px; padding: 0 4px; border-top: 1px solid var(--line); cursor: pointer; font-weight: 800;

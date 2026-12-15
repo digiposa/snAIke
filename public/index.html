@@ -68,6 +68,7 @@
         <svg style="color:#38d6f5"><use href="#i-shield"/></svg>Bouclier</span>
       <span><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> ou <kbd>ZQSD</kbd> diriger</span>
       <span><kbd>+</kbd><kbd>−</kbd> zoom</span>
+      <span><kbd>M</kbd> son</span>
       <span><kbd>Échap</kbd> menu</span>
     </footer>
   </main>
@@ -140,6 +141,12 @@
           <button type="button" data-z="xfar" role="radio">Très large</button>
         </div>
         <p class="hint">En jeu : molette, touches + et −, ou boutons loupe.</p>
+      </div>
+      <div class="optGroup">
+        <div class="optLabel">Son</div>
+        <label class="slider"><span>Musique</span><input id="optMusic" type="range" min="0" max="100" step="5"></label>
+        <label class="slider"><span>Effets</span><input id="optSfx" type="range" min="0" max="100" step="5"></label>
+        <label class="toggle"><span>Son activé <small class="hint">(touche M)</small></span><input id="optMute" type="checkbox"></label>
       </div>
       <label class="toggle"><span>Afficher les FPS</span><input id="optFps" type="checkbox"></label>
       <label class="toggle"><span>Afficher la minimap</span><input id="optMinimap" type="checkbox"></label>
