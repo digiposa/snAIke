@@ -242,6 +242,9 @@ wss.on('connection', (ws) => {
       console.log(`[${code}] ${pl.name} a rejoint (${room.clients.size} joueur(s))`);
     } else if (msg.t === 'in' && ws.room) {
       ws.room.game.setInput(ws.pid, msg.a, msg.b);
+    } else if (msg.t === 'leave' && ws.room) {
+      creditPlayer(ws);
+      ws.send(JSON.stringify({ t: 'bye' }));
     } else if (msg.t === 'ping') {
       ws.send(JSON.stringify({ t: 'pong', c: msg.c })); // mesure du temps d'aller-retour
     } else if (msg.t === 'pause' && ws.room) {

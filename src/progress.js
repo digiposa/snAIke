@@ -66,7 +66,7 @@ function newProfile(code) {
     equip: { skin: 'classic', variant: '' },
     up: { start: 0, bonus: 0, magnet: 0 },
     day: '', missions: [], // missions du jour : { id, tier, progress, done }
-    stats: { games: 0, eats: 0, cuts: 0, pickups: 0, bestWave: 0, maxLen: 0 },
+    stats: { games: 0, eats: 0, cuts: 0, pickups: 0, bestWave: 0, maxLen: 0, bestScore: 0, bestCombo: 0 },
     name: '', // pseudo (classement, multijoueur)
     daily: { last: '', streak: 0 }, // récompense quotidienne
   };
@@ -142,7 +142,8 @@ function missionInfo(m) {
 // Pièces et XP gagnés pour une partie, d'après ce qui s'y est passé (calculé par le serveur)
 function rewardsFor(st) {
   const coins = Math.max(0, Math.floor(
-    5 + st.bestWave * 8 + st.eats * 6 + st.cuts * 3 + st.pickups * 2 + st.maxLen / 10,
+    5 + st.bestWave * 8 + st.eats * 6 + st.cuts * 3 + st.pickups * 2 + st.maxLen / 10
+      + Math.max(0, (st.maxCombo || 0) - 1) * 5, // bonus de combo
   ));
   return { coins, xp: Math.floor(coins * 1.5) };
 }
@@ -151,7 +152,15 @@ function rewardsFor(st) {
 function credit(p, st, today = dayKey()) {
   refreshMissions(p, today);
   const r = rewardsFor(st);
-  const out = { coins: r.coins, xp: r.xp, levels: 0, missions: [] };
+  const prev = p.stats;
+  // Records battus (pour l'écran de fin de partie) ; une première partie ne compte pas comme record
+  const records = prev.games ? [
+    (st.score || 0) > (prev.bestScore || 0) && 'score',
+    st.bestWave > prev.bestWave && 'wave',
+    st.maxLen > prev.maxLen && 'length',
+    (st.maxCombo || 0) > (prev.bestCombo || 0) && (st.maxCombo || 0) > 1 && 'combo',
+  ].filter(Boolean) : [];
+  const out = { coins: r.coins, xp: r.xp, levels: 0, missions: [], records, game: { ...st }, startXp: p.xp, startLevel: p.level };
   p.coins += r.coins;
   p.xp += r.xp;
   while (p.xp >= xpForLevel(p.level)) {
@@ -166,6 +175,8 @@ function credit(p, st, today = dayKey()) {
   s.eats += st.eats; s.cuts += st.cuts; s.pickups += st.pickups;
   s.bestWave = Math.max(s.bestWave, st.bestWave);
   s.maxLen = Math.max(s.maxLen, st.maxLen);
+  s.bestScore = Math.max(s.bestScore || 0, st.score || 0);
+  s.bestCombo = Math.max(s.bestCombo || 0, st.maxCombo || 0);
   const day = { ...st, games: 1 };
   for (const m of p.missions) {
     if (m.done) continue;

@@ -170,3 +170,13 @@ test('bannissement : profil marqué, retiré du classement, pseudo réinitialisa
   assert.deepStrictEqual(list.map((x) => x.c), ['A']);
   assert.strictEqual(LB.adminView(list)[0].c, 'A');
 });
+
+test('fin de partie : records battus et bonus de combo', () => {
+  const p = P.newProfile('BOA-RECO23');
+  const first = P.credit(p, ST({ bestWave: 2, maxLen: 40, score: 100, maxCombo: 2 }), '2026-12-15');
+  assert.deepStrictEqual(first.records, [], 'pas de record à la première partie');
+  const out = P.credit(p, ST({ bestWave: 3, maxLen: 30, score: 150, maxCombo: 4 }), '2026-12-15');
+  assert.deepStrictEqual(out.records.sort(), ['combo', 'score', 'wave']);
+  assert.strictEqual(out.game.maxCombo, 4);
+  assert.ok(P.rewardsFor(ST({ maxCombo: 5 })).coins > P.rewardsFor(ST({ maxCombo: 1 })).coins);
+});

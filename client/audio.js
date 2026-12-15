@@ -161,6 +161,19 @@ export class Sound {
       case 'click':
         this.tone(1300, 0.03, { type: 'square', gain: 0.05, filter: { freq: 4000 } });
         break;
+      case 'combo': { // monte d'un ton à chaque niveau de combo
+        const lv = Math.min(opt.level || 2, 10);
+        const base = 64 + lv * 2;
+        [0, 4, 7, 12].forEach((d, i) => this.tone(NOTE(base + d), 0.12, { type: 'square', gain: 0.07, at: i * 0.045, filter: { freq: 3500 } }));
+        break;
+      }
+      case 'coin':
+        this.tone(NOTE(88), 0.05, { type: 'square', gain: 0.05, filter: { freq: 5000 } });
+        this.tone(NOTE(95), 0.09, { type: 'square', gain: 0.05, at: 0.04, filter: { freq: 5000 } });
+        break;
+      case 'record':
+        [72, 76, 79, 84, 88].forEach((n, i) => this.tone(NOTE(n), 0.18, { type: 'triangle', gain: 0.1, at: i * 0.07 }));
+        break;
       case 'select':
         this.tone(NOTE(76), 0.06, { type: 'square', gain: 0.06, filter: { freq: 4000 } });
         this.tone(NOTE(83), 0.08, { type: 'square', gain: 0.06, at: 0.05, filter: { freq: 4000 } });

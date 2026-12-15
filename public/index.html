@@ -114,6 +114,28 @@
     </div>
   </div>
 
+  <!-- Fin de partie -->
+  <div id="recap" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="recapTitle">
+    <div class="panel recapPanel">
+      <h2 id="recapTitle">Partie terminée</h2>
+      <div class="recapScore"><span>Score</span><b id="rcScore">0</b><em id="rcScoreRec" class="rec hidden">Record !</em></div>
+      <div id="rcStats" class="rcStats"></div>
+      <div class="rcGain">
+        <div class="rcCoins"><svg><use href="#i-coin"/></svg><b id="rcCoins">+0</b></div>
+        <div class="rcXp">
+          <div class="rcXpTop"><span class="lvl small"><b id="rcLevel">1</b></span><span id="rcXpText"></span></div>
+          <div class="xpBar"><i id="rcXpFill"></i></div>
+        </div>
+      </div>
+      <p id="rcLevelUp" class="rcLevelUp hidden"></p>
+      <ul id="rcMissions" class="rcMissions"></ul>
+      <div class="row2">
+        <button id="rcMenu" type="button" class="btn secondary">Menu</button>
+        <button id="rcAgain" type="button" class="btn primary">Rejouer</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Jouer avec des amis -->
   <div id="multiModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="multiTitle">
     <div id="multiPane" class="panel">
@@ -174,7 +196,7 @@
     <div id="stick" class="hidden" aria-hidden="true"><div id="knob"></div></div>
     <div id="touchHint" class="hidden"><div class="hand"></div>Pose le doigt n'importe où<br>et glisse pour diriger</div>
     <div id="toast"></div>
-    <div id="rewards" class="hidden" aria-live="polite"></div>
+    <div id="comboBadge" class="hidden" aria-live="polite"><b id="comboNum">×2</b><span>COMBO</span><i id="comboBar"></i></div>
   </div>
 
   <!-- Menu en jeu -->

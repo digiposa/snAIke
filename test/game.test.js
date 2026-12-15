@@ -382,3 +382,25 @@ test('améliorations du profil appliquées au serpent, statistiques de partie co
   const snap = g.snapshotFor(pl.id, []);
   assert.strictEqual(snap.snakes.find((x) => x.i === s.id).v, 1, 'variante transmise (glace = 1)');
 });
+
+test('combo : couper ou manger plusieurs fois d’affilée multiplie les points, puis retombe', () => {
+  const { g, pl, s } = soloGame(24);
+  g.nextPowerup = Infinity;
+  const victim = () => {
+    const b = new Snake(g.nextId++, { name: 'V', hue: 0, isBot: true, mass: 10, x: 2000, y: 0, angle: 0 });
+    g.snakes.set(b.id, b);
+    return b;
+  };
+  g.takeEvents();
+  g.hit(s, 'eat', 20, 0, 0);
+  g.hit(s, 'cut', 10, 0, 0);
+  g.hit(s, 'eat', 20, 0, 0);
+  const hits = g.takeEvents().filter((e) => e.k === 'hit');
+  assert.deepStrictEqual(hits.map((e) => e.c), [1, 2, 3]);
+  assert.deepStrictEqual(hits.map((e) => e.g), [20, 20, 60]);
+  g.time += C.COMBO_WINDOW + 0.1;
+  g.hit(s, 'eat', 20, 0, 0);
+  assert.strictEqual(g.takeEvents().find((e) => e.k === 'hit').c, 1, 'le combo retombe après la fenêtre');
+  assert.strictEqual(g.takeStats(pl.id).maxCombo, 3);
+  void victim;
+});

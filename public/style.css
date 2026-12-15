@@ -409,7 +409,7 @@ kbd {
 #feed .good { color: var(--ally); }
 #feed .bad { color: #ff9aa4; }
 #banner {
-  position: fixed; top: 20%; left: 0; right: 0; z-index: 6; text-align: center; pointer-events: none;
+  position: fixed; top: max(20%, calc(178px + var(--safe-t))); left: 0; right: 0; z-index: 6; text-align: center; pointer-events: none;
   font: 400 clamp(44px, 8vw, 84px)/1 var(--display); letter-spacing: 1px; color: var(--ink);
   -webkit-text-stroke: 3px #05070f; paint-order: stroke fill; text-shadow: 0 6px 0 #05070f;
   opacity: 0; transform: scale(.92); transition: opacity .3s, transform .3s;
@@ -850,3 +850,44 @@ input.sw:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .pvInfo .btn { margin-left: auto; }
 #skinsGrid { overflow-y: auto; min-height: 0; flex: 1; padding: 4px; margin: -4px; }
 @media (max-width: 760px) { .pvBox .pvCanvas { height: 130px; } }
+
+/* ---------- Combo ---------- */
+#comboBadge {
+  position: fixed; top: calc(92px + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; flex-direction: column; align-items: center; pointer-events: none;
+  font-family: var(--display); color: var(--gold); text-shadow: 0 3px 0 #05070f;
+}
+#comboBadge b { font-size: 46px; line-height: 1; -webkit-text-stroke: 2px #05070f; paint-order: stroke fill; }
+#comboBadge span { font-size: 16px; letter-spacing: 3px; color: #fff; }
+#comboBadge i { display: block; width: 90px; height: 6px; margin-top: 4px; border-radius: 99px; background: var(--gold); transform-origin: left; box-shadow: 0 2px 0 #05070f; }
+#comboBadge.bump b { animation: bump .35s ease-out; }
+@keyframes bump { 0% { transform: scale(1.7) rotate(-6deg); } 60% { transform: scale(.92); } 100% { transform: scale(1); } }
+#comboBadge.hot b { color: #ff7a3d; }
+#comboBadge.fire b { color: #ff4d5e; }
+
+/* ---------- Fin de partie ---------- */
+.recapPanel { width: min(460px, 100%); text-align: center; align-items: stretch; gap: 14px; }
+.recapPanel h2 { font-size: 38px; }
+.recapScore { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.recapScore span { font-size: 13px; color: var(--mute); text-transform: uppercase; letter-spacing: 2px; }
+.recapScore b { font: 400 64px/1 var(--display); color: var(--gold); -webkit-text-stroke: 2px #05070f; paint-order: stroke fill; text-shadow: 0 4px 0 #05070f; }
+.rec { display: inline-block; margin-top: 6px; padding: 3px 12px; border-radius: 99px; background: #ff4d5e; color: #fff; font: 400 15px var(--display); font-style: normal; animation: bump .5s ease-out; }
+.rcStats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.rcStat { position: relative; padding: 10px 6px; border-radius: 14px; background: #0f1628; border: 2px solid var(--line); }
+.rcStat b { display: block; font: 400 24px var(--display); }
+.rcStat span { font-size: 12px; color: var(--mute); }
+.rcStat.isRec { border-color: #ff4d5e; }
+.rcStat.isRec::after { content: "Record"; position: absolute; top: -9px; right: 6px; padding: 0 6px; border-radius: 99px; background: #ff4d5e; color: #fff; font: 400 11px var(--display); }
+.rcGain { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 16px; background: #0f1628; border: 2px solid var(--line); }
+.rcCoins { display: flex; align-items: center; gap: 6px; font: 400 28px var(--display); color: var(--gold); flex: none; }
+.rcCoins svg { width: 30px; height: 30px; }
+.rcXp { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rcXpTop { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--mute); }
+.lvl.small { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 2px 0 var(--gold-dark); }
+.lvl.small b { font: 400 15px var(--display); }
+.rcXp .xpBar i { transition: none; }
+.rcLevelUp { margin: 0; font: 400 22px var(--display); color: var(--ally); animation: bump .5s ease-out; }
+.rcMissions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rcMissions li { display: flex; align-items: center; gap: 8px; justify-content: center; color: var(--ally); font-weight: 800; font-size: 14px; }
+.rcMissions svg { width: 18px; height: 18px; }
+@media (prefers-reduced-motion: reduce) { #comboBadge.bump b, .rec, .rcLevelUp { animation: none; } }

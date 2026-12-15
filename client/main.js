@@ -5,7 +5,7 @@ import { POWERUP_INFO } from './powerups.js';
 import { Sound } from './audio.js';
 import { SkinPreview } from './preview.js';
 import { profile } from './profile.js';
-import { CATALOG, UPGRADES } from '../src/progress.js';
+import { CATALOG, UPGRADES, xpForLevel } from '../src/progress.js';
 import { C as SIM, turnRateFor } from '../src/game.js';
 
 (() => {
@@ -29,6 +29,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   let worldR = 2400;
   let roomCode = '';
   let solo = false;
+  let lastMode = 'solo';
   let snaps = []; // instantanés reçus
   let offset = null; // estimation (horloge locale - horloge serveur)
   let latest = null;
@@ -528,19 +529,66 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 
   // Récapitulatif des gains en fin de partie (calculés par le serveur)
   let rewardTimer = 0;
-  function showRewards(r) {
-    const el = $('rewards');
-    el.innerHTML = `<h3>Récompenses</h3>
-      <div class="gain"><span class="c">${coinIcon}+${r.coins}</span><span class="x">+${r.xp} XP</span></div>
-      ${r.levels ? `<div class="lv">Niveau ${r.profile.level} atteint !</div>` : ''}
-      ${r.missions.map((m) => `<div class="ms">Mission réussie : ${m.text}</div>`).join('')}`;
-    el.classList.add('hidden');
-    void el.offsetWidth;
-    el.classList.remove('hidden');
-    clearTimeout(rewardTimer);
-    rewardTimer = setTimeout(() => el.classList.add('hidden'), 7000);
-    sound.play(r.levels ? 'clear' : 'select');
+  // ---------- Fin de partie : récapitulatif animé ----------
+  let recapAnim = 0, recapInGame = false;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function showRecap(r) {
+    const g = r.game || {};
+    const rec = new Set(r.records || []);
+    recapInGame = !!myPid; // fin de partie pendant le jeu (sinon : on vient de quitter)
+    $('recapTitle').textContent = rec.size ? 'Nouveau record !' : 'Partie terminée';
+    $('rcScore').textContent = (g.score || 0).toLocaleString('fr-FR');
+    $('rcScoreRec').classList.toggle('hidden', !rec.has('score'));
+    const tiles = [
+      ['wave', g.bestWave || 0, 'Vague'], ['length', g.maxLen || 0, 'Longueur'],
+      ['', g.eats || 0, 'Mangés'], ['', g.cuts || 0, 'Coupés'], ['combo', `×${g.maxCombo || 1}`, 'Meilleur combo'],
+    ];
+    $('rcStats').innerHTML = tiles.map(([k, v, l]) => `<div class="rcStat${k && rec.has(k) ? ' isRec' : ''}"><b>${v}</b><span>${l}</span></div>`).join('');
+    $('rcMissions').innerHTML = (r.missions || []).map((m) => `<li><svg><use href="#i-check"/></svg>Mission : ${esc(m.text)} (+${m.reward})</li>`).join('');
+    $('rcLevelUp').classList.add('hidden');
+    $('rcAgain').textContent = recapInGame ? 'Continuer' : 'Rejouer';
+    $('recap').classList.remove('hidden');
+    sound.play(rec.size ? 'record' : 'select');
+
+    // Pièces qui défilent, puis barre d'XP qui se remplit (passages de niveau compris)
+    cancelAnimationFrame(recapAnim);
+    const coins = r.coins || 0, xp = r.xp || 0;
+    let lvl = r.startLevel || (r.profile ? r.profile.level : 1), cur = r.startXp || 0, left = xp, shown = 0, lastTick = 0;
+    const t0 = performance.now();
+    const drawXp = () => {
+      $('rcLevel').textContent = lvl;
+      $('rcXpFill').style.width = `${Math.min(100, (cur / xpForLevel(lvl)) * 100)}%`;
+      $('rcXpText').textContent = `+${Math.round(xp - left)} XP`;
+    };
+    drawXp();
+    const step = (now) => {
+      const t = now - t0;
+      if (t < 900 && !reduceMotion) {
+        const n = Math.round(coins * (1 - (1 - t / 900) ** 3));
+        if (n !== shown) { shown = n; $('rcCoins').textContent = `+${n}`; if (now - lastTick > 70) { sound.play('coin'); lastTick = now; } }
+      } else $('rcCoins').textContent = `+${coins}`;
+      if (t > 500 || reduceMotion) {
+        const add = reduceMotion ? left : Math.min(left, Math.max(1, xp / 50));
+        cur += add; left -= add;
+        while (cur >= xpForLevel(lvl)) {
+          cur -= xpForLevel(lvl); lvl++;
+          $('rcLevelUp').textContent = `Niveau ${lvl} !`;
+          $('rcLevelUp').classList.remove('hidden');
+          sound.play('clear');
+        }
+        drawXp();
+      }
+      if (left > 0 || t < 900) recapAnim = requestAnimationFrame(step);
+    };
+    recapAnim = requestAnimationFrame(step);
   }
+  function closeRecap() { cancelAnimationFrame(recapAnim); $('recap').classList.add('hidden'); }
+  $('rcAgain').onclick = () => {
+    closeRecap();
+    if (recapInGame) return; // la partie reprend toute seule
+    if (lastMode === 'multi') start(); else startSolo();
+  };
+  $('rcMenu').onclick = () => { closeRecap(); if (myPid) quitGame(); };
 
   // ---------- Options (mémorisées dans le navigateur) ----------
 
@@ -687,10 +735,17 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     sendPause(false);
     sound.setDuck(1);
   }
-  function quitGame() {
+  let byeResolve = null;
+  async function quitGame() {
     const old = ws;
-    ws = null;
     myPid = 0; // pas de « Connexion perdue » : on part volontairement
+    if (old && old.readyState === 1) {
+      old.onclose = null;
+      // Le serveur crédite la partie et renvoie le récapitulatif, puis « bye »
+      await new Promise((ok) => { byeResolve = ok; old.send(JSON.stringify({ t: 'leave' })); setTimeout(ok, 2000); });
+      byeResolve = null;
+    }
+    ws = null;
     if (old) { old.onclose = null; old.close(); }
     if (!solo) history.replaceState(null, '', location.pathname);
     setBusy(false);
@@ -737,7 +792,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     const room = $('room').value.trim().toUpperCase() || randomCode();
     $('menuError').textContent = '';
     setBusy(true);
-    solo = false;
+    solo = false; lastMode = 'multi';
     connect(name, room);
   }
 
@@ -745,7 +800,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   function startSolo() {
     $('menuError').textContent = '';
     setBusy(true);
-    solo = true;
+    solo = true; lastMode = 'solo';
     connect('Toi', randomCode() + randomCode().slice(0, 3));
   }
 
@@ -768,6 +823,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }
 
   function showMenu() {
+    comboEnd = 0; $('comboBadge').classList.add('hidden'); pops = [];
     // Le serveur crédite la partie quand on la quitte : on recharge le profil juste après
     setTimeout(() => profile.load().catch(() => {}), 900);
     sound.music('menu');
@@ -802,7 +858,9 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       ws.close();
     } else if (msg.t === 'reward') {
       profile.set(msg.profile);
-      showRewards(msg);
+      showRecap(msg);
+    } else if (msg.t === 'bye') {
+      if (byeResolve) byeResolve();
     } else if (msg.t === 'pong') {
       const rtt = performance.now() - msg.c;
       if (rtt >= 0 && rtt < 2000) net.rtt = net.rtt ? net.rtt * 0.7 + rtt * 0.3 : rtt;
@@ -820,7 +878,11 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       const meS = msg.byId.get(msg.me.s);
       if (meS) {
         myName = meS.n;
-        if (meS.i === lastMeId && msg.me.m > lastMass) sound.play(msg.me.m - lastMass >= 4 ? 'gulp' : 'pop');
+        if (meS.i === lastMeId && msg.me.m > lastMass) {
+          const gain = msg.me.m - lastMass;
+          sound.play(gain >= 4 ? 'gulp' : 'pop');
+          if (gain >= 4) addPop(meS.p[0], meS.p[1], `+${gain}`, '#5ff0b5', 24);
+        }
         lastMeId = meS.i; lastMass = msg.me.m;
       } else { lastMeId = 0; lastMass = 0; }
       handleEvents(msg.ev || []);
@@ -996,10 +1058,45 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     if (bar.dataset.h !== html) { bar.dataset.h = html; bar.innerHTML = html; }
   }
 
+  // Textes qui jaillissent à l'endroit de l'action (coordonnées du jeu)
+  let pops = [];
+  function addPop(x, y, text, color, size, delay = 0) {
+    pops.push({ x, y, text, color, size, t0: performance.now() + delay });
+    if (pops.length > 30) pops.shift();
+  }
+  // Secousse de la caméra et petit « zoom choc »
+  const fx = { shake: 0, punch: 0 };
+  function impact(shake, punch) {
+    if (reduceMotion) return;
+    fx.shake = Math.max(fx.shake, shake);
+    fx.punch = Math.max(fx.punch, punch);
+  }
+  // Compteur de combo
+  let comboEnd = 0;
+  function showCombo(c) {
+    const el = $('comboBadge');
+    $('comboNum').textContent = `×${c}`;
+    el.classList.toggle('hot', c >= 4 && c < 7);
+    el.classList.toggle('fire', c >= 7);
+    el.classList.remove('hidden', 'bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
+    comboEnd = performance.now() + 4000;
+  }
+
   function handleEvents(evs) {
     for (const e of evs) {
       if (e.k === 'd' && !e.vb && e.v === myName) sound.play('death');
       if (e.k === 'cut') sound.play(e.by === myName ? 'cut' : e.v === myName ? 'hurt' : 'none');
+      if (e.k === 'cut' && e.v === myName) { addPop(e.x, e.y, 'AÏE !', '#ff4d5e', 30); impact(10, 0); }
+      if (e.k === 'd' && !e.vb && e.v === myName) impact(22, 0.08);
+      if (e.k === 'hit' && e.p === myPid) {
+        const eat = e.t === 'eat';
+        addPop(e.x, e.y, eat ? 'MIAM !' : 'COUPÉ !', eat ? '#ffc23d' : '#5ff0b5', eat ? 40 : 34);
+        addPop(e.x, e.y, `+${e.g}`, '#ffffff', 24, 140);
+        impact(eat ? 16 : 9, eat ? 0.07 : 0.035);
+        if (e.c >= 2) { showCombo(e.c); sound.play('combo', { level: e.c }); }
+      }
       if (e.k === 'pu' && e.p === myPid) sound.play(['turbo', 'magnet', 'shield'][e.t]);
       if (e.k === 'wave') sound.play('wave');
       if (e.k === 'clear') sound.play('clear');
@@ -1256,7 +1353,9 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     }
 
     if (st) zoomNow += (ZOOMS[settings.zoom] - zoomNow) * Math.min(1, dt * 6); // transition douce
-    world.setView(cam.x, cam.y, st ? cam.zoom * GAME_ZOOM * zoomNow : cam.zoom);
+    fx.shake *= Math.exp(-dt * 9); fx.punch *= Math.exp(-dt * 8);
+    const sx = (Math.random() * 2 - 1) * fx.shake, sy = (Math.random() * 2 - 1) * fx.shake;
+    world.setView(cam.x + sx, cam.y + sy, (st ? cam.zoom * GAME_ZOOM * zoomNow : cam.zoom) * (1 + fx.punch));
     updateInput();
 
     world.update(snakes, food, now, st ? st.pu : [], st ? st.chunks : []);
@@ -1301,6 +1400,34 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         ctx.strokeText(label, pr.x, pr.y - 18);
         ctx.fillText(label, pr.x, pr.y - 18);
       }
+    }
+
+    // Textes qui jaillissent (MIAM !, COUPÉ !, +25…)
+    if (pops.length) {
+      ctx.lineJoin = 'round';
+      pops = pops.filter((p) => now - p.t0 < 950);
+      for (const p of pops) {
+        const age = now - p.t0;
+        if (age < 0) continue;
+        const pr = world.project(p.x, p.y, 40);
+        if (!pr.front) continue;
+        const k = age < 140 ? 0.5 + (age / 140) * 0.75 : age < 260 ? 1.25 - ((age - 140) / 120) * 0.25 : 1;
+        const alpha = age > 650 ? 1 - (age - 650) / 300 : 1;
+        const rise = (age / 950) * 46;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.font = `400 ${Math.round(p.size * k)}px "Lilita One", system-ui, sans-serif`;
+        ctx.lineWidth = Math.max(3, p.size * 0.18);
+        ctx.strokeStyle = '#05070f';
+        ctx.fillStyle = p.color;
+        ctx.strokeText(p.text, pr.x, pr.y - 30 - rise);
+        ctx.fillText(p.text, pr.x, pr.y - 30 - rise);
+      }
+      ctx.globalAlpha = 1;
+    }
+    // Barre du combo qui se vide
+    if (comboEnd) {
+      const left = (comboEnd - now) / 4000;
+      if (left <= 0) { comboEnd = 0; $('comboBadge').classList.add('hidden'); } else $('comboBar').style.transform = `scaleX(${left})`;
     }
 
     // Particules

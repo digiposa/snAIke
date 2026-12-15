@@ -313,6 +313,10 @@ export class Room extends DurableObject {
         this.startLoop();
       } else if (msg.t === 'in' && conn.pid) {
         this.game.setInput(conn.pid, msg.a, msg.b);
+      } else if (msg.t === 'leave' && conn.pid) {
+        // Le joueur quitte : on crédite d'abord (le récapitulatif arrive avec « reward »), puis « bye »
+        await this.credit(conn);
+        try { server.send(JSON.stringify({ t: 'bye' })); } catch { /* déjà fermé */ }
       } else if (msg.t === 'ping') {
         server.send(JSON.stringify({ t: 'pong', c: msg.c })); // mesure du temps d'aller-retour
       } else if (msg.t === 'pause' && conn.pid) {

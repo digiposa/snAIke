@@ -13,6 +13,7 @@ const C = Object.freeze({
   TURN_RATE: 20, // rad/s pour les joueurs : demi-tour en ~0,15 s, quelle que soit la taille
   BOT_TURN_RATE: 6.0, // rad/s pour un petit bot (voir turnRateFor) : moins agiles que les joueurs
   START_MASS: 18,
+  COMBO_WINDOW: 4, // secondes pour enchaîner un combo (manger ou couper)
   EAT_GAIN: 0.6, // part de la longueur d'un serpent mangé récupérée par celui qui le mange
   HEAD_ZONE: 0.12, // contact sur les premiers 12 % du corps = contact « tête » (le plus long mange)
   CHUNK_EVERY: 4, // un morceau coupé donne une grosse boule tous les 4 segments
@@ -196,7 +197,7 @@ class Game {
     const pl = {
       id, name, hue, skin: SKINS.includes(skin) ? skin : 'classic', variant: opts.variant || '',
       perks: { startMass: 0, bonusDur: 1, magnetR: 1, ...(opts.perks || {}) },
-      stats: { eats: 0, cuts: 0, pickups: 0, bestWave: 0, maxLen: 0 }, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
+      stats: { eats: 0, cuts: 0, pickups: 0, bestWave: 0, maxLen: 0, maxCombo: 0 }, combo: 0, comboUntil: 0, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
       lastX: 0, lastY: 0, inputAngle: 0, inputBoost: false,
     };
     this.players.set(id, pl);
@@ -382,12 +383,25 @@ class Game {
     if (pl) pl.stats[key]++;
   }
 
+  // Combo : manger ou couper plusieurs serpents d'affilée (moins de COMBO_WINDOW s entre deux).
+  // Chaque coup rapporte base × combo points à l'équipe ; l'événement « hit » sert aux effets du client.
+  hit(snake, kind, base, x, y) {
+    const pl = snake.playerId && this.players.get(snake.playerId);
+    if (!pl) return;
+    pl.combo = this.time < pl.comboUntil ? pl.combo + 1 : 1;
+    pl.comboUntil = this.time + C.COMBO_WINDOW;
+    pl.stats.maxCombo = Math.max(pl.stats.maxCombo, pl.combo);
+    const gain = Math.floor(base * pl.combo);
+    this.score += gain;
+    this.events.push({ k: 'hit', p: pl.id, t: kind, c: pl.combo, g: gain, x: Math.round(x), y: Math.round(y) });
+  }
+
   // Statistiques accumulées depuis le dernier crédit, puis remise à zéro
   takeStats(pid) {
     const pl = this.players.get(pid);
     if (!pl) return null;
     const st = { ...pl.stats, score: Math.floor(this.score) }; // score de l'équipe (classement)
-    pl.stats = { eats: 0, cuts: 0, pickups: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0 };
+    pl.stats = { eats: 0, cuts: 0, pickups: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 };
     return st;
   }
 
@@ -565,6 +579,7 @@ class Game {
       dead.set(small, { killer: big, eaten: true });
       big.mass += small.mass * C.EAT_GAIN * this.growth(big);
       this.stat(big, 'eats');
+      this.hit(big, 'eat', 20 + Math.floor(small.mass / 2), small.head.x, small.head.y);
     }
     for (const [s, d] of dead) this.killSnake(s, d.killer, false, d.eaten);
   }
@@ -588,6 +603,7 @@ class Game {
     if (by.playerId) this.score += 10 + Math.floor(lost);
     this.stat(by, 'cuts');
     const h = lostParts[0];
+    this.hit(by, 'cut', 10, h.x, h.y);
     this.events.push({ k: 'cut', v: s.name, by: by.name, vb: s.isBot ? 1 : 0, x: Math.round(h.x), y: Math.round(h.y), h: s.hue });
   }
 
