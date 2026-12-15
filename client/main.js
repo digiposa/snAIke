@@ -3,6 +3,7 @@ import { World3D } from './render3d.js';
 import { SKIN_LIST, loadModels } from './skins.js';
 import { POWERUP_INFO } from './powerups.js';
 import { Sound } from './audio.js';
+import { SkinPreview } from './preview.js';
 import { profile } from './profile.js';
 import { CATALOG, UPGRADES } from '../src/progress.js';
 import { C as SIM, turnRateFor } from '../src/game.js';
@@ -123,10 +124,64 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     }
   });
 
+  // ---------- Aperçu 3D partagé par la boutique et « Mes skins » ----------
+  const pv = new SkinPreview();
+  let pvItem = 'classic';
+  const itemOf = (sk, v) => (v ? `${sk}:${v}` : sk);
+  const vIndex = (sk, v) => (v ? CATALOG.skins[sk].variants.findIndex((x) => x.id === v) + 1 : 0);
+  function previewItem(item) {
+    pvItem = item;
+    const [sk, v = ''] = item.split(':');
+    pv.show(sk, vIndex(sk, v));
+    const def = CATALOG.skins[sk];
+    const vdef = v && def.variants.find((x) => x.id === v);
+    const coins = profile.data ? profile.data.coins : 0;
+    const price = vdef ? vdef.price : def.price;
+    $('pvName').textContent = vdef ? vdef.name : def.name;
+    const act = $('pvAct');
+    act.disabled = false;
+    act.className = 'btn primary';
+    if (skin === sk && variant === v) {
+      $('pvSub').textContent = 'Ton serpent actuel'; act.textContent = 'Équipé'; act.disabled = true; act.className = 'btn secondary';
+    } else if (owns(item)) {
+      $('pvSub').textContent = 'Débloqué'; act.textContent = 'Équiper'; act.className = 'btn secondary';
+    } else if (vdef && !owns(sk)) {
+      $('pvSub').textContent = `Débloque d'abord ${def.name}`; act.textContent = `${def.name} : ${def.price}`; act.disabled = true;
+    } else {
+      $('pvSub').textContent = coins < price ? `Il te manque ${price - coins} pièces` : 'À débloquer';
+      act.innerHTML = `${coinIcon}${price}`; act.disabled = coins < price;
+    }
+    for (const el of document.querySelectorAll('[data-item]')) el.classList.toggle('previewing', el.dataset.item === item);
+  }
+  function mountPreview(modal) {
+    modal.querySelector('.pvSlot').appendChild($('pvBox'));
+    pv.mount($('pvBox'));
+    previewItem(itemOf(skin, variant));
+  }
+  $('pvAct').onclick = async () => {
+    const [sk, v = ''] = pvItem.split(':');
+    let err = '';
+    if (owns(pvItem)) await equipLook({ skin: sk, variant: v });
+    else {
+      err = await profile.action('buy', { item: pvItem });
+      if (!err) sound.play('clear');
+    }
+    $('shopError').textContent = err; $('skinsError').textContent = err;
+    previewItem(pvItem);
+  };
+  // L'aperçu s'arrête quand les deux fenêtres sont fermées
+  const pvWatch = new MutationObserver(() => {
+    if ($('shop').classList.contains('hidden') && $('skinsModal').classList.contains('hidden')) pv.stop();
+  });
+  pvWatch.observe($('shop'), { attributes: true, attributeFilter: ['class'] });
+  pvWatch.observe($('skinsModal'), { attributes: true, attributeFilter: ['class'] });
+  profile.onChange(() => { if (pv.running) previewItem(pvItem); });
+
   function openSkins() {
     $('skinsError').textContent = '';
     renderSkinsGrid();
     $('skinsModal').classList.remove('hidden');
+    mountPreview($('skinsModal'));
   }
   function renderSkinsGrid() {
     const coins = profile.data ? profile.data.coins : 0;
@@ -152,7 +207,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       }
       const tag = on ? 'Équipé' : owned ? '' : '';
       const buy = owned ? '' : `<button type="button" class="btn primary" data-buyskin="${k.id}"${coins < def.price ? ' disabled' : ''}>${coinIcon}${def.price}</button>`;
-      return `<div class="pick${on ? ' equipped' : ''}${owned ? '' : ' locked'}" data-pick="${k.id}">
+      return `<div class="pick${on ? ' equipped' : ''}${owned ? '' : ' locked'}" data-pick="${k.id}" data-item="${on ? itemOf(k.id, variant) : k.id}">
         ${owned ? '' : '<svg class="lockIcon"><use href="#i-lock"/></svg>'}
         ${swatch(k.id, shown.tint)}<div class="name">${shown.name}</div><div class="tag">${tag}</div>${dots}${buy}
       </div>`;
@@ -164,20 +219,23 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     const buy = e.target.closest('[data-buyskin]');
     if (dot) {
       const [sk, v] = dot.dataset.look.split(':');
-      if (owns(dot.dataset.look)) { await equipLook({ skin: sk, variant: v || '' }); return; }
-      err = await profile.action('buy', { item: dot.dataset.look }); // variante pas encore achetée
-      if (!err) sound.play('clear');
+      if (owns(dot.dataset.look)) await equipLook({ skin: sk, variant: v || '' });
+      previewItem(dot.dataset.look); // variante verrouillée : on la montre, l'achat se fait sous l'aperçu
+      return;
     } else if (buy) {
       if (buy.disabled) return;
       err = await profile.action('buy', { item: buy.dataset.buyskin });
       if (!err) sound.play('clear');
     } else {
       const card = e.target.closest('[data-pick]');
-      if (card && owns(card.dataset.pick)) await equipLook({ skin: card.dataset.pick, variant: '' });
+      if (!card) return;
+      if (owns(card.dataset.pick) && skin !== card.dataset.pick) await equipLook({ skin: card.dataset.pick, variant: '' });
+      previewItem(card.dataset.item);
       return;
     }
     $('skinsError').textContent = err;
     renderSkinsGrid();
+    previewItem(pvItem);
   };
   $('skinsModal').onclick = (e) => { if (e.target === $('skinsModal')) $('skinsModal').classList.add('hidden'); };
   renderSkins();
@@ -187,6 +245,10 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     if (d.equip) { skin = d.equip.skin; variant = d.equip.variant || ''; }
     $('pLevel').textContent = d.level;
     $('pName').textContent = d.displayName || 'Joueur';
+    $('meName').textContent = d.displayName || 'Joueur';
+    $('meLevel').textContent = d.level;
+    $('meStatus').textContent = d.google ? 'Connecté avec Google · progression sauvegardée'
+      : 'Joueur invité · progression liée à cet appareil';
     $('missionsDot').classList.toggle('hidden', !(d.daily && d.daily.available));
     const dl = d.daily;
     if (dl) {
@@ -225,6 +287,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     $('shopError').textContent = '';
     renderShop();
     $('shop').classList.remove('hidden');
+    mountPreview($('shop'));
   }
   function renderShop() {
     const d = profile.data;
@@ -232,6 +295,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     $('shopCoins').textContent = coins;
     $('shopTabSkins').classList.toggle('active', shopTab === 'skins');
     $('shopTabUps').classList.toggle('active', shopTab === 'ups');
+    $('shopPvSlot').classList.toggle('hidden', shopTab !== 'skins');
     $('shopSkins').classList.toggle('hidden', shopTab !== 'skins');
     $('shopUps').classList.toggle('hidden', shopTab !== 'ups');
     const items = [];
@@ -247,10 +311,10 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       let btn;
       if (equipped) btn = '<button type="button" class="btn secondary" disabled>Équipé</button>';
       else if (owned) btn = `<button type="button" class="btn secondary" data-equip="${it.item}">Équiper</button>`;
-      else if (it.needs && !owns(it.skin)) btn = `<button type="button" class="btn secondary" disabled>Il faut ${it.needs}</button>`;
+      else if (it.needs && !owns(it.skin)) btn = `<button type="button" class="btn secondary" disabled title="Débloque d'abord ${it.needs}"><svg><use href="#i-lock"/></svg>${it.needs}</button>`;
       else btn = `<button type="button" class="btn primary" data-buy="${it.item}"${coins < it.price ? ' disabled' : ''}>${coinIcon}${it.price}</button>`;
-      return `<div class="item${equipped ? ' equipped' : ''}">${swatch(it.skin, it.tint)}
-        <div class="name">${it.name}</div><div class="sub">${it.needs ? 'Variante de couleur' : 'Skin'}</div>${btn}</div>`;
+      return `<div class="item${equipped ? ' equipped' : ''}${it.item === pvItem ? ' previewing' : ''}" data-item="${it.item}">${swatch(it.skin, it.tint)}
+        <div class="name">${it.name}</div><div class="sub">${it.needs ? 'Couleur' : 'Skin'}</div>${btn}</div>`;
     }).join('');
     $('shopUps').innerHTML = UPGRADES.map((u) => {
       const lvl = d ? d.up[u.id] || 0 : 0;
@@ -265,19 +329,24 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   $('shop').onclick = async (e) => {
     if (e.target === $('shop')) { $('shop').classList.add('hidden'); return; }
     const b = e.target.closest('[data-buy],[data-equip],[data-up]');
+    const card = e.target.closest('#shopSkins [data-item]');
+    if (card && (!b || b.disabled)) { previewItem(card.dataset.item); return; }
     if (!b || b.disabled) return;
+    if (card) previewItem(card.dataset.item);
     let err = '';
     if (b.dataset.buy) {
       err = await profile.action('buy', { item: b.dataset.buy });
       if (!err) sound.play('clear');
     } else if (b.dataset.equip) {
       const [sk, v] = b.dataset.equip.split(':');
-      err = await profile.action('equip', { skin: sk, variant: v || '' });
+      await equipLook({ skin: sk, variant: v || '' });
     } else {
       err = await profile.action('upgrade', { id: b.dataset.up });
       if (!err) sound.play('select');
     }
     $('shopError').textContent = err;
+    renderShop();
+    previewItem(pvItem);
   };
   $('shopTabSkins').onclick = () => { shopTab = 'skins'; renderShop(); };
   $('shopTabUps').onclick = () => { shopTab = 'ups'; renderShop(); };
@@ -509,6 +578,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     $('fps').classList.toggle('hidden', !settings.fps);
     $('optMusic').value = settings.music;
     $('optSfx').value = settings.sfx;
+    $('optMusicVal').textContent = `${settings.music} %`;
+    $('optSfxVal').textContent = `${settings.sfx} %`;
     $('optMute').checked = !settings.muted;
     sound.setVolumes(settings.music / 100, settings.sfx / 100);
     sound.setMuted(settings.muted);
@@ -559,27 +630,30 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     $(id).onchange = () => { settings[key] = $(id).checked; saveSettings(); applySettings(); };
   }
   const canFullscreen = !!document.documentElement.requestFullscreen;
-  $('fullscreen').classList.toggle('hidden', !canFullscreen);
-  function fsLabel() { $('fullscreen').textContent = document.fullscreenElement ? 'Quitter le plein écran' : 'Plein écran'; }
-  $('fullscreen').onclick = async () => {
+  $('fsRow').classList.toggle('hidden', !canFullscreen);
+  function fsLabel() { $('fullscreen').checked = !!document.fullscreenElement; }
+  $('fullscreen').onchange = async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
     } catch { /* refusé par le navigateur */ }
+    fsLabel();
   };
   document.addEventListener('fullscreenchange', fsLabel);
+  const OPT_PANES = { game: 'optGame', sound: 'optSound', account: 'optAccount', help: 'optHelp' };
   function optTab(t) {
-    $('optTabGame').classList.toggle('active', t === 'game');
-    $('optTabAccount').classList.toggle('active', t === 'account');
-    $('optGame').classList.toggle('hidden', t !== 'game');
-    $('optAccount').classList.toggle('hidden', t !== 'account');
+    for (const b of document.querySelectorAll('.optTabs [data-tab]')) {
+      b.classList.toggle('active', b.dataset.tab === t);
+      b.setAttribute('aria-selected', b.dataset.tab === t);
+    }
+    for (const [k, id] of Object.entries(OPT_PANES)) $(id).classList.toggle('hidden', k !== t);
+    $('options').querySelector('.optBody').scrollTop = 0;
   }
+  for (const b of document.querySelectorAll('.optTabs [data-tab]')) b.onclick = () => optTab(b.dataset.tab);
   function openOptions(tab = 'game') {
     applySettings(); fsLabel(); optTab(typeof tab === 'string' ? tab : 'game');
     $('options').classList.remove('hidden'); $('xOptions').focus();
   }
-  $('optTabGame').onclick = () => optTab('game');
-  $('optTabAccount').onclick = () => optTab('account');
   function closeOptions() { $('options').classList.add('hidden'); }
   $('openOptions').onclick = openOptions;
   $('pauseOptions').onclick = openOptions;
@@ -1197,7 +1271,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         });
       }
     }
-    world.render();
+    if (!(pv.running && !st)) world.render(); // l'aperçu de la boutique a son propre rendu
 
     // Calque 2D
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
