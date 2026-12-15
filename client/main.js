@@ -1371,7 +1371,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         cam.y += (st.cam[1] - cam.y) * Math.min(1, dt * 4);
       }
       const r = mine ? mine.r : 12;
-      const targetZoom = Math.max(0.7, Math.min(1, 1 - (r - 12) * 0.012));
+      // La caméra recule quand on grossit ; au-delà du rayon 37, plus doucement (jusqu'à 0,5)
+      const targetZoom = r <= 37 ? Math.max(0.7, Math.min(1, 1 - (r - 12) * 0.012)) : Math.max(0.5, 0.7 - (r - 37) * 0.005);
       cam.zoom += (targetZoom - cam.zoom) * Math.min(1, dt * 2);
       snakes = st.snakes; food = st.food;
       if (worldR !== world.worldR) world.setWorldR(worldR);

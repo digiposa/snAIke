@@ -21,7 +21,8 @@ const C = Object.freeze({
   MIN_BOOST_MASS: 16,
   BOOST_COST: 7, // masse perdue par seconde en boost
   MAX_PARTS: 260,
-  MAX_R: 34,
+  R_SOFT: 34, // rayon atteint vers 570 de longueur ; au-delà, le serpent continue d'épaissir plus lentement
+  MAX_R: 96, // rayon maximal (vers 35 000 de longueur)
   START_LIVES: 3,
   MAX_LIVES: 9,
   RESPAWN_DELAY: 3,
@@ -70,9 +71,15 @@ const PLAYER_HUES = [195, 130, 55, 265, 165, 220, 95, 240];
 
 const TAU = Math.PI * 2;
 
-function radiusFor(mass) { return 9 + Math.min(C.MAX_R - 9, Math.sqrt(mass) * 1.05); }
+const SOFT_MASS = ((C.R_SOFT - 9) / 1.05) ** 2; // ≈ 567
+function radiusFor(mass) {
+  if (mass <= SOFT_MASS) return 9 + Math.sqrt(Math.max(0, mass)) * 1.05;
+  // Au-delà : +11 de rayon à chaque doublement (1500 → 49, 3000 → 60, 10 000 → 80)
+  return Math.min(C.MAX_R, C.R_SOFT + 11 * Math.log2(mass / SOFT_MASS));
+}
 function lengthFor(mass) { return Math.min(C.MAX_PARTS, Math.floor(12 + mass * 0.45)); }
-function spacingFor(r) { return r * 0.42; }
+// Écart entre segments : au-delà du rayon « souple », le corps épaissit sans s'allonger (la carte n'est pas infinie)
+function spacingFor(r) { return Math.min(r, C.R_SOFT) * 0.42; }
 // Vitesse de virage. Joueurs : quasi instantanée, comme dans Snake Clash. Bots : plus lente, et
 // un peu moins vive quand ils sont gros. Partagée avec la prédiction du client.
 function turnRateFor(r, isBot = false) {
@@ -545,7 +552,10 @@ class Game {
 
   rebuildGrid() {
     this.grid.clear();
+    this.maxR = C.R_SOFT; // plus gros rayon présent : marge des recherches de collision
     for (const s of this.snakes.values()) {
+      const r = s.r;
+      if (r > this.maxR) this.maxR = r;
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const p of s.parts) {
         this.grid.insert(p.x, p.y, p);
@@ -600,7 +610,7 @@ class Game {
       if (a.isGhost(t)) continue; // vient d'apparaître : traverse tout
       const ra = a.r;
       let other = null, part = null;
-      this.grid.query(h.x, h.y, ra + C.MAX_R, (p) => {
+      this.grid.query(h.x, h.y, ra + this.maxR, (p) => {
         const b = p.s;
         if (b === a || dead.has(b)) return false;
         if (!a.isBot && !b.isBot) return false; // coéquipiers : on se traverse
@@ -748,7 +758,7 @@ class Game {
     const lim = R - r * 2 - 30;
     if (x * x + y * y > lim * lim) return true;
     let hit = false;
-    this.grid.query(x, y, r + C.MAX_R + 10, (p) => {
+    this.grid.query(x, y, r + this.maxR + 10, (p) => {
       if (p.s === b) return false;
       if (p.s.mass < b.mass && !p.s.isSafe(this.time)) return false; // plus petit : c'est une proie
       const rr = p.s.r + r + 8;
