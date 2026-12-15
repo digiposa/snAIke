@@ -735,6 +735,15 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     sendPause(false);
     sound.setDuck(1);
   }
+  // Message d'erreur sur l'accueil : s'efface tout seul, ou d'un tap
+  let menuErrTimer = 0;
+  function menuMsg(text, ms = 5000) {
+    const el = $('menuError');
+    el.textContent = text;
+    clearTimeout(menuErrTimer);
+    if (text) menuErrTimer = setTimeout(() => { el.textContent = ''; }, ms);
+  }
+  $('menuError').onclick = () => menuMsg('');
   let byeResolve = null;
   async function quitGame() {
     const old = ws;
@@ -763,7 +772,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 
   function setMode(m) {
     $('multiModal').classList.toggle('hidden', m !== 'multi');
-    $('menuError').textContent = '';
+    menuMsg('');
     if (m === 'multi' && !isTouch) setTimeout(() => $(($('name').value ? 'room' : 'name')).focus(), 0);
   }
   for (const id of ['name', 'room']) {
@@ -793,7 +802,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     if (profile.data && name && name !== profile.data.name) profile.action('rename', { name });
     localStorage.setItem('snakecoop.name', name);
     const room = $('room').value.trim().toUpperCase() || randomCode();
-    $('menuError').textContent = '';
+    menuMsg('');
     setBusy(true);
     solo = false; lastMode = 'multi';
     connect(name, room);
@@ -801,7 +810,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 
   // Solo : salle privée au code long et aléatoire, jamais affiché ni partagé.
   function startSolo() {
-    $('menuError').textContent = '';
+    menuMsg('');
     setBusy(true);
     solo = true; lastMode = 'solo';
     connect('Toi', randomCode() + randomCode().slice(0, 3));
@@ -819,10 +828,10 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = () => {
       setBusy(false);
-      if (myPid) $('menuError').textContent = 'Connexion perdue.';
+      if (myPid) menuMsg('Connexion au serveur perdue. Relance une partie.');
       showMenu();
     };
-    ws.onerror = () => { $('menuError').textContent = 'Impossible de joindre le serveur.'; };
+    ws.onerror = () => { menuMsg('Impossible de joindre le serveur.'); };
   }
 
   function showMenu() {
@@ -855,7 +864,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       lastMass = 0; lastMeId = 0;
       setBusy(false);
     } else if (msg.t === 'error') {
-      $('menuError').textContent = msg.msg;
+      menuMsg(msg.msg, 7000);
       setBusy(false);
       myPid = 0;
       ws.close();
