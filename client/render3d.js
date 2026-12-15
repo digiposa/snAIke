@@ -10,6 +10,7 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SKINS, variantMaterial } from './skins.js';
+import { SKIN_ORDER } from '../src/progress.js';
 import { makePickup, makeSnakeFx } from './powerups.js';
 import { OUTLINE, outlineGroup, outlineMaterial, setOutlines } from './toon.js';
 
@@ -50,7 +51,7 @@ export class World3D {
 
     // Corps et décorations en instances : un lot par skin, et un par variante de couleur (créé au besoin)
     this.batches = {};
-    for (const id of Object.keys(SKINS)) this.batchFor(id, 0);
+    this.batchFor('classic', 0); // les autres lots sont créés à la première apparition du skin
     this.heads = new Map(); // id du serpent -> { key, group, upper, jaw, animate, open, ... }
     this.tails = new Map(); // id du serpent -> { key, group } pour les skins qui ont une queue
     this.snakeFx = new Map(); // id du serpent -> effets des bonus (bouclier, aimant)
@@ -282,6 +283,8 @@ export class World3D {
       if (fx) fx.update(s, y0, now);
 
       // Queue (skins qui en ont une)
+      const oldTail = this.tails.get(s.i);
+      if (oldTail && !batch.skin.tail) { this.scene.remove(oldTail.group); this.tails.delete(s.i); }
       if (batch.skin.tail) {
         let tail = this.tails.get(s.i);
         if (tail && tail.key !== key) { this.scene.remove(tail.group); tail = null; }
@@ -324,11 +327,13 @@ export class World3D {
       const b = this.batches[id];
       const ct = countFor(b);
       b.body.count = ct.body;
+      b.body.visible = b.outline.visible = ct.body > 0;
       b.body.instanceMatrix.needsUpdate = true;
       b.outline.count = ct.body;
       if (b.body.instanceColor) b.body.instanceColor.needsUpdate = true;
       b.extras.forEach((ex, j) => {
         ex.mesh.count = ct.extras[j];
+        ex.mesh.visible = ct.extras[j] > 0;
         ex.mesh.instanceMatrix.needsUpdate = true;
         if (ex.mesh.instanceColor) ex.mesh.instanceColor.needsUpdate = true;
       });
@@ -351,11 +356,11 @@ export class World3D {
     }
     this.food.count = fc;
 
-    // Boules des serpents coupés : x, y, rayon, teinte, skin (0 classique, 1 dragon, 2 robot), id
-    const SKIN_IDS = ['classic', 'dragon', 'robot'];
+    // Boules des serpents coupés : x, y, rayon, teinte, skin (+ 100 × variante), id
+    const SKIN_IDS = SKIN_ORDER;
     const cc = {};
     for (let i = 0; i < chunks.length; i += 6) {
-      const sk = chunks[i + 4] % 3, variant = Math.floor(chunks[i + 4] / 3); // skin + 3 × variante
+      const sk = chunks[i + 4] % 100, variant = Math.floor(chunks[i + 4] / 100); // skin + 100 × variante
       const b = this.batchFor(SKINS[SKIN_IDS[sk]] ? SKIN_IDS[sk] : 'classic', variant);
       const key = b.key;
       const n = cc[key] || (cc[key] = { n: 0 });
@@ -374,6 +379,7 @@ export class World3D {
     for (const id in this.batches) {
       const b = this.batches[id], n = cc[id] ? cc[id].n : 0;
       b.chunk.count = b.chunkOutline.count = n;
+      b.chunk.visible = b.chunkOutline.visible = n > 0;
       b.chunk.instanceMatrix.needsUpdate = true;
       if (b.chunk.instanceColor) b.chunk.instanceColor.needsUpdate = true;
     }

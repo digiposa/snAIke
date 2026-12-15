@@ -54,6 +54,16 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     classic: ['#4cc9f0', '#a5e8ff', '#1b6f8f'],
     dragon: ['#c81e14', '#ffc23d', '#7a0c0c'],
     robot: ['#c3cbd9', '#38d6f5', '#4a5368'],
+    bee: ['#ffc21a', '#1c1c22', '#ffe27a'],
+    candy: ['#ff5fa2', '#fff1f7', '#7ad7ff'],
+    jungle: ['#2f9e44', '#69db7c', '#2b8a3e'],
+    lava: ['#3a2219', '#ff6a1a', '#ffc23d'],
+    frost: ['#bfefff', '#8fd6ff', '#e9fbff'],
+    tiger: ['#ff8c1a', '#1c1c22', '#fff4e6'],
+    shark: ['#5b7f9e', '#f1f3f5', '#4a6b88'],
+    skeleton: ['#f1ede2', '#111015', '#ff3b30'],
+    unicorn: ['#ff8fd1', '#ffe066', '#b197fc'],
+    galaxy: ['#1b1446', '#9b8cff', '#ffffff'],
   };
   const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
   const coinIcon = '<svg><use href="#i-coin"/></svg>';
@@ -63,7 +73,9 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     return `<span class="swatch">${cols.map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
   }
   function renderSkins() {
-    $('skins').innerHTML = SKIN_LIST.map((k) => {
+    const shown = SKIN_LIST.filter((k) => owns(k.id) || k.id === 'dragon' || k.id === 'robot');
+    const more = SKIN_LIST.length - shown.length;
+    $('skins').innerHTML = shown.map((k) => {
       const owned = owns(k.id), price = CATALOG.skins[k.id].price;
       const v = k.id === skin && variant ? CATALOG.skins[k.id].variants.find((x) => x.id === variant) : null;
       return `<button type="button" class="skin${k.id === skin ? ' active' : ''}${owned ? '' : ' locked'}" data-skin="${k.id}"
@@ -72,9 +84,12 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         ${swatch(k.id, v && v.tint)}${k.label}
         ${owned ? '' : `<span class="price">${coinIcon}${price}</span>`}
       </button>`;
-    }).join('');
+    }).join('') + (more > 0 ? `<button type="button" class="skin more" data-shop="1">
+        <span class="swatch"><i style="background:#ff8fd1"></i><i style="background:#ffc21a"></i><i style="background:#38d6f5"></i></span>+${more} skins
+        <span class="price">Boutique</span></button>` : '');
   }
   $('skins').onclick = async (e) => {
+    if (e.target.closest('[data-shop]')) { openShop('skins'); return; }
     const b = e.target.closest('[data-skin]');
     if (!b) return;
     const id = b.dataset.skin;

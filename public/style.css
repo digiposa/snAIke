@@ -167,6 +167,9 @@ kbd {
 }
 .skin .price svg { width: 14px; height: 14px; }
 .skin.locked { opacity: .8; }
+.skins { overflow-x: auto; max-width: min(640px, 60vw); padding-bottom: 4px; justify-content: flex-end; }
+.skin { flex: none; }
+.skin.more { border-style: dashed; }
 .skin .lockIcon { position: absolute; top: 8px; right: 8px; color: var(--mute); }
 
 .panel.wide { width: min(720px, 100%); }
@@ -432,7 +435,8 @@ kbd {
   .skinDock { grid-column: 1; grid-row: 4; align-self: end; justify-self: stretch; text-align: left; margin-bottom: 14px; }
   .skinDock h2 { font-size: 15px; margin-bottom: 6px; }
   .skins { gap: 8px; }
-  .skin { flex: 1; width: auto; font-size: 16px; padding: 10px 6px 8px; }
+  .skins { max-width: none; justify-content: flex-start; }
+  .skin { flex: none; width: 104px; font-size: 16px; padding: 10px 6px 8px; }
   .keys { display: none; }
   .btn.xl { min-height: 56px; font-size: 23px; }
   #teamPanel { left: calc(70px + var(--safe-l)); min-width: 0; padding: 8px 12px; }

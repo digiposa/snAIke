@@ -56,8 +56,8 @@ const BOT_NAMES = [
   'Vipère', 'Cobra', 'Mamba', 'Crotale', 'Anaconda', 'Boa', 'Aspic', 'Taïpan',
   'Naja', 'Couleuvre', 'Basilic', 'Python', 'Héloderme', 'Sidewinder', 'Krait',
 ];
-const SKINS = ['classic', 'dragon', 'robot'];
-const { variantIndex } = require('./progress');
+const { variantIndex, SKIN_ORDER } = require('./progress');
+const SKINS = SKIN_ORDER;
 // Longueur (masse) qui correspond à un nombre de segments : inverse de lengthFor
 function massForLength(n) { return Math.max(0, (n - 12) / 0.45); }
 const PLAYER_HUES = [195, 130, 55, 265, 165, 220, 95, 240];
@@ -279,13 +279,13 @@ class Game {
     return s;
   }
 
-  spawnBot(mass, aggr, name, ambient = false) {
+  spawnBot(mass, aggr, name, ambient = false, skin = 'classic') {
     const pos = this.findSpot(C.WORLD_R * 0.88, 800, (s) => !s.isBot);
     const angle = this.rng() * TAU;
     const hue = this.rng() < 0.5 ? Math.floor(this.rng() * 35) : 335 + Math.floor(this.rng() * 25);
     const s = new Snake(this.nextId++, {
       name: name || BOT_NAMES[Math.floor(this.rng() * BOT_NAMES.length)],
-      hue, isBot: true, mass, x: pos.x, y: pos.y, angle, aggr, ambient,
+      hue, isBot: true, mass, x: pos.x, y: pos.y, angle, aggr, ambient, skin,
     });
     this.snakes.set(s.id, s);
     return s;
@@ -360,7 +360,9 @@ class Game {
     if (n >= this.ambientTarget) return;
     this.nextAmbient = this.time + C.AMBIENT_EVERY;
     const w = this.wave;
-    this.spawnBot(8 + this.rng() * (22 + w * 6), Math.min(0.5, 0.05 + w * 0.03), null, true);
+    // Une fois sur deux, le rôdeur porte un skin au hasard : la carte est plus variée
+    const skin = this.rng() < 0.5 ? SKINS[1 + Math.floor(this.rng() * (SKINS.length - 1))] : 'classic';
+    this.spawnBot(8 + this.rng() * (22 + w * 6), Math.min(0.5, 0.05 + w * 0.03), null, true, skin);
   }
 
   // Croissance d'un bot : normale jusqu'à 60 % de sa taille visée, puis de plus en plus lente
@@ -593,7 +595,7 @@ class Game {
   spawnChunk(x, y, v, r, s) {
     this.food.push({
       id: this.nextFoodId = (this.nextFoodId || 0) + 1,
-      x, y, v, r, h: s.hue, k: Math.max(0, SKINS.indexOf(s.skin)) + 3 * variantIndex(s.skin, s.variant), eaten: false,
+      x, y, v, r, h: s.hue, k: Math.max(0, SKINS.indexOf(s.skin)) + 100 * variantIndex(s.skin, s.variant), eaten: false,
     });
   }
 

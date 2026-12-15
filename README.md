@@ -31,8 +31,9 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 
 - **Pièces et XP** gagnés à chaque partie (vague atteinte, serpents mangés et coupés, bonus,
   longueur max), calculés par le serveur. Chaque niveau donne 50 pièces.
-- **Boutique** : skins Dragon et Robot (400 pièces), variantes de couleur (dragon de glace / des
-  ombres, robot doré / néon), et 3 améliorations à 5 niveaux (longueur de départ, durée des
+- **Boutique** : skins Dragon et Robot (400 pièces, modèles Tripo), 10 skins construits par le code
+  (Abeille, Bonbon, Jungle, Magma, Givre, Tigre, Requin, Squelette, Licorne, Galaxie ; 150 à 400),
+  variantes de couleur (dragon de glace / des ombres, robot doré / néon), et 3 améliorations à 5 niveaux (longueur de départ, durée des
   bonus, rayon de l'aimant).
 - **Missions du jour** : 3 objectifs par jour, récompensés en pièces.
 - **Code joueur** (ex. `NAJA-D2D63A`), visible dans les options : il permet de retrouver sa
@@ -91,6 +92,9 @@ npm test
     corps répété, queue, ailes pour le dragon, jetpack à flammes pour le robot) ; le Classique
     est construit par le code. Voir
     `docs/atelier-skins.html` pour fabriquer de nouveaux modèles.
+  - Skins procéduraux (dans `skins.js`, `procSkin`) : couleurs et motif du corps, yeux,
+    accessoires de tête, décorations le long du corps, queue. À remplacer un jour par des modèles
+    Tripo, comme le Dragon et le Robot. Les bots rôdeurs portent des skins au hasard.
   - `models.js` : chargement des GLB et découpe des têtes (haut / mâchoire).
   - `audio.js` : sons et musique générés par le code (Web Audio API, aucun fichier audio) :
     bouchées, coupe, bonus, vagues, mort ; musique d'écran titre calme et musique de jeu rythmée.

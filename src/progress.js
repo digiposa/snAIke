@@ -4,7 +4,8 @@
 // Module partagé : le serveur (Cloudflare ou Node) l'utilise pour faire foi, le client pour afficher.
 // Toutes les fonctions sont pures : elles prennent un profil et renvoient le profil modifié.
 
-const SKIN_ORDER = ['classic', 'dragon', 'robot'];
+// Ordre canonique des skins (leur index est envoyé dans les instantanés : n'ajouter qu'à la fin)
+const SKIN_ORDER = ['classic', 'dragon', 'robot', 'bee', 'candy', 'jungle', 'lava', 'frost', 'tiger', 'shark', 'skeleton', 'unicorn', 'galaxy'];
 
 // Variantes de couleur : teinte multipliée par la texture du modèle
 const CATALOG = {
@@ -24,6 +25,17 @@ const CATALOG = {
         { id: 'neon', name: 'Robot néon', price: 250, tint: 0x3dff7a, strength: 0.8 },
       ],
     },
+    // Skins construits par le code (à remplacer un jour par des modèles Tripo)
+    bee: { name: 'Abeille', price: 150, variants: [] },
+    candy: { name: 'Bonbon', price: 200, variants: [] },
+    jungle: { name: 'Jungle', price: 200, variants: [] },
+    lava: { name: 'Magma', price: 250, variants: [] },
+    frost: { name: 'Givre', price: 250, variants: [] },
+    tiger: { name: 'Tigre', price: 250, variants: [] },
+    shark: { name: 'Requin', price: 300, variants: [] },
+    skeleton: { name: 'Squelette', price: 300, variants: [] },
+    unicorn: { name: 'Licorne', price: 350, variants: [] },
+    galaxy: { name: 'Galaxie', price: 400, variants: [] },
   },
 };
 

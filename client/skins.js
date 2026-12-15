@@ -10,7 +10,7 @@
 import {
   CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group,
   Mesh, MeshBasicMaterial, Shape, ShapeGeometry, SphereGeometry, TorusGeometry,
-  BoxGeometry,
+  BoxGeometry, IcosahedronGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ellipsoidNormals, firstMesh, loadGLB, splitBy, splitHead, tubeNormals } from './models.js';
@@ -42,6 +42,16 @@ export const SKIN_LIST = [
   { id: 'classic', label: 'Classique' },
   { id: 'dragon', label: 'Dragon' },
   { id: 'robot', label: 'Robot' },
+  { id: 'bee', label: 'Abeille' },
+  { id: 'candy', label: 'Bonbon' },
+  { id: 'jungle', label: 'Jungle' },
+  { id: 'lava', label: 'Magma' },
+  { id: 'frost', label: 'Givre' },
+  { id: 'tiger', label: 'Tigre' },
+  { id: 'shark', label: 'Requin' },
+  { id: 'skeleton', label: 'Squelette' },
+  { id: 'unicorn', label: 'Licorne' },
+  { id: 'galaxy', label: 'Galaxie' },
 ];
 
 const GOLD = 0xf2c14e;
@@ -568,4 +578,248 @@ const robot = {
   },
 };
 
-export const SKINS = { classic, dragon, robot };
+// ---------- Skins procéduraux ----------
+// Un skin = une description : couleurs et motif du corps, yeux, accessoires de tête, décorations
+// le long du corps, queue. Chacun pourra être remplacé plus tard par des modèles Tripo.
+
+const cone = new ConeGeometry(1, 1, 8).translate(0, 0.5, 0); // pointe vers le haut, base à 0
+const flatCone = new ConeGeometry(1, 1, 4).translate(0, 0.5, 0).scale(1, 1, 0.25); // aileron / feuille
+const gem = new IcosahedronGeometry(1, 1);
+
+// Motifs : couleur du segment i
+const PATTERN = {
+  stripes: (cols, i, period = 2) => cols[Math.floor(i / period) % cols.length],
+  cycle: (cols, i) => cols[i % cols.length],
+  spots: (cols, i) => cols[(Math.imul(i + 7, 2654435761) >>> 28) % cols.length],
+};
+
+// Accessoires de tête (dans le repère de la tête : avant = +X, haut = +Y, rayon 1)
+const ACC = {
+  antennae(put, upper, M) {
+    for (const z of [-1, 1]) {
+      const stem = part(G.cyl, M.dark, -0.1, 1.05, z * 0.32, 0.04, 0.7, 0.04);
+      stem.rotation.set(z * -0.35, 0, 0.35);
+      put(upper, stem, part(G.eye, M.dark, -0.3, 1.38, z * 0.5, 0.13, 0.13, 0.13));
+    }
+  },
+  horn(put, upper, M) { // corne de licorne
+    const h = part(cone, M.gold, 0.4, 0.7, 0, 0.2, 1.35, 0.2);
+    h.rotation.z = -0.5;
+    put(upper, h);
+  },
+  mane(put, upper, M) {
+    for (let k = 0; k < 5; k++) {
+      const c = part(cone, k % 2 ? M.accent : M.accent2, -0.2 - k * 0.22, 0.7 - k * 0.06, 0, 0.13, 0.55, 0.13);
+      c.rotation.z = 0.9;
+      put(upper, c);
+    }
+  },
+  ears(put, upper, M) {
+    for (const z of [-1, 1]) {
+      const e = part(cone, M.main, -0.15, 0.62, z * 0.5, 0.24, 0.45, 0.12);
+      e.rotation.x = z * 0.35;
+      put(upper, e, part(cone, M.dark, -0.12, 0.68, z * 0.52, 0.12, 0.25, 0.06));
+    }
+  },
+  flames(put, upper, M) {
+    for (let k = 0; k < 4; k++) {
+      const f = part(cone, k % 2 ? M.glow : M.glow2, -0.1 - k * 0.25, 0.7 - k * 0.04, 0, 0.16, 0.6 - k * 0.08, 0.16);
+      f.rotation.z = 0.5;
+      put(upper, f);
+    }
+  },
+  crystals(put, upper, M) {
+    for (let k = 0; k < 3; k++) {
+      for (const z of k ? [-1, 1] : [0]) {
+        const c = part(gem, M.accent, -0.2 - k * 0.2, 0.75 - k * 0.1, z * 0.25, 0.14, 0.32, 0.14);
+        c.rotation.set(z * 0.4, 0, 0.5);
+        put(upper, c);
+      }
+    }
+  },
+  fin(put, upper, M) { // aileron de requin
+    const f = part(flatCone, M.main, -0.35, 0.72, 0, 0.55, 0.9, 1);
+    f.rotation.z = 0.55;
+    put(upper, f);
+  },
+  bow(put, upper, M) { // nœud de bonbon
+    for (const z of [-1, 1]) {
+      const c = part(cone, M.accent, -0.2, 0.92, z * 0.22, 0.2, 0.36, 0.14);
+      c.rotation.x = z * 1.4;
+      put(upper, c);
+    }
+    put(upper, part(G.eye, M.accent, -0.2, 0.92, 0, 0.13, 0.13, 0.13));
+  },
+  leaves(put, upper, M) {
+    for (let k = -2; k <= 2; k++) {
+      const l = part(flatCone, k % 2 ? M.accent : M.accent2, -0.2, 0.72, k * 0.18, 0.28, 0.7, 1);
+      l.rotation.set(k * 0.35, 0, 0.25);
+      put(upper, l);
+    }
+  },
+  ring(put, upper, M, g) { // anneau de planète autour de la tête
+    const r = new Mesh(new TorusGeometry(1.35, 0.05, 8, 40).rotateX(Math.PI / 2), M.glow);
+    r.rotation.set(0.35, 0, 0.25);
+    g.add(r);
+  },
+};
+
+// Yeux : ronds, mignons (grands), féroces (sourcils), lumineux, orbites de crâne
+function eyes(put, upper, M, style, bot) {
+  const pupil = std(bot ? 'pupil-bot' : 'pupil', { color: bot ? 0xaa0000 : 0x111111 });
+  for (const z of [-1, 1]) {
+    if (style === 'glow') {
+      put(upper, part(G.eye, M.eyeGlow, 0.55, 0.45, z * 0.44, 0.26, 0.2, 0.26));
+    } else if (style === 'socket') {
+      put(upper, part(G.eye, M.socket, 0.58, 0.42, z * 0.42, 0.3, 0.3, 0.3));
+      put(upper, part(G.eye, M.eyeGlow, 0.78, 0.44, z * 0.45, 0.1, 0.1, 0.1));
+    } else {
+      const big = style === 'cute' ? 1.25 : 1;
+      put(upper, part(G.eye, M.white, 0.5, 0.45, z * 0.44, 0.33 * big, 0.33 * big, 0.33 * big));
+      put(upper, part(G.eye, pupil, 0.76, 0.5, z * 0.47, 0.17 * big, 0.17 * big, 0.17 * big));
+      if (style === 'angry') {
+        const brow = part(G.box, M.dark, 0.55, 0.72, z * 0.42, 0.4, 0.08, 0.3);
+        brow.rotation.x = z * -0.4;
+        put(upper, brow);
+      }
+    }
+  }
+}
+
+// Queues procédurales : base à l'origine, pointe vers +X (même convention que les queues Tripo)
+const TAILS = {
+  stinger: (M) => part(cone, M.dark, 0, 0, 0, 0.35, 1, 0.35).rotateZ(-Math.PI / 2),
+  icicle: (M) => part(gem, M.accent, 0.5, 0, 0, 0.6, 0.22, 0.22),
+  flame: (M) => part(cone, M.glow, 0, 0, 0, 0.4, 1.1, 0.4).rotateZ(-Math.PI / 2),
+  fin: (M) => {
+    const g = new Group();
+    for (const s of [-1, 1]) {
+      const f = part(flatCone, M.main, 0.1, 0, 0, 0.45, 1, 1);
+      f.rotation.z = -Math.PI / 2 + s * 0.7;
+      g.add(f);
+    }
+    return g;
+  },
+  leaf: (M) => part(flatCone, M.accent, 0, 0, 0, 0.45, 1, 1).rotateZ(-Math.PI / 2),
+};
+
+function procSkin(id, d) {
+  const mats = () => ({
+    main: std(`${id}:main`, { color: d.head }),
+    chin: std(`${id}:chin`, { color: d.chin ?? d.head }),
+    dark: std(`${id}:dark`, { color: d.dark ?? 0x1c1c22 }),
+    accent: std(`${id}:acc`, { color: d.accent ?? 0xffffff }),
+    accent2: std(`${id}:acc2`, { color: d.accent2 ?? d.accent ?? 0xffffff }),
+    gold: std('gold', { color: GOLD }),
+    white: std('white', { color: 0xffffff }),
+    glow: basic(`${id}:glow`, { color: d.glow ?? 0xffa024 }),
+    glow2: basic(`${id}:glow2`, { color: d.glow2 ?? d.glow ?? 0xffe066 }),
+    eyeGlow: basic(`${id}:eye`, { color: d.eyeGlow ?? 0xff3b30 }),
+    socket: std('socket', { color: 0x111015 }),
+  });
+  const pattern = PATTERN[d.pattern || 'stripes'];
+  const skin = {
+    body: { geometry: d.gem ? new IcosahedronGeometry(1, 1) : new SphereGeometry(1, 16, 10), material: toon({ flatShading: !!d.gem }) },
+    bodyColor(h, bot, i, out) {
+      if (d.rainbow) return out.setHSL(((i * 22) % 360) / 360, 0.75, 0.68);
+      return out.set(pattern(d.colors, i, d.period));
+    },
+    extras: (d.extras || []).map((e) => ({
+      geometry: e.geo === 'cone' ? cone : e.geo === 'flat' ? flatCone : e.geo === 'gem' ? gem : e.geo === 'torus'
+        ? new TorusGeometry(1, 0.12, 6, 16, Math.PI).rotateY(Math.PI / 2) : new SphereGeometry(1, 8, 6),
+      material: e.glow ? new MeshBasicMaterial({ color: e.color }) : toon({ color: e.color }),
+      every: e.every || 2, until: e.until ?? 0.9, y: e.y ?? 0.8, scale: e.scale || [0.3, 0.6, 0.3],
+    })),
+    head(h, bot) {
+      const g = new Group();
+      const M = { ...MOUTH(), ...mats() };
+      const { upper, jaw, put } = hinged(g, -0.95, 0);
+      put(upper,
+        part(G.top, M.main, 0.08, 0, 0, 1.25, 0.85, 1.06),
+        part(G.discDown, M.palate, 0.08, -0.005, 0, 1.2, 1, 1.0));
+      const teeth = d.teeth ? [0.95, 0.75, 0.55] : [0.95];
+      for (const x of teeth) for (const z of [-1, 1]) put(upper, fang(M.tooth, x, -0.1, z * (0.38 + (0.95 - x) * 0.2), 0.26));
+      eyes(put, upper, M, d.eyes || 'round', bot);
+      put(jaw, part(G.bottom, M.chin, 0.08, 0, 0, 1.2, 0.55, 1.0), part(G.disc, M.floor, 0.08, 0.005, 0, 1.15, 1, 0.95));
+      tongue(put, jaw, M.tongue, 0.35, 0.04, 0.8);
+      for (const a of d.acc || []) ACC[a](put, upper, M, g);
+      // Petites ailes d'abeille qui vrombissent
+      let buzz = null;
+      if (d.buzz) {
+        const wm = basic(`${id}:wing`, { color: 0xeaf6ff, transparent: true, opacity: 0.55, side: DoubleSide });
+        buzz = [-1, 1].map((z) => {
+          const w = part(G.eye, wm, -1.1, 0.95, z * 0.55, 0.55, 0.06, 0.32);
+          w.castShadow = false;
+          g.add(w);
+          return { w, z };
+        });
+      }
+      return {
+        group: g, upper, jaw,
+        animate: buzz ? (now) => { for (const { w, z } of buzz) w.rotation.x = z * (0.3 + 0.35 * Math.sin(now / 25)); } : null,
+      };
+    },
+  };
+  if (d.tail) {
+    skin.tailScale = d.tailScale || [1.6, 0.9, 0.9];
+    skin.tail = () => {
+      const g = new Group();
+      const t = TAILS[d.tail](mats());
+      t.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      g.add(t);
+      return g;
+    };
+  }
+  return skin;
+}
+
+const PROC = {
+  bee: procSkin('bee', {
+    colors: [0xffc21a, 0x1c1c22], period: 2, head: 0xffc21a, chin: 0xffe27a, eyes: 'cute',
+    acc: ['antennae'], buzz: true, tail: 'stinger', tailScale: [1.3, 0.7, 0.7],
+  }),
+  candy: procSkin('candy', {
+    colors: [0xff5fa2, 0xfff1f7], period: 1, head: 0xff79b4, chin: 0xffd0e4, accent: 0x7ad7ff, eyes: 'cute', acc: ['bow'],
+  }),
+  jungle: procSkin('jungle', {
+    colors: [0x2f9e44, 0x51cf66, 0x2b8a3e], pattern: 'spots', head: 0x37b24d, chin: 0x8ce99a,
+    accent: 0x2b8a3e, accent2: 0x69db7c, acc: ['leaves'], tail: 'leaf', tailScale: [1.5, 0.9, 0.9],
+    extras: [{ geo: 'flat', color: 0x2b8a3e, every: 3, y: 0.75, scale: [0.35, 0.7, 1.2] }],
+  }),
+  lava: procSkin('lava', {
+    colors: [0x2a1a14, 0x3a2219, 0x24130e], pattern: 'spots', head: 0x33201a, chin: 0x4a2a20, eyes: 'glow',
+    eyeGlow: 0xffb020, glow: 0xff5a1a, glow2: 0xffc23d, acc: ['flames'], tail: 'flame', tailScale: [1.8, 1, 1],
+    extras: [{ geo: 'sphere', glow: true, color: 0xff6a1a, every: 2, y: 0.72, scale: [0.32, 0.32, 0.32] }],
+  }),
+  frost: procSkin('frost', {
+    colors: [0xbfefff, 0x8fd6ff], period: 1, gem: true, head: 0xc9f2ff, chin: 0xe9fbff, eyes: 'glow',
+    eyeGlow: 0x38d6f5, accent: 0xe9fbff, acc: ['crystals'], tail: 'icicle', tailScale: [2, 1, 1],
+    extras: [{ geo: 'cone', color: 0xe9fbff, every: 2, y: 0.8, scale: [0.22, 0.7, 0.22] }],
+  }),
+  tiger: procSkin('tiger', {
+    colors: [0xff8c1a, 0xff8c1a, 0x1c1c22], pattern: 'cycle', head: 0xff8c1a, chin: 0xfff4e6, eyes: 'angry', acc: ['ears'],
+  }),
+  shark: procSkin('shark', {
+    colors: [0x5b7f9e, 0x6b8fae], period: 3, head: 0x5b7f9e, chin: 0xf1f3f5, eyes: 'angry', teeth: true,
+    acc: ['fin'], tail: 'fin', tailScale: [1.4, 1.1, 1.1],
+    extras: [{ geo: 'flat', color: 0x4a6b88, every: 9, until: 0.7, y: 0.75, scale: [0.6, 1.1, 1.4] }],
+  }),
+  skeleton: procSkin('skeleton', {
+    colors: [0xe9e4d6, 0xd2ccb9], period: 1, head: 0xf1ede2, chin: 0xe2dccb, eyes: 'socket', eyeGlow: 0xff3b30,
+    extras: [{ geo: 'torus', color: 0xf8f4ea, every: 2, y: 0.05, scale: [1.12, 1.12, 1.12] }],
+  }),
+  unicorn: procSkin('unicorn', {
+    rainbow: true, colors: [0xffffff], head: 0xfffaff, chin: 0xffe3f6, accent: 0xff8fd1, accent2: 0xb197fc,
+    eyes: 'cute', acc: ['horn', 'mane'],
+  }),
+  galaxy: procSkin('galaxy', {
+    colors: [0x1b1446, 0x2b1f6b, 0x0d1b4f], pattern: 'cycle', head: 0x221a5a, chin: 0x3b2f8f, eyes: 'glow',
+    eyeGlow: 0xd0bfff, glow: 0x9b8cff, acc: ['ring'],
+    extras: [
+      { geo: 'sphere', glow: true, color: 0xffffff, every: 2, y: 0.9, scale: [0.14, 0.14, 0.14] },
+      { geo: 'sphere', glow: true, color: 0xd0bfff, every: 3, y: 0.55, scale: [0.1, 0.1, 0.1] },
+    ],
+  }),
+};
+
+export const SKINS = { classic, dragon, robot, ...PROC };

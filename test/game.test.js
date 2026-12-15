@@ -22,9 +22,11 @@ test('une partie avec des bots tourne longtemps sans erreur', () => {
   const g = new Game(seeded(1));
   const a = g.addPlayer('Alice');
   g.addPlayer('Bob');
+  let maxWave = 0;
   for (let i = 0; i < C.TICK_HZ * 120; i++) {
     g.setInput(a.id, Math.sin(i / 50) * 3, i % 90 < 20);
     g.step(DT);
+    maxWave = Math.max(maxWave, g.wave);
     if (i % 2 === 0) {
       const ev = g.takeEvents();
       const snap = g.snapshotFor(a.id, ev);
@@ -32,7 +34,7 @@ test('une partie avec des bots tourne longtemps sans erreur', () => {
       JSON.stringify(snap);
     }
   }
-  assert.ok(g.wave >= 1, 'au moins une vague a commencé');
+  assert.ok(maxWave >= 1, 'au moins une vague a commencé');
   for (const s of g.snakes.values()) {
     for (const p of s.parts) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
   }
@@ -290,7 +292,7 @@ test('foncer dans le corps (pas la tête) d’un plus petit le coupe : il survit
   assert.ok(bot.parts.length < before && bot.mass < botMass, 'le bot est plus court');
   const chunks = g.food.filter((f) => f.k !== undefined);
   assert.ok(chunks.length >= 2, 'des boules sont apparues');
-  assert.ok(chunks.every((f) => f.k === 0 && f.h === 10 && f.r >= 14), 'aux couleurs du bot (skin classique, sans variante)');
+  assert.ok(chunks.every((f) => f.k === 0 && f.h === 10 && f.r >= 14), 'aux couleurs du bot (skin classique = index 0, sans variante)');
 });
 
 test('se faire couper ne tue jamais, même très près de la tête', () => {
