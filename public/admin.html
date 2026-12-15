@@ -74,6 +74,8 @@
       <div class="seg">
         <button id="tDay" type="button" class="on">Aujourd'hui</button>
         <button id="tAll" type="button">Depuis toujours</button>
+        <button id="tSoloMode" type="button" class="on">Solo</button>
+        <button id="tMultiMode" type="button">Multi</button>
         <button id="refresh" type="button">Actualiser</button>
       </div>
       <div class="scroll"><table>
@@ -89,7 +91,7 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let key = '';
   try { key = sessionStorage.getItem('snaike.adminKey') || ''; } catch { /* ignoré */ }
-  let tab = 'day', board = null;
+  let tab = 'day', mode = 'solo', board = null;
 
   async function call(path, body) {
     const res = await fetch(path, {
@@ -115,7 +117,10 @@
   function renderBoard() {
     $('tDay').classList.toggle('on', tab === 'day');
     $('tAll').classList.toggle('on', tab === 'all');
-    const list = (board && board[tab]) || [];
+    $('tSoloMode').classList.toggle('on', mode === 'solo');
+    $('tMultiMode').classList.toggle('on', mode === 'multi');
+    const src = board && (mode === 'multi' ? board.multi : board);
+    const list = (src && src[tab]) || [];
     $('rows').innerHTML = list.length ? list.map((x) => `<tr>
       <td>${x.r}</td><td>${esc(x.n)}</td><td>${Number(x.s).toLocaleString('fr-FR')}</td><td>${x.w}</td>
       <td><code>${esc(x.c)}</code></td><td><button type="button" class="small" data-open="${esc(x.c)}">Ouvrir</button></td></tr>`).join('')
@@ -171,6 +176,8 @@
   $('find').onclick = () => openPlayer($('code').value);
   $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('find').click(); });
   $('tDay').onclick = () => { tab = 'day'; renderBoard(); };
+  $('tSoloMode').onclick = () => { mode = 'solo'; renderBoard(); };
+  $('tMultiMode').onclick = () => { mode = 'multi'; renderBoard(); };
   $('tAll').onclick = () => { tab = 'all'; renderBoard(); };
   $('refresh').onclick = enter;
   $('logoutAdmin').onclick = () => { try { sessionStorage.removeItem('snaike.adminKey'); } catch { /* ignoré */ } location.reload(); };

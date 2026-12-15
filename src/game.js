@@ -180,6 +180,7 @@ class Game {
     this.lives = C.START_LIVES;
     this.score = 0;
     this.bestWave = 0;
+    this.peak = this.players.size; // joueurs humains ayant joué ensemble pendant cette partie (≥ 2 : multi)
     while (this.food.length < C.FOOD_TARGET) this.spawnFood();
     for (const pl of this.players.values()) {
       pl.snakeId = 0;
@@ -197,10 +198,11 @@ class Game {
     const pl = {
       id, name, hue, skin: SKINS.includes(skin) ? skin : 'classic', variant: opts.variant || '',
       perks: { startMass: 0, bonusDur: 1, magnetR: 1, ...(opts.perks || {}) },
-      stats: { eats: 0, cuts: 0, pickups: 0, bestWave: 0, maxLen: 0, maxCombo: 0 }, combo: 0, comboUntil: 0, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
+      stats: { eats: 0, cuts: 0, pickups: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 }, combo: 0, comboUntil: 0, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
       lastX: 0, lastY: 0, inputAngle: 0, inputBoost: false,
     };
     this.players.set(id, pl);
+    if (this.phase !== 'over') this.peak = Math.max(this.peak || 0, this.players.size);
     if (this.phase !== 'over') this.spawnPlayer(pl); // rejoindre est gratuit
     return pl;
   }
@@ -400,7 +402,8 @@ class Game {
   takeStats(pid) {
     const pl = this.players.get(pid);
     if (!pl) return null;
-    const st = { ...pl.stats, score: Math.floor(this.score) }; // score de l'équipe (classement)
+    // score de l'équipe (classement) ; team = nombre de joueurs de la partie (classement solo ou multi)
+    const st = { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0) };
     pl.stats = { eats: 0, cuts: 0, pickups: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 };
     return st;
   }

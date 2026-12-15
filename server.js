@@ -33,7 +33,9 @@ const BOARD_FILE = path.join(__dirname, 'data', 'leaderboard.json');
 const ACCOUNTS_FILE = path.join(__dirname, 'data', 'accounts.json');
 const load = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const profiles = load(DATA_FILE, {});
-const board = load(BOARD_FILE, { all: [], days: {} });
+const board = load(BOARD_FILE, { all: [], days: {} }); // classement solo (historique)
+board.multi = board.multi || { all: [], days: {} }; // classement multi : score de l'équipe
+const boardOf = (mode) => (mode === 'multi' ? board.multi : board);
 const accounts = load(ACCOUNTS_FILE, {}); // identifiant Google -> code joueur
 let saveTimer = null;
 function saveProfiles() {
@@ -45,10 +47,11 @@ function saveProfiles() {
     fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(accounts));
   }, 500);
 }
-function submitScore(e) {
+function submitScore({ m, ...e }) {
   const day = P.dayKey();
-  board.all = LB.submit(board.all, e);
-  board.days = { [day]: LB.submit(board.days[day] || [], e) }; // ne garde que le jour en cours
+  const b = boardOf(m);
+  b.all = LB.submit(b.all, e);
+  b.days = { [day]: LB.submit(b.days[day] || [], e) }; // ne garde que le jour en cours
   saveProfiles();
 }
 function sendJson(res, status, data) {
@@ -67,7 +70,13 @@ async function adminApi(req, res, url) {
   const key = req.headers['x-admin-key'] || '';
   if (!process.env.ADMIN_KEY || key !== process.env.ADMIN_KEY) return sendJson(res, 401, { error: 'Clé d’administration invalide' });
   const day = P.dayKey();
-  if (url.pathname === '/api/admin/board') return sendJson(res, 200, { day: LB.adminView(board.days[day] || []), all: LB.adminView(board.all) });
+  if (url.pathname === '/api/admin/board') {
+    const m = board.multi;
+    return sendJson(res, 200, {
+      day: LB.adminView(board.days[day] || []), all: LB.adminView(board.all),
+      multi: { day: LB.adminView(m.days[day] || []), all: LB.adminView(m.all) },
+    });
+  }
   if (url.pathname === '/api/admin/profile') {
     const p = profiles[P.cleanCode(url.searchParams.get('code'))];
     if (!p) return sendJson(res, 404, { error: 'Code joueur inconnu' });
@@ -80,8 +89,10 @@ async function adminApi(req, res, url) {
     const r = body.op === 'ban' ? P.ban(p, body.reason) : body.op === 'unban' ? P.unban(p)
       : body.op === 'resetName' ? P.resetName(p) : { ok: false, error: 'Action inconnue' };
     if (r.ok && body.op === 'ban') {
-      board.all = LB.remove(board.all, p.code);
-      if (board.days[day]) board.days[day] = LB.remove(board.days[day], p.code);
+      for (const b of [board, board.multi]) {
+        b.all = LB.remove(b.all, p.code);
+        if (b.days[day]) b.days[day] = LB.remove(b.days[day], p.code);
+      }
     }
     saveProfiles();
     return sendJson(res, r.ok ? 200 : 400, { ...r, profile: { ...P.publicView(p), code: p.code, banInfo: p.banned || null } });
@@ -94,7 +105,8 @@ async function api(req, res, url) {
   if (url.pathname === '/api/config') return sendJson(res, 200, { googleClientId: process.env.GOOGLE_CLIENT_ID || '' });
   if (url.pathname === '/api/leaderboard' && req.method === 'GET') {
     const code = P.cleanCode(url.searchParams.get('code')) || '';
-    return sendJson(res, 200, { day: LB.view(board.days[P.dayKey()] || [], code), all: LB.view(board.all, code) });
+    const b = boardOf(url.searchParams.get('mode'));
+    return sendJson(res, 200, { day: LB.view(b.days[P.dayKey()] || [], code), all: LB.view(b.all, code) });
   }
   if (url.pathname === '/api/google' && req.method === 'POST') {
     const body = await readBody(req);
@@ -154,7 +166,7 @@ function creditPlayer(ws) {
   const stats = room.game.takeStats(ws.pid);
   if (!stats || !stats.maxLen) return;
   const out = P.credit(p, stats);
-  if (stats.score > 0) submitScore({ c: p.code, n: P.displayName(p), s: stats.score, w: stats.bestWave, k: p.equip.skin });
+  if (stats.score > 0) submitScore({ c: p.code, n: P.displayName(p), s: stats.score, w: stats.bestWave, k: p.equip.skin, m: LB.modeOf(stats.team), p: stats.team });
   saveProfiles();
   if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'reward', ...out, profile: P.publicView(p) }));
 }

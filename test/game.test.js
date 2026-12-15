@@ -404,3 +404,15 @@ test('combo : couper ou manger plusieurs fois d’affilée multiplie les points,
   assert.strictEqual(g.takeStats(pl.id).maxCombo, 3);
   void victim;
 });
+
+test('classement : une partie à plusieurs compte en multi, même si un joueur part', () => {
+  const LB = require('../src/leaderboard');
+  const g = new Game(seeded(3));
+  const a = g.addPlayer('A', 'classic');
+  assert.strictEqual(LB.modeOf(g.takeStats(a.id).team), 'solo', 'seul : solo');
+  const b = g.addPlayer('B', 'classic');
+  g.removePlayer(b.id);
+  assert.strictEqual(LB.modeOf(g.takeStats(a.id).team), 'multi', 'on a joué à deux pendant cette partie');
+  g.reset(); // nouvelle partie, de nouveau seul
+  assert.strictEqual(LB.modeOf(g.takeStats(a.id).team), 'solo');
+});

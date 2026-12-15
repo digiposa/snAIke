@@ -417,32 +417,50 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   $('openProfile').onclick = () => openOptions('account');
 
   // ---------- Classement ----------
-  let boardTab = 'day', boardData = null;
+  let boardTab = 'day', boardMode = 'solo', boardData = null;
+  const boardCache = {};
   function renderBoard() {
     $('boardDay').classList.toggle('active', boardTab === 'day');
     $('boardAll').classList.toggle('active', boardTab === 'all');
+    $('boardSolo').classList.toggle('active', boardMode === 'solo');
+    $('boardMulti').classList.toggle('active', boardMode === 'multi');
+    $('boardHint').textContent = boardMode === 'multi'
+      ? "Score de toute l'équipe, pour chaque joueur de la partie."
+      : 'Parties jouées seul.';
     if (!boardData) { $('boardList').innerHTML = '<li class="empty">Chargement…</li>'; return; }
     const b = boardData[boardTab];
+    const team = (x) => (boardMode === 'multi' && x.p > 1 ? ` · à ${x.p}` : '');
     $('boardList').innerHTML = b.top.length ? b.top.map((x) => `<li class="${x.me ? 'me' : ''}">
-        <span class="r">${x.r}</span><span class="n">${esc(x.n)}</span><span class="w">vague ${x.w}</span><span class="s">${x.s.toLocaleString('fr-FR')}</span>
-      </li>`).join('') : '<li class="empty">Personne encore : sois le premier !</li>';
+        <span class="r">${x.r}</span><span class="n">${esc(x.n)}</span><span class="w">vague ${x.w}${team(x)}</span><span class="s">${x.s.toLocaleString('fr-FR')}</span>
+      </li>`).join('') : `<li class="empty">${boardMode === 'multi' ? 'Aucune partie à plusieurs encore : invite tes amis !' : 'Personne encore : sois le premier !'}</li>`;
     $('boardMe').textContent = b.me
       ? (b.me.r > b.top.length ? `Toi : ${b.me.r}e avec ${b.me.s.toLocaleString('fr-FR')} points` : '')
       : 'Termine une partie pour entrer dans le classement.';
   }
-  async function openBoard() {
-    boardData = null;
+  async function loadBoard() {
+    const mode = boardMode;
+    boardData = boardCache[mode] || null;
     renderBoard();
-    $('boardModal').classList.remove('hidden');
+    if (boardData) return;
+    let data;
     try {
-      const r = await fetch(`/api/leaderboard?code=${encodeURIComponent(profile.code)}`);
-      boardData = await r.json();
-    } catch { boardData = { day: { top: [], me: null }, all: { top: [], me: null } }; }
-    renderBoard();
+      const r = await fetch(`/api/leaderboard?mode=${mode}&code=${encodeURIComponent(profile.code)}`);
+      data = await r.json();
+    } catch { data = { day: { top: [], me: null }, all: { top: [], me: null } }; }
+    boardCache[mode] = data;
+    if (boardMode === mode) { boardData = data; renderBoard(); }
+  }
+  function openBoard() {
+    for (const k in boardCache) delete boardCache[k]; // toujours frais à l'ouverture
+    boardMode = lastMode === 'multi' ? 'multi' : 'solo';
+    $('boardModal').classList.remove('hidden');
+    loadBoard();
   }
   $('openBoard').onclick = openBoard;
   $('boardDay').onclick = () => { boardTab = 'day'; renderBoard(); };
   $('boardAll').onclick = () => { boardTab = 'all'; renderBoard(); };
+  $('boardSolo').onclick = () => { boardMode = 'solo'; loadBoard(); };
+  $('boardMulti').onclick = () => { boardMode = 'multi'; loadBoard(); };
   $('closeBoard').onclick = () => $('boardModal').classList.add('hidden');
 
   // ---------- Connexion Google ----------

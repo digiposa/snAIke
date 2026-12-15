@@ -227,10 +227,15 @@
   <div id="boardModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="boardTitle">
     <div class="panel wide">
       <h2 id="boardTitle">Classement</h2>
-      <div class="seg" role="tablist">
+      <div class="seg boardMode" role="tablist" aria-label="Mode de jeu">
+        <button id="boardSolo" type="button" class="active" role="tab">Solo</button>
+        <button id="boardMulti" type="button" role="tab">Multi</button>
+      </div>
+      <div class="seg" role="tablist" aria-label="Période">
         <button id="boardDay" type="button" class="active" role="tab">Aujourd'hui</button>
         <button id="boardAll" type="button" role="tab">Depuis toujours</button>
       </div>
+      <p id="boardHint" class="hint boardHint"></p>
       <ol id="boardList" class="board"></ol>
       <p id="boardMe" class="hint"></p>
       <button id="closeBoard" type="button" class="btn primary">Retour</button>

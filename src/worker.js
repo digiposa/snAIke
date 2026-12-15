@@ -80,7 +80,8 @@ async function api(request, env, url) {
   }
   if (url.pathname === '/api/leaderboard' && request.method === 'GET') {
     const code = P.cleanCode(url.searchParams.get('code')) || '';
-    return json(await boardCall(env, `/view?code=${encodeURIComponent(code)}`));
+    const mode = url.searchParams.get('mode') === 'multi' ? 'multi' : 'solo';
+    return json(await boardCall(env, `/view?mode=${mode}&code=${encodeURIComponent(code)}`));
   }
   if (url.pathname === '/api/google' && request.method === 'POST') {
     // Connexion Google : relie le compte au profil actuel, ou recharge le profil déjà relié
@@ -216,27 +217,47 @@ export class Profile extends DurableObject {
 // ---------- Classement (une seule instance) ----------
 
 export class Leaderboard extends DurableObject {
+  // Clés : « all » et « day:AAAA-MM-JJ » pour le solo (historique), « multi:all » et « multi:day:… » pour le multi
+  async lists(mode, day) {
+    const pre = mode === 'multi' ? 'multi:' : '';
+    return {
+      pre,
+      all: (await this.ctx.storage.get(`${pre}all`)) || [],
+      today: (await this.ctx.storage.get(`${pre}day:${day}`)) || [],
+    };
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const day = P.dayKey();
-    const all = (await this.ctx.storage.get('all')) || [];
-    const today = (await this.ctx.storage.get(`day:${day}`)) || [];
     if (url.pathname === '/submit') {
       const e = await request.json();
-      await this.ctx.storage.put('all', LB.submit(all, e));
-      await this.ctx.storage.put(`day:${day}`, LB.submit(today, e));
-      const yesterday = new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 10);
-      await this.ctx.storage.delete(`day:${yesterday}`); // ménage : ne garde qu'aujourd'hui et hier
+      const { m, ...entry } = e;
+      const { pre, all, today } = await this.lists(m, day);
+      await this.ctx.storage.put(`${pre}all`, LB.submit(all, entry));
+      await this.ctx.storage.put(`${pre}day:${day}`, LB.submit(today, entry));
+      const old = new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 10);
+      await this.ctx.storage.delete(`${pre}day:${old}`); // ménage : ne garde qu'aujourd'hui et hier
       return json({ ok: true });
     }
     if (url.pathname === '/remove') {
       const { c } = await request.json();
-      await this.ctx.storage.put('all', LB.remove(all, c));
-      await this.ctx.storage.put(`day:${day}`, LB.remove(today, c));
+      for (const m of ['solo', 'multi']) {
+        const { pre, all, today } = await this.lists(m, day);
+        await this.ctx.storage.put(`${pre}all`, LB.remove(all, c));
+        await this.ctx.storage.put(`${pre}day:${day}`, LB.remove(today, c));
+      }
       return json({ ok: true });
     }
-    if (url.pathname === '/admin') return json({ day: LB.adminView(today), all: LB.adminView(all) });
+    if (url.pathname === '/admin') {
+      const solo = await this.lists('solo', day), multi = await this.lists('multi', day);
+      return json({
+        day: LB.adminView(solo.today), all: LB.adminView(solo.all),
+        multi: { day: LB.adminView(multi.today), all: LB.adminView(multi.all) },
+      });
+    }
     const code = url.searchParams.get('code') || '';
+    const { all, today } = await this.lists(url.searchParams.get('mode'), day);
     return json({ day: LB.view(today, code), all: LB.view(all, code) });
   }
 }
@@ -350,6 +371,7 @@ export class Room extends DurableObject {
         const pr = r.data.profile;
         await boardCall(this.env, '/submit', {
           c: conn.profile, n: pr.displayName, s: stats.score, w: stats.bestWave, k: pr.equip.skin,
+          m: LB.modeOf(stats.team), p: stats.team,
         });
       }
     } catch { /* joueur parti ou profil indisponible */ }
