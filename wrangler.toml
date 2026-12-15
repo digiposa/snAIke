@@ -16,3 +16,12 @@ class_name = "Room"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+# Profils des joueurs (méta-progression) : un Durable Object par code joueur
+[[durable_objects.bindings]]
+name = "PROFILES"
+class_name = "Profile"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Profile"]

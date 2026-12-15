@@ -290,7 +290,7 @@ test('foncer dans le corps (pas la tête) d’un plus petit le coupe : il survit
   assert.ok(bot.parts.length < before && bot.mass < botMass, 'le bot est plus court');
   const chunks = g.food.filter((f) => f.k !== undefined);
   assert.ok(chunks.length >= 2, 'des boules sont apparues');
-  assert.ok(chunks.every((f) => f.k === 0 && f.h === 10 && f.r >= 14), 'aux couleurs du bot');
+  assert.ok(chunks.every((f) => f.k === 0 && f.h === 10 && f.r >= 14), 'aux couleurs du bot (skin classique, sans variante)');
 });
 
 test('se faire couper ne tue jamais, même très près de la tête', () => {
@@ -320,18 +320,25 @@ test('des bots rôdeurs peuplent la carte sans empêcher de finir une vague', ()
   assert.strictEqual(g.phase, 'break', 'vague terminée malgré les rôdeurs');
 });
 
-test('les bots ne grossissent pas au-delà du plafond de leur vague (sauf le Léviathan)', () => {
+test('les bots grossissent de moins en moins vite près de leur taille visée (sauf le Léviathan)', () => {
   const g = new Game(seeded(21));
   g.ambientTarget = 0;
   g.phaseEnd = Infinity;
   g.think = () => {};
-  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 500, x: 0, y: -1000, angle: 0 });
-  const boss = new Snake(g.nextId++, { name: 'Léviathan', hue: 0, isBot: true, mass: 500, x: 0, y: 1000, angle: 0 });
+  const cap = C.BOT_CAP + g.wave * C.BOT_CAP_WAVE;
+  const small = new Snake(g.nextId++, { name: 'Petit', hue: 0, isBot: true, mass: cap * 0.3, x: 0, y: -1000, angle: 0 });
+  const big = new Snake(g.nextId++, { name: 'Gros', hue: 0, isBot: true, mass: cap * 1.2, x: 0, y: 0, angle: 0 });
+  const boss = new Snake(g.nextId++, { name: 'Léviathan', hue: 0, isBot: true, mass: cap * 3, x: 0, y: 1000, angle: 0 });
   boss.boss = true;
-  g.snakes.set(bot.id, bot); g.snakes.set(boss.id, boss);
+  assert.strictEqual(g.growth(small), 1, 'un petit bot grandit normalement');
+  assert.ok(g.growth(big) > 0.05 && g.growth(big) < 0.5, 'un gros bot grandit lentement, mais grandit');
+  assert.strictEqual(g.growth(boss), 1, 'le Léviathan grandit normalement');
+  g.snakes.set(big.id, big);
+  g.food.length = 0;
+  const m = big.mass;
+  g.spawnFood(big.head.x + 5, big.head.y, 10);
   g.step(DT);
-  assert.strictEqual(bot.mass, C.BOT_CAP + g.wave * C.BOT_CAP_WAVE);
-  assert.ok(boss.mass >= 499);
+  assert.ok(big.mass > m && big.mass < m + 10, 'il mange et grandit un peu, sans être bloqué');
 });
 
 test('un joueur fait demi-tour quasi instantanément, même gros ; les bots tournent moins vite', () => {
@@ -348,4 +355,28 @@ test('un joueur fait demi-tour quasi instantanément, même gros ; les bots tour
   g.think = () => {};
   for (let i = 0; i < Math.ceil(C.TICK_HZ * 0.2); i++) g.step(DT);
   assert.ok(Math.abs(bot.angle) < Math.PI * 0.6, 'le bot met plus longtemps');
+});
+
+test('améliorations du profil appliquées au serpent, statistiques de partie collectées', () => {
+  const g = new Game(seeded(23));
+  g.ambientTarget = 0;
+  g.phaseEnd = Infinity;
+  g.think = () => {};
+  const pl = g.addPlayer('A', 'dragon', { variant: 'ice', perks: { startMass: 9, bonusDur: 1.5, magnetR: 1.2 } });
+  const s = g.snakes.get(pl.snakeId);
+  assert.strictEqual(s.mass, C.START_MASS + 9);
+  assert.strictEqual(s.magnetR, C.MAGNET_R * 1.2);
+  s.ghostUntil = 0;
+  s.parts.forEach((p, i) => { p.x = -i * 5; p.y = 0; });
+  s.angle = s.targetAngle = 0;
+  g.nextPowerup = Infinity;
+  g.powerups = [{ id: 997, k: 0, x: 30, y: 0, until: Infinity }];
+  g.step(DT);
+  assert.ok(Math.abs(s.fx[0] - g.time - POWERUPS[0].dur * 1.5) < 0.1, 'bonus prolongé de 50 %');
+  const st = g.takeStats(pl.id);
+  assert.strictEqual(st.pickups, 1);
+  assert.ok(st.maxLen >= C.START_MASS + 9);
+  assert.strictEqual(g.takeStats(pl.id).pickups, 0, 'remis à zéro après lecture');
+  const snap = g.snapshotFor(pl.id, []);
+  assert.strictEqual(snap.snakes.find((x) => x.i === s.id).v, 1, 'variante transmise (glace = 1)');
 });

@@ -27,6 +27,19 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 - **Finir une vague rend une vie** (max 9) et donne un bonus. Toutes les 5 vagues, un *Léviathan* apparaît.
 - Plus de vies et plus personne en vie : l'équipe a perdu, une nouvelle partie démarre automatiquement.
 
+## Progression
+
+- **Pièces et XP** gagnés à chaque partie (vague atteinte, serpents mangés et coupés, bonus,
+  longueur max), calculés par le serveur. Chaque niveau donne 50 pièces.
+- **Boutique** : skins Dragon et Robot (400 pièces), variantes de couleur (dragon de glace / des
+  ombres, robot doré / néon), et 3 améliorations à 5 niveaux (longueur de départ, durée des
+  bonus, rayon de l'aimant).
+- **Missions du jour** : 3 objectifs par jour, récompensés en pièces.
+- **Code joueur** (ex. `NAJA-D2D63A`), visible dans les options : il permet de retrouver sa
+  progression sur un autre appareil. Pas de compte ni de mot de passe.
+- Stockage : un Durable Object `Profile` par code sur Cloudflare ; `data/profiles.json` avec
+  `npm start`. Règles dans `src/progress.js` (partagé serveur / client, testé).
+
 ## Commandes
 
 | Action | Souris / clavier | Mobile |

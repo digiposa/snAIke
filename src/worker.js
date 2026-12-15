@@ -2,9 +2,11 @@
 // - Les fichiers de public/ sont intégrés au Worker au build (scripts/build-assets.js).
 // - /ws?room=CODE ouvre une WebSocket vers le Durable Object de la salle CODE :
 //   une instance de Room = une salle = une simulation Game.
+// - /api/profile… : profils de joueurs (méta-progression), un Durable Object Profile par code joueur.
 
 import { DurableObject } from 'cloudflare:workers';
 import { Game, C } from './game.js';
+import * as P from './progress.js';
 import ASSETS from './assets.gen.js';
 
 const SEND_EVERY = 2; // 30 Hz de simulation, 15 Hz d'envoi
@@ -25,6 +27,41 @@ function cleanName(name) {
   return n || 'Serpent' + Math.floor(Math.random() * 1000);
 }
 
+const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const profileStub = (env, code) => env.PROFILES.get(env.PROFILES.idFromName(code));
+// Appel interne à un profil (le Durable Object n'est joignable que par le Worker et les salles)
+async function profileCall(env, code, path, body) {
+  const res = await profileStub(env, code).fetch(`https://profile${path}`, {
+    method: body ? 'POST' : 'GET',
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, data: await res.json() };
+}
+
+async function api(request, env, url) {
+  if (url.pathname === '/api/profile/new' && request.method === 'POST') {
+    const code = P.newCode();
+    const r = await profileCall(env, code, '/init', { code });
+    return json(r.data, r.status);
+  }
+  if (url.pathname === '/api/profile' && request.method === 'GET') {
+    const code = P.cleanCode(url.searchParams.get('code'));
+    if (!code) return json({ error: 'Code joueur invalide' }, 400);
+    const r = await profileCall(env, code, '/view');
+    return json(r.data, r.status);
+  }
+  if (url.pathname === '/api/profile/action' && request.method === 'POST') {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: 'Requête invalide' }, 400); }
+    const code = P.cleanCode(body && body.code);
+    if (!code) return json({ error: 'Code joueur invalide' }, 400);
+    if (!['buy', 'upgrade', 'equip'].includes(body.op)) return json({ error: 'Action inconnue' }, 400);
+    const r = await profileCall(env, code, '/action', { op: body.op, item: body.item, id: body.id, skin: body.skin, variant: body.variant });
+    return json(r.data, r.status);
+  }
+  return json({ error: 'Introuvable' }, 404);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -38,6 +75,7 @@ export default {
       fwd.headers.set('X-Room-Code', code);
       return stub.fetch(fwd);
     }
+    if (url.pathname.startsWith('/api/')) return api(request, env, url);
     if (url.pathname === '/health') {
       return Response.json({ ok: true });
     }
@@ -49,12 +87,48 @@ export default {
   },
 };
 
+// ---------- Profil d'un joueur ----------
+
+export class Profile extends DurableObject {
+  async fetch(request) {
+    const url = new URL(request.url);
+    const body = request.method === 'POST' ? await request.json() : null;
+    let p = await this.ctx.storage.get('p');
+    if (url.pathname === '/init') {
+      if (!p) { p = P.newProfile(body.code); await this.ctx.storage.put('p', p); }
+      return json(P.publicView(p));
+    }
+    if (!p) return json({ error: 'Code joueur inconnu' }, 404);
+    if (url.pathname === '/view') {
+      const view = P.publicView(p); // peut renouveler les missions du jour
+      await this.ctx.storage.put('p', p);
+      return json(view);
+    }
+    if (url.pathname === '/action') {
+      const r = body.op === 'buy' ? P.buy(p, String(body.item || ''))
+        : body.op === 'upgrade' ? P.upgrade(p, String(body.id || ''))
+          : P.equip(p, String(body.skin || ''), String(body.variant || ''));
+      if (r.ok) await this.ctx.storage.put('p', p);
+      return json({ ...r, profile: P.publicView(p) }, r.ok ? 200 : 400);
+    }
+    if (url.pathname === '/credit') { // appelé seulement par une salle de jeu
+      const out = P.credit(p, body.stats);
+      await this.ctx.storage.put('p', p);
+      return json({ ...out, profile: P.publicView(p) });
+    }
+    return json({ error: 'Introuvable' }, 404);
+  }
+}
+
+// ---------- Salle de jeu ----------
+
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.env = env;
     this.code = '';
     this.game = null;
-    this.clients = new Set(); // { ws, pid }
+    this.clients = new Set(); // { ws, pid, profile }
     this.loop = null;
     this.paused = false; // pause possible seulement quand un seul joueur est dans la salle (solo)
   }
@@ -63,22 +137,35 @@ export class Room extends DurableObject {
     this.code = request.headers.get('X-Room-Code') || this.code || randomCode();
     const { 0: client, 1: server } = new WebSocketPair();
     server.accept();
-    const conn = { ws: server, pid: 0 };
+    const conn = { ws: server, pid: 0, profile: null, joining: false };
 
-    server.addEventListener('message', (e) => {
+    server.addEventListener('message', async (e) => {
       if (typeof e.data !== 'string' || e.data.length > 1024) return;
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }
       if (!msg || typeof msg !== 'object') return;
 
-      if (msg.t === 'join' && !conn.pid) {
+      if (msg.t === 'join' && !conn.pid && !conn.joining) {
+        conn.joining = true;
+        // Profil du joueur : skins possédés et améliorations
+        let profile = null;
+        const pcode = P.cleanCode(msg.code);
+        if (pcode) {
+          try {
+            const r = await profileCall(this.env, pcode, '/view');
+            if (r.status === 200) { profile = r.data; conn.profile = pcode; }
+          } catch { /* profil indisponible : on joue sans progression */ }
+        }
         if (!this.game) this.game = new Game();
         if (this.game.players.size >= C.MAX_PLAYERS) {
           server.send(JSON.stringify({ t: 'error', msg: `La salle ${this.code} est pleine (${C.MAX_PLAYERS} joueurs max).` }));
           server.close(1000, 'full');
           return;
         }
-        const pl = this.game.addPlayer(cleanName(msg.name), msg.skin);
+        const look = P.allowedSkin(profile, msg.skin, msg.variant);
+        const pl = this.game.addPlayer(cleanName(msg.name), look.skin, {
+          variant: look.variant, perks: profile ? P.perksOf(profile) : undefined,
+        });
         conn.pid = pl.id;
         this.clients.add(conn);
         this.paused = false; // quelqu'un arrive : on reprend
@@ -95,6 +182,7 @@ export class Room extends DurableObject {
 
     const leave = () => {
       if (!this.clients.has(conn)) return;
+      this.credit(conn); // ce qui a été fait depuis la dernière fin de partie compte aussi
       this.clients.delete(conn);
       this.game.removePlayer(conn.pid);
       if (this.clients.size === 0) this.stopLoop();
@@ -103,6 +191,17 @@ export class Room extends DurableObject {
     server.addEventListener('error', leave);
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // Crédite au profil ce que le joueur a fait (calculé ici, côté serveur), et lui envoie le résumé
+  async credit(conn) {
+    if (!conn.profile || !this.game) return;
+    const stats = this.game.takeStats(conn.pid);
+    if (!stats || !stats.maxLen) return;
+    try {
+      const r = await profileCall(this.env, conn.profile, '/credit', { stats });
+      if (r.status === 200) conn.ws.send(JSON.stringify({ t: 'reward', ...r.data }));
+    } catch { /* joueur parti ou profil indisponible */ }
   }
 
   startLoop() {
@@ -122,6 +221,7 @@ export class Room extends DurableObject {
         g.step(DT);
         if (g.tick % SEND_EVERY !== 0) continue;
         const events = g.takeEvents();
+        if (events.some((e) => e.k === 'over')) for (const c of this.clients) this.credit(c); // fin de partie
         for (const c of this.clients) {
           const snap = g.snapshotFor(c.pid, events);
           if (!snap) continue;

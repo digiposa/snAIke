@@ -16,6 +16,8 @@
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.6L13.5 2z" fill="currentColor"/></symbol>
  <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M5 4h4.5v8a2.5 2.5 0 0 0 5 0V4H19v8a7 7 0 0 1-14 0V4z" fill="currentColor"/><path d="M5 4h4.5v3H5zM14.5 4H19v3h-4.5z" fill="#fff"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5 4 5.5v5.8c0 5 3.4 8.9 8 10.2 4.6-1.3 8-5.2 8-10.2V5.5l-8-3z" fill="currentColor"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#ffc23d" stroke="#8a5a00" stroke-width="1.6"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="#c98a12" stroke-width="1.6"/><path d="M12 8.5v7" stroke="#8a5a00" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.4"/></symbol>
     <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="8.5" cy="8.5" r="1.6" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
@@ -34,6 +36,7 @@
       <div id="modes" class="stack">
         <button id="playSolo" type="button" class="btn primary xl">Jouer en solo</button>
         <button id="tabMulti" type="button" class="btn secondary">Multijoueur</button>
+        <button id="openShop" type="button" class="btn secondary"><svg><use href="#i-coin"/></svg>Boutique</button>
         <button id="openOptions" type="button" class="btn ghost"><svg><use href="#i-gear"/></svg>Options</button>
       </div>
 
@@ -53,6 +56,17 @@
       </div>
 
       <p id="menuError" class="error" role="alert"></p>
+    </section>
+
+    <section id="profileCard" class="profileCard" aria-label="Progression">
+      <div class="pcTop">
+        <div class="lvl"><span>Niv.</span><b id="pLevel">1</b></div>
+        <div class="xp"><div class="xpBar"><i id="pXpFill"></i></div><span id="pXpText"></span></div>
+        <div class="coins"><svg><use href="#i-coin"/></svg><b id="pCoins">0</b></div>
+      </div>
+      <h2 class="pcTitle">Missions du jour</h2>
+      <ul id="pMissions" class="missions"></ul>
+      <p id="pNote" class="hint"></p>
     </section>
 
     <section class="skinDock" aria-label="Choix du serpent">
@@ -104,6 +118,7 @@
     <div id="stick" class="hidden" aria-hidden="true"><div id="knob"></div></div>
     <div id="touchHint" class="hidden"><div class="hand"></div>Pose le doigt n'importe où<br>et glisse pour diriger</div>
     <div id="toast"></div>
+    <div id="rewards" class="hidden" aria-live="polite"></div>
   </div>
 
   <!-- Menu en jeu -->
@@ -116,6 +131,24 @@
         <button id="pauseOptions" type="button" class="btn secondary"><svg><use href="#i-gear"/></svg>Options</button>
         <button id="quit" type="button" class="btn danger">Quitter la partie</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Boutique -->
+  <div id="shop" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
+    <div class="panel wide">
+      <div class="shopHead">
+        <h2 id="shopTitle">Boutique</h2>
+        <div class="coins big"><svg><use href="#i-coin"/></svg><b id="shopCoins">0</b></div>
+      </div>
+      <div class="seg" role="tablist">
+        <button id="shopTabSkins" type="button" class="active" role="tab">Skins</button>
+        <button id="shopTabUps" type="button" role="tab">Améliorations</button>
+      </div>
+      <div id="shopSkins" class="shopGrid"></div>
+      <div id="shopUps" class="ups hidden"></div>
+      <p id="shopError" class="error" role="alert"></p>
+      <button id="closeShop" type="button" class="btn primary">Retour</button>
     </div>
   </div>
 
@@ -151,6 +184,19 @@
       <label class="toggle"><span>Afficher les FPS</span><input id="optFps" type="checkbox"></label>
       <label class="toggle"><span>Afficher la minimap</span><input id="optMinimap" type="checkbox"></label>
       <label class="toggle"><span>Afficher les noms</span><input id="optNames" type="checkbox"></label>
+      <div class="optGroup">
+        <div class="optLabel">Code joueur</div>
+        <p class="hint left">Garde ce code : il permet de retrouver ta progression sur un autre appareil.</p>
+        <div class="row">
+          <div id="myCode" class="codeBox">…</div>
+          <button id="copyCode" type="button" class="btn square" aria-label="Copier le code"><svg><use href="#i-link"/></svg></button>
+        </div>
+        <div class="row">
+          <input id="otherCode" maxlength="16" placeholder="DRAGON-XXXXXX" autocomplete="off">
+          <button id="useCode" type="button" class="btn secondary">Charger</button>
+        </div>
+        <p id="codeMsg" class="hint left"></p>
+      </div>
       <button id="fullscreen" type="button" class="btn secondary">Plein écran</button>
       <button id="closeOptions" type="button" class="btn primary">Retour</button>
     </div>

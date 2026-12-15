@@ -123,7 +123,7 @@ export function makeSnakeFx() {
         shield.position.y = y0;
       }
       magnet.visible = !!(f & 2);
-      if (magnet.visible) magnet.rotation.y = -now / 900;
+      if (magnet.visible) { magnet.rotation.y = -now / 900; magnet.scale.setScalar(s.mr || MAGNET_R); } // rayon amélioré
     },
   };
 }

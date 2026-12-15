@@ -78,3 +78,29 @@ export function outlineGroup(group, thickness = 0.06, minScale = 0.3) {
     mesh.add(o);
   }
 }
+
+// Variante de couleur : on garde la luminosité de la texture (détails des écailles, des plaques)
+// et on la colore avec la teinte voulue. strength : 0 = couleurs d'origine, 1 = entièrement teinté.
+const colorized = new Map();
+export function colorize(mat, tint, strength = 0.8) {
+  if (!tint) return mat;
+  const key = `${mat.uuid}:${tint}:${strength}`;
+  let m = colorized.get(key);
+  if (m) return m;
+  m = mat.clone();
+  const base = mat.onBeforeCompile;
+  // La teinte est donnée en sRGB (comme dans un éditeur d'image) ; le shader calcule en linéaire
+  const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+  const r = lin(((tint >> 16) & 255) / 255), g = lin(((tint >> 8) & 255) / 255), b = lin((tint & 255) / 255);
+  const vec = `vec3(${r.toFixed(3)}, ${g.toFixed(3)}, ${b.toFixed(3)})`;
+  m.onBeforeCompile = (shader, renderer) => {
+    if (base) base.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      { float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${vec} * clamp(lum * 3.2, 0.0, 1.4), ${strength.toFixed(2)}); }`);
+  };
+  const baseKey = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
+  m.customProgramCacheKey = () => `${baseKey}-tint-${tint}-${strength}`;
+  colorized.set(key, m);
+  return m;
+}

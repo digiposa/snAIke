@@ -1,0 +1,231 @@
+'use strict';
+
+// Méta-progression : pièces, niveaux, boutique, améliorations, missions du jour.
+// Module partagé : le serveur (Cloudflare ou Node) l'utilise pour faire foi, le client pour afficher.
+// Toutes les fonctions sont pures : elles prennent un profil et renvoient le profil modifié.
+
+const SKIN_ORDER = ['classic', 'dragon', 'robot'];
+
+// Variantes de couleur : teinte multipliée par la texture du modèle
+const CATALOG = {
+  skins: {
+    classic: { name: 'Classique', price: 0, variants: [] },
+    dragon: {
+      name: 'Dragon', price: 400,
+      variants: [
+        { id: 'ice', name: 'Dragon de glace', price: 200, tint: 0x5cc8ff, strength: 0.9 },
+        { id: 'shadow', name: 'Dragon des ombres', price: 250, tint: 0x8a5cff, strength: 0.85 },
+      ],
+    },
+    robot: {
+      name: 'Robot', price: 400,
+      variants: [
+        { id: 'gold', name: 'Robot doré', price: 200, tint: 0xffb21e, strength: 0.85 },
+        { id: 'neon', name: 'Robot néon', price: 250, tint: 0x3dff7a, strength: 0.8 },
+      ],
+    },
+  },
+};
+
+const UPGRADES = [
+  { id: 'start', name: 'Longueur de départ', desc: '+3 de longueur au départ', per: 3, max: 5, cost: [100, 200, 350, 550, 800] },
+  { id: 'bonus', name: 'Durée des bonus', desc: 'Turbo, Aimant et Bouclier durent 10 % de plus', per: 0.1, max: 5, cost: [120, 240, 400, 600, 850] },
+  { id: 'magnet', name: "Rayon de l'aimant", desc: "L'aimant attire de 10 % plus loin", per: 0.1, max: 5, cost: [100, 200, 350, 550, 800] },
+];
+
+// Missions du jour : 3 tirées chaque jour dans cette liste (objectif cumulé sur la journée)
+const MISSIONS = [
+  { id: 'eat', text: 'Mange {n} serpents', stat: 'eats', goal: [3, 5, 8], reward: [60, 90, 130] },
+  { id: 'cut', text: 'Coupe {n} serpents', stat: 'cuts', goal: [4, 8, 12], reward: [60, 90, 130] },
+  { id: 'wave', text: 'Atteins la vague {n}', stat: 'bestWave', max: true, goal: [3, 5, 7], reward: [60, 100, 150] },
+  { id: 'bonus', text: 'Ramasse {n} bonus', stat: 'pickups', goal: [5, 10, 15], reward: [50, 80, 110] },
+  { id: 'length', text: 'Atteins {n} de longueur', stat: 'maxLen', max: true, goal: [80, 120, 160], reward: [60, 100, 140] },
+  { id: 'games', text: 'Joue {n} parties', stat: 'games', goal: [2, 3, 5], reward: [40, 60, 90] },
+];
+
+const LEVEL_COINS = 50; // pièces offertes à chaque niveau gagné
+
+function xpForLevel(level) { return 100 + (level - 1) * 50; } // XP pour passer du niveau level au suivant
+
+function newProfile(code) {
+  return {
+    v: 1, code, coins: 0, xp: 0, level: 1,
+    owned: { classic: true }, // skins et variantes possédés : 'dragon', 'dragon:ice'…
+    equip: { skin: 'classic', variant: '' },
+    up: { start: 0, bonus: 0, magnet: 0 },
+    day: '', missions: [], // missions du jour : { id, tier, progress, done }
+    stats: { games: 0, eats: 0, cuts: 0, pickups: 0, bestWave: 0, maxLen: 0 },
+  };
+}
+
+// Petit générateur déterministe : mêmes missions pour un joueur donné un jour donné
+function hash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+function dayKey(date = new Date()) { return date.toISOString().slice(0, 10); } // jour UTC
+
+function refreshMissions(p, today = dayKey()) {
+  if (p.day === today && p.missions.length) return p;
+  let h = hash(p.code + today);
+  const pool = MISSIONS.map((m) => m.id);
+  const picks = [];
+  while (picks.length < 3 && pool.length) {
+    const i = h % pool.length;
+    picks.push(pool.splice(i, 1)[0]);
+    h = Math.imul(h ^ (h >>> 13), 2654435761) >>> 0;
+  }
+  p.day = today;
+  p.missions = picks.map((id, i) => ({ id, tier: (hash(id + today + p.code) + i) % 3, progress: 0, done: false }));
+  return p;
+}
+
+function missionInfo(m) {
+  const def = MISSIONS.find((d) => d.id === m.id);
+  const goal = def.goal[m.tier];
+  return { ...m, text: def.text.replace('{n}', goal), goal, reward: def.reward[m.tier] };
+}
+
+// Pièces et XP gagnés pour une partie, d'après ce qui s'y est passé (calculé par le serveur)
+function rewardsFor(st) {
+  const coins = Math.max(0, Math.floor(
+    5 + st.bestWave * 8 + st.eats * 6 + st.cuts * 3 + st.pickups * 2 + st.maxLen / 10,
+  ));
+  return { coins, xp: Math.floor(coins * 1.5) };
+}
+
+// Crédite une partie : pièces, XP (et niveaux), statistiques, missions. Renvoie le résumé.
+function credit(p, st, today = dayKey()) {
+  refreshMissions(p, today);
+  const r = rewardsFor(st);
+  const out = { coins: r.coins, xp: r.xp, levels: 0, missions: [] };
+  p.coins += r.coins;
+  p.xp += r.xp;
+  while (p.xp >= xpForLevel(p.level)) {
+    p.xp -= xpForLevel(p.level);
+    p.level++;
+    p.coins += LEVEL_COINS;
+    out.levels++;
+    out.coins += LEVEL_COINS;
+  }
+  const s = p.stats;
+  s.games++;
+  s.eats += st.eats; s.cuts += st.cuts; s.pickups += st.pickups;
+  s.bestWave = Math.max(s.bestWave, st.bestWave);
+  s.maxLen = Math.max(s.maxLen, st.maxLen);
+  const day = { ...st, games: 1 };
+  for (const m of p.missions) {
+    if (m.done) continue;
+    const def = MISSIONS.find((d) => d.id === m.id);
+    const v = day[def.stat] || 0;
+    m.progress = def.max ? Math.max(m.progress, v) : m.progress + v;
+    const info = missionInfo(m);
+    if (m.progress >= info.goal) {
+      m.progress = info.goal;
+      m.done = true;
+      p.coins += info.reward;
+      out.coins += info.reward;
+      out.missions.push({ text: info.text, reward: info.reward });
+    }
+  }
+  return out;
+}
+
+// ---------- Boutique ----------
+
+function itemPrice(item) {
+  const [skin, variant] = item.split(':');
+  const def = CATALOG.skins[skin];
+  if (!def) return null;
+  if (!variant) return def.price;
+  const v = def.variants.find((x) => x.id === variant);
+  return v ? v.price : null;
+}
+
+function buy(p, item) {
+  const price = itemPrice(item);
+  if (price === null) return { ok: false, error: 'Article inconnu' };
+  if (p.owned[item]) return { ok: false, error: 'Déjà possédé' };
+  const [skin, variant] = item.split(':');
+  if (variant && !p.owned[skin]) return { ok: false, error: `Il faut d'abord le skin ${CATALOG.skins[skin].name}` };
+  if (p.coins < price) return { ok: false, error: 'Pas assez de pièces' };
+  p.coins -= price;
+  p.owned[item] = true;
+  equip(p, skin, variant || '');
+  return { ok: true };
+}
+
+function upgrade(p, id) {
+  const def = UPGRADES.find((u) => u.id === id);
+  if (!def) return { ok: false, error: 'Amélioration inconnue' };
+  const lvl = p.up[id] || 0;
+  if (lvl >= def.max) return { ok: false, error: 'Niveau maximum atteint' };
+  const cost = def.cost[lvl];
+  if (p.coins < cost) return { ok: false, error: 'Pas assez de pièces' };
+  p.coins -= cost;
+  p.up[id] = lvl + 1;
+  return { ok: true };
+}
+
+function equip(p, skin, variant = '') {
+  if (!p.owned[skin]) return { ok: false, error: 'Skin non débloqué' };
+  if (variant && !p.owned[`${skin}:${variant}`]) return { ok: false, error: 'Variante non débloquée' };
+  p.equip = { skin, variant: variant || '' };
+  return { ok: true };
+}
+
+// Ce que le serveur de jeu applique au serpent du joueur
+function perksOf(p) {
+  const u = p.up || {};
+  return {
+    startMass: (u.start || 0) * UPGRADES[0].per,
+    bonusDur: 1 + (u.bonus || 0) * UPGRADES[1].per,
+    magnetR: 1 + (u.magnet || 0) * UPGRADES[2].per,
+  };
+}
+
+// Skin réellement autorisé (on ne joue qu'avec ce qu'on possède)
+function allowedSkin(p, skin, variant) {
+  if (!p) return { skin: skin === 'classic' ? 'classic' : 'classic', variant: '' };
+  if (!p.owned[skin]) return { skin: 'classic', variant: '' };
+  if (variant && !p.owned[`${skin}:${variant}`]) return { skin, variant: '' };
+  return { skin, variant: variant || '' };
+}
+
+// Index de variante (0 = aucune) pour l'envoyer en petit dans les instantanés
+function variantIndex(skin, variant) {
+  const def = CATALOG.skins[skin];
+  if (!def || !variant) return 0;
+  return def.variants.findIndex((v) => v.id === variant) + 1;
+}
+
+// Profil tel qu'on l'envoie au client (missions détaillées, niveau suivant)
+function publicView(p, today = dayKey()) {
+  refreshMissions(p, today);
+  return {
+    code: p.code, coins: p.coins, xp: p.xp, level: p.level, next: xpForLevel(p.level),
+    owned: p.owned, equip: p.equip, up: p.up, stats: p.stats,
+    missions: p.missions.map(missionInfo),
+  };
+}
+
+// Code joueur : un mot + 6 caractères faciles à lire (pas de 0/O ni 1/I)
+const WORDS = ['DRAGON', 'ROBOT', 'COBRA', 'VIPERE', 'PYTHON', 'MAMBA', 'BOA', 'NAJA', 'KRAIT', 'TAIPAN'];
+const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newCode(rand = Math.random) {
+  let s = '';
+  for (let i = 0; i < 6; i++) s += CHARS[Math.floor(rand() * CHARS.length)];
+  return `${WORDS[Math.floor(rand() * WORDS.length)]}-${s}`;
+}
+function cleanCode(code) {
+  const c = String(code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20);
+  return /^[A-Z]{3,8}-[A-Z0-9]{6}$/.test(c) ? c : null;
+}
+
+module.exports = {
+  CATALOG, UPGRADES, MISSIONS, SKIN_ORDER, LEVEL_COINS,
+  newProfile, xpForLevel, rewardsFor, credit, refreshMissions, missionInfo, dayKey,
+  buy, upgrade, equip, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
+};

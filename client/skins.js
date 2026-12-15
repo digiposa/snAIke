@@ -14,7 +14,29 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ellipsoidNormals, firstMesh, loadGLB, splitBy, splitHead, tubeNormals } from './models.js';
-import { toon } from './toon.js';
+import { colorize, toon } from './toon.js';
+import { CATALOG } from '../src/progress.js';
+
+// Variantes de couleur (boutique) : teinte multipliée par la texture du modèle Tripo.
+// v = index de variante (0 = aucune), comme dans les instantanés du serveur.
+export function variantOf(skinId, v) {
+  const def = CATALOG.skins[skinId];
+  return v && def && def.variants[v - 1] ? def.variants[v - 1] : null;
+}
+export function tintFor(skinId, v) { const x = variantOf(skinId, v); return x ? x.tint : 0; }
+// Matériau recoloré pour une variante (partagé par tous les serpents de cette variante)
+export function variantMaterial(mat, skinId, v) {
+  const x = variantOf(skinId, v);
+  return x ? colorize(mat, x.tint, x.strength) : mat;
+}
+function tint(mat, color) {
+  if (!color) return mat;
+  for (const skinId of Object.keys(CATALOG.skins)) {
+    const x = CATALOG.skins[skinId].variants.find((y) => y.tint === color);
+    if (x) return colorize(mat, x.tint, x.strength);
+  }
+  return colorize(mat, color);
+}
 
 export const SKIN_LIST = [
   { id: 'classic', label: 'Classique' },
@@ -138,8 +160,8 @@ const wingGeo = new ShapeGeometry(wingShape).rotateX(Math.PI / 2); // l'envergur
 const WING_MAT = () => std('dw', { color: 0x7a0c0c, roughness: 0.8, side: DoubleSide });
 
 // Ailes posées sur le dos, juste derrière la tête ; renvoie l'animation de battement
-function addWings(g, wingMat, x, y) {
-  if (dragon.wingsModel) return addModelWings(g, dragon.wingsModel);
+function addWings(g, wingMat, x, y, tc = 0) {
+  if (dragon.wingsModel) return addModelWings(g, dragon.wingsModel, tc);
   const wings = [];
   for (const z of [-1, 1]) {
     const pivot = new Group();
@@ -157,7 +179,7 @@ function addWings(g, wingMat, x, y) {
   };
 }
 
-function addModelWings(g, W) {
+function addModelWings(g, W, tc = 0) {
   const { root, scale } = DRAGON_WINGS_GLB;
   const wrap = new Group(); // repère du modèle → repère de la tête (envergure sur les côtés)
   wrap.rotation.y = Math.PI / 2;
@@ -171,7 +193,7 @@ function addModelWings(g, W) {
     flap.position.set(side * root.x, root.y, 0);
     const tilt = new Group();
     tilt.rotation.x = 1.3; // os devant, membrane étalée derrière, bien visible de dessus
-    const m = new Mesh(geo, W.material);
+    const m = new Mesh(geo, tint(W.material, tc));
     m.position.set(-side * root.x, -root.y, 0);
     m.castShadow = true;
     tilt.add(m);
@@ -241,7 +263,7 @@ function prepareHead(gltf, cut) {
 
 // Monte une tête Tripo : repère du modèle (face vers +Z, sol à y = 0) → repère de la tête
 // (avant = +X, sol à -0,62), haut et mâchoire articulés autour de la charnière.
-function mountHead(M, cfg, palate, floor) {
+function mountHead(M, cfg, palate, floor, tc = 0) {
   const g = new Group();
   const wrap = new Group();
   wrap.rotation.y = Math.PI / 2;
@@ -259,14 +281,15 @@ function mountHead(M, cfg, palate, floor) {
     m.castShadow = true;
     return m;
   };
-  upper.add(mesh(M.upper, M.material), mesh(M.capUpper, palate));
-  jaw.add(mesh(M.jaw, M.material), mesh(M.capJaw, floor));
+  upper.add(mesh(M.upper, tint(M.material, tc)), mesh(M.capUpper, palate));
+  jaw.add(mesh(M.jaw, tint(M.material, tc)), mesh(M.capJaw, floor));
   return { g, upper, jaw, mesh, hy, hz };
 }
 
-function modelDragonHead(M) {
+function modelDragonHead(M, v = 0) {
+  const tc = tintFor('dragon', v);
   const Mo = MOUTH();
-  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, DRAGON_GLB, Mo.palate, Mo.floor);
+  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, DRAGON_GLB, Mo.palate, Mo.floor, tc);
   // Langue posée sur le plancher de la bouche, crocs aux coins des lèvres
   const tz = 0.17, tilt = Math.atan(DRAGON_GLB.cut.slope);
   const tongueMesh = mesh(G.box, Mo.tongue);
@@ -285,7 +308,7 @@ function modelDragonHead(M) {
     f2.position.set(x * 0.16, M.planeY(0.25) - hy + 0.015, 0.25 - hz);
     jaw.add(f2);
   }
-  const flap = addWings(g, WING_MAT(), -1.45, 1.2);
+  const flap = addWings(g, WING_MAT(), -1.45, 1.2, tc);
   return {
     group: g, upper, jaw,
     setOpen(o) {
@@ -340,13 +363,13 @@ function prepareJetpack(gltf) {
 const FLAME = new ConeGeometry(1, 1, 12).rotateX(Math.PI / 2).translate(0, 0, 0.5); // pointe vers +Z
 
 // Jetpack posé sur le dos, juste derrière la tête ; flammes aux réacteurs pendant le Turbo
-function addJetpack(g, P, h) {
+function addJetpack(g, P, h, tc = 0) {
   const { scale, nozzles } = ROBOT_GLB.pack;
   const wrap = new Group();
   wrap.rotation.y = -Math.PI / 2; // réacteurs (+Z du modèle) vers l'arrière du serpent
   wrap.scale.setScalar(scale);
   wrap.position.set(-1.25, 0.55, 0);
-  const m = new Mesh(P.geometry, P.material);
+  const m = new Mesh(P.geometry, tint(P.material, tc));
   m.castShadow = true;
   wrap.add(m);
   const flameMat = basic(`rf:${h}`, { color: hsl(h, 1, 0.7), transparent: true, opacity: 0.85 });
@@ -367,11 +390,12 @@ function addJetpack(g, P, h) {
   };
 }
 
-function modelRobotHead(M, h) {
+function modelRobotHead(M, h, v = 0) {
+  const tc = tintFor('robot', v);
   const glow = basic(`rg:${h}`, { color: hsl(h, 1, 0.62), side: DoubleSide }); // bouche lumineuse
   const grill = std('robot-grill', { color: 0x1a1f2b, roughness: 0.8, side: DoubleSide });
-  const { g, upper, jaw } = mountHead(M, ROBOT_GLB.head, grill, glow);
-  const fly = robot.packModel ? addJetpack(g, robot.packModel, h) : null;
+  const { g, upper, jaw } = mountHead(M, ROBOT_GLB.head, grill, glow, tc);
+  const fly = robot.packModel ? addJetpack(g, robot.packModel, h, tc) : null;
   return {
     group: g, upper, jaw,
     setOpen(o) {
@@ -385,14 +409,14 @@ function modelRobotHead(M, h) {
 const dragon = {
   body: { geometry: new SphereGeometry(1, 16, 10), material: toon() },
   tailScale: [3.2, 1.75, 2.9], // longueur, hauteur, largeur (en rayons)
-  bodyColor(h, bot, i, out) {
-    if (dragon.bodyModel) return out.setScalar(1); // la texture du modèle donne déjà les couleurs
+  bodyColor(h, bot, i, out, v = 0) {
+    if (dragon.bodyModel) return out.setScalar(1); // la texture donne les couleurs (variante : matériau recoloré)
     return out.set(i % 2 ? 0x8c0f0c : 0xb01a10); // rouge feu, comme la tête du modèle Tripo
   },
   // Queue Tripo, posée au bout du corps
-  tail() {
+  tail(v = 0) {
     if (!dragon.tailModel) return null;
-    const m = new Mesh(dragon.tailModel.geometry, dragon.tailModel.material);
+    const m = new Mesh(dragon.tailModel.geometry, tint(dragon.tailModel.material, tintFor('dragon', v)));
     m.castShadow = true;
     const g = new Group();
     g.add(m);
@@ -408,8 +432,8 @@ const dragon = {
   ],
   version: 0,
   model: null, // tête Tripo découpée, quand elle est chargée
-  head(h) {
-    if (dragon.model) return modelDragonHead(dragon.model);
+  head(h, bot, v = 0) {
+    if (dragon.model) return modelDragonHead(dragon.model, v);
     const g = new Group();
     const scale = std('d', { color: 0xb01a10, roughness: 0.55, metalness: 0.1, flatShading: true });
     const dark = std('dd', { color: 0x4a0606, roughness: 0.7 });
@@ -471,13 +495,13 @@ const robot = {
   version: 0,
   model: null,
   tailScale: [3.2, 1.18, 1.3], // longueur, hauteur, largeur (en rayons) : la base tient dans le corps
-  bodyColor(h, bot, i, out) {
+  bodyColor(h, bot, i, out, v = 0) {
     if (robot.bodyModel) return out.setScalar(1);
     return out.set(i % 3 === 0 ? 0x6f7a90 : 0xb3bccc);
   },
-  tail() {
+  tail(v = 0) {
     if (!robot.tailModel) return null;
-    const m = new Mesh(robot.tailModel.geometry, robot.tailModel.material);
+    const m = new Mesh(robot.tailModel.geometry, tint(robot.tailModel.material, tintFor('robot', v)));
     m.castShadow = true;
     const g = new Group();
     g.add(m);
@@ -491,8 +515,8 @@ const robot = {
       every: 3, until: 0.92, y: 0, scale: [1.04, 1.04, 1.04], glow: true, hideWithModel: true,
     },
   ],
-  head(h) {
-    if (robot.model) return modelRobotHead(robot.model, h);
+  head(h, bot, v = 0) {
+    if (robot.model) return modelRobotHead(robot.model, h, v);
     const g = new Group();
     const metal = std('robot-metal', { color: 0xc3cbd9, roughness: 0.3, metalness: 0.75, flatShading: true });
     const dark = std('robot-dark', { color: 0x4a5368, roughness: 0.5, metalness: 0.6 });

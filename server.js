@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
 const { Game, C } = require('./src/game');
+const P = require('./src/progress');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -21,8 +22,73 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+// ---------- Profils (méta-progression), enregistrés dans data/profiles.json ----------
+
+const DATA_FILE = path.join(__dirname, 'data', 'profiles.json');
+let profiles = {};
+try { profiles = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { profiles = {}; }
+let saveTimer = null;
+function saveProfiles() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    fs.writeFileSync(DATA_FILE, JSON.stringify(profiles));
+  }, 500);
+}
+function sendJson(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+function readBody(req) {
+  return new Promise((resolve) => {
+    let b = '';
+    req.on('data', (c) => { b += c; if (b.length > 4096) req.destroy(); });
+    req.on('end', () => { try { resolve(JSON.parse(b)); } catch { resolve(null); } });
+  });
+}
+async function api(req, res, url) {
+  if (url.pathname === '/api/profile/new' && req.method === 'POST') {
+    let code;
+    do code = P.newCode(); while (profiles[code]);
+    profiles[code] = P.newProfile(code);
+    saveProfiles();
+    return sendJson(res, 200, P.publicView(profiles[code]));
+  }
+  if (url.pathname === '/api/profile' && req.method === 'GET') {
+    const p = profiles[P.cleanCode(url.searchParams.get('code'))];
+    if (!p) return sendJson(res, 404, { error: 'Code joueur inconnu' });
+    const view = P.publicView(p);
+    saveProfiles();
+    return sendJson(res, 200, view);
+  }
+  if (url.pathname === '/api/profile/action' && req.method === 'POST') {
+    const body = await readBody(req);
+    const p = body && profiles[P.cleanCode(body.code)];
+    if (!p) return sendJson(res, 404, { error: 'Code joueur inconnu' });
+    const r = body.op === 'buy' ? P.buy(p, String(body.item || ''))
+      : body.op === 'upgrade' ? P.upgrade(p, String(body.id || ''))
+        : body.op === 'equip' ? P.equip(p, String(body.skin || ''), String(body.variant || ''))
+          : { ok: false, error: 'Action inconnue' };
+    if (r.ok) saveProfiles();
+    return sendJson(res, r.ok ? 200 : 400, { ...r, profile: P.publicView(p) });
+  }
+  return sendJson(res, 404, { error: 'Introuvable' });
+}
+// Crédite au profil ce que le joueur a fait depuis le dernier crédit
+function creditPlayer(ws) {
+  const room = ws.room;
+  const p = ws.profile && profiles[ws.profile];
+  if (!room || !p) return;
+  const stats = room.game.takeStats(ws.pid);
+  if (!stats || !stats.maxLen) return;
+  const out = P.credit(p, stats);
+  saveProfiles();
+  if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'reward', ...out, profile: P.publicView(p) }));
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname.startsWith('/api/')) { api(req, res, url); return; }
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
@@ -84,7 +150,12 @@ wss.on('connection', (ws) => {
         if (room.clients.size === 0) rooms.delete(code);
         return;
       }
-      const pl = room.game.addPlayer(cleanName(msg.name), msg.skin);
+      const prof = profiles[P.cleanCode(msg.code)] || null;
+      ws.profile = prof ? prof.code : null;
+      const look = P.allowedSkin(prof, msg.skin, msg.variant);
+      const pl = room.game.addPlayer(cleanName(msg.name), look.skin, {
+        variant: look.variant, perks: prof ? P.perksOf(prof) : undefined,
+      });
       ws.room = room;
       ws.pid = pl.id;
       room.clients.add(ws);
@@ -104,6 +175,7 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     const room = ws.room;
     if (!room) return;
+    creditPlayer(ws);
     room.game.removePlayer(ws.pid);
     room.clients.delete(ws);
     if (room.clients.size === 0) {
@@ -140,6 +212,7 @@ setInterval(() => {
       g.step(DT);
       if (g.tick % SEND_EVERY !== 0) continue;
       const events = g.takeEvents();
+      if (events.some((e) => e.k === 'over')) for (const ws of room.clients) creditPlayer(ws); // fin de partie
       for (const ws of room.clients) {
         if (ws.readyState !== 1 || ws.bufferedAmount > 256 * 1024) continue;
         const snap = g.snapshotFor(ws.pid, events);

@@ -9,7 +9,7 @@ import {
   Raycaster, RepeatWrapping, RingGeometry, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { SKINS } from './skins.js';
+import { SKINS, variantMaterial } from './skins.js';
 import { makePickup, makeSnakeFx } from './powerups.js';
 import { OUTLINE, outlineGroup, outlineMaterial, setOutlines } from './toon.js';
 
@@ -48,42 +48,9 @@ export class World3D {
     this.arena = null;
     this.setWorldR(2400);
 
-    // Corps et décorations en instances, un lot par skin
+    // Corps et décorations en instances : un lot par skin, et un par variante de couleur (créé au besoin)
     this.batches = {};
-    for (const [id, skin] of Object.entries(SKINS)) {
-      const cap = id === 'classic' ? 7000 : 3000;
-      const body = new InstancedMesh(skin.body.geometry, skin.body.material, cap);
-      body.castShadow = true; // pas d'ombres reçues : elles striaient le corps
-      body.count = 0;
-      body.frustumCulled = false;
-      scene.add(body);
-      // Contour façon dessin animé : même géométrie, mêmes positions, gonflée et en noir
-      const outline = new InstancedMesh(skin.body.geometry, outlineMaterial(OUTLINE), cap);
-      outline.instanceMatrix = body.instanceMatrix;
-      outline.count = 0;
-      outline.frustumCulled = false;
-      scene.add(outline);
-      const extras = skin.extras.map((e) => {
-        const m = new InstancedMesh(e.geometry, e.material, Math.ceil(cap / e.every));
-        m.castShadow = !e.glow;
-        m.count = 0;
-        m.frustumCulled = false;
-        scene.add(m);
-        return { def: e, mesh: m };
-      });
-      // Grosses boules laissées par un serpent coupé : même forme et même texture que son corps
-      const chunk = new InstancedMesh(skin.body.geometry, skin.body.material, 400);
-      chunk.castShadow = true;
-      chunk.count = 0;
-      chunk.frustumCulled = false;
-      scene.add(chunk);
-      const chunkOutline = new InstancedMesh(skin.body.geometry, outlineMaterial(OUTLINE), 400);
-      chunkOutline.instanceMatrix = chunk.instanceMatrix;
-      chunkOutline.count = 0;
-      chunkOutline.frustumCulled = false;
-      scene.add(chunkOutline);
-      this.batches[id] = { skin, body, outline, extras, chunk, chunkOutline };
-    }
+    for (const id of Object.keys(SKINS)) this.batchFor(id, 0);
     this.heads = new Map(); // id du serpent -> { key, group, upper, jaw, animate, open, ... }
     this.tails = new Map(); // id du serpent -> { key, group } pour les skins qui ont une queue
     this.snakeFx = new Map(); // id du serpent -> effets des bonus (bouclier, aimant)
@@ -108,6 +75,42 @@ export class World3D {
     this._ndc = new Vector2();
     this._ground = new Plane(UP, 0);
     this.W = 1; this.H = 1; this.pxPerUnit = 1;
+  }
+
+  // Lot d'instances (corps, contour, décorations, boules) pour un skin et une variante
+  batchFor(skinId, v = 0) {
+    const key = v ? `${skinId}:${v}` : skinId;
+    let b = this.batches[key];
+    if (b) return b;
+    const skin = SKINS[skinId];
+    const scene = this.scene;
+    const cap = skinId === 'classic' ? 7000 : v ? 1500 : 3000;
+    const mat = variantMaterial(skin.body.material, skinId, v);
+    const inst = (geo, material, n) => {
+      const mesh = new InstancedMesh(geo, material, n);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return mesh;
+    };
+    const body = inst(skin.body.geometry, mat, cap);
+    body.castShadow = true; // pas d'ombres reçues : elles striaient le corps
+    // Contour façon dessin animé : même géométrie, mêmes positions, gonflée et en noir
+    const outline = inst(skin.body.geometry, outlineMaterial(OUTLINE), cap);
+    outline.instanceMatrix = body.instanceMatrix;
+    const extras = skin.extras.map((e) => {
+      const m = inst(e.geometry, e.material, Math.ceil(cap / e.every));
+      m.castShadow = !e.glow;
+      return { def: e, mesh: m };
+    });
+    // Grosses boules laissées par un serpent coupé : même forme et même texture que son corps
+    const chunk = inst(skin.body.geometry, mat, 400);
+    chunk.castShadow = true;
+    const chunkOutline = inst(skin.body.geometry, outlineMaterial(OUTLINE), 400);
+    chunkOutline.instanceMatrix = chunk.instanceMatrix;
+    b = { key, skinId, v, skin, baseMat: skin.body.material, body, outline, extras, chunk, chunkOutline };
+    this.batches[key] = b;
+    return b;
   }
 
   setWorldR(r) {
@@ -183,23 +186,24 @@ export class World3D {
     this.lastNow = now;
     for (const id in this.batches) {
       const b = this.batches[id];
-      if (b.body.geometry !== b.skin.body.geometry) {
+      if (b.body.geometry !== b.skin.body.geometry || b.baseMat !== b.skin.body.material) { // modèle 3D chargé
         b.body.geometry = b.outline.geometry = b.skin.body.geometry;
         b.chunk.geometry = b.chunkOutline.geometry = b.skin.body.geometry;
-        b.body.material = b.chunk.material = b.skin.body.material;
+        b.baseMat = b.skin.body.material;
+        b.body.material = b.chunk.material = variantMaterial(b.baseMat, b.skinId, b.v);
       }
     }
     // La bouche s'ouvre aussi devant les boules
     const mouthFood = chunks.length ? food.slice() : food;
     for (let i = 0; i < chunks.length; i += 6) mouthFood.push(chunks[i], chunks[i + 1], chunks[i + 2], chunks[i + 3]);
     const counts = {};
-    for (const id in this.batches) counts[id] = { body: 0, extras: this.batches[id].extras.map(() => 0) };
+    const countFor = (b) => counts[b.key] || (counts[b.key] = { body: 0, extras: b.extras.map(() => 0) });
     const seen = new Set();
 
     for (const s of snakes) {
-      const batch = this.batches[s.k] || this.batches.classic;
-      const skinId = this.batches[s.k] ? s.k : 'classic';
-      const cnt = counts[skinId];
+      const skinId = SKINS[s.k] ? s.k : 'classic';
+      const batch = this.batchFor(skinId, s.v || 0);
+      const cnt = countFor(batch);
       const p = s.p, n = p.length / 2;
       if (n < 2) continue;
       const blink = s.g && Math.floor(now / 110) % 2 === 0;
@@ -231,7 +235,7 @@ export class World3D {
           sc.set(rr, rr, rr);
           m.compose(pos, q, sc);
           batch.body.setMatrixAt(cnt.body, m);
-          batch.skin.bodyColor(s.h, bot, k, col);
+          batch.skin.bodyColor(s.h, bot, k, col, s.v);
           if (s.b) { if (batch.skin.bodyModel) col.multiplyScalar(1.35); else col.lerp(WHITE, 0.22); }
           batch.body.setColorAt(cnt.body, col);
           cnt.body++;
@@ -252,11 +256,11 @@ export class World3D {
 
       // Tête
       seen.add(s.i);
-      const key = `${skinId}:${s.h}:${bot ? 1 : 0}:${batch.skin.version || 0}`;
+      const key = `${skinId}:${s.v || 0}:${s.h}:${bot ? 1 : 0}:${batch.skin.version || 0}`;
       let head = this.heads.get(s.i);
       if (head && head.key !== key) { this.scene.remove(head.group); head = null; }
       if (!head) {
-        head = { key, ...batch.skin.head(s.h, bot) };
+        head = { key, ...batch.skin.head(s.h, bot, s.v || 0) };
         outlineGroup(head.group);
         this.scene.add(head.group);
         this.heads.set(s.i, head);
@@ -282,7 +286,7 @@ export class World3D {
         let tail = this.tails.get(s.i);
         if (tail && tail.key !== key) { this.scene.remove(tail.group); tail = null; }
         if (!tail) {
-          const group = batch.skin.tail();
+          const group = batch.skin.tail(s.v || 0);
           if (group) {
             outlineGroup(group, 0.06 / (batch.skin.tailScale || TAIL_SCALE)[1], 0);
             tail = { key, group };
@@ -318,12 +322,13 @@ export class World3D {
     }
     for (const id in this.batches) {
       const b = this.batches[id];
-      b.body.count = counts[id].body;
+      const ct = countFor(b);
+      b.body.count = ct.body;
       b.body.instanceMatrix.needsUpdate = true;
-      b.outline.count = counts[id].body;
+      b.outline.count = ct.body;
       if (b.body.instanceColor) b.body.instanceColor.needsUpdate = true;
       b.extras.forEach((ex, j) => {
-        ex.mesh.count = counts[id].extras[j];
+        ex.mesh.count = ct.extras[j];
         ex.mesh.instanceMatrix.needsUpdate = true;
         if (ex.mesh.instanceColor) ex.mesh.instanceColor.needsUpdate = true;
       });
@@ -350,8 +355,9 @@ export class World3D {
     const SKIN_IDS = ['classic', 'dragon', 'robot'];
     const cc = {};
     for (let i = 0; i < chunks.length; i += 6) {
-      const key = this.batches[SKIN_IDS[chunks[i + 4]]] ? SKIN_IDS[chunks[i + 4]] : 'classic';
-      const b = this.batches[key];
+      const sk = chunks[i + 4] % 3, variant = Math.floor(chunks[i + 4] / 3); // skin + 3 × variante
+      const b = this.batchFor(SKINS[SKIN_IDS[sk]] ? SKIN_IDS[sk] : 'classic', variant);
+      const key = b.key;
       const n = cc[key] || (cc[key] = { n: 0 });
       if (n.n >= b.chunk.instanceMatrix.count) continue;
       const r = chunks[i + 2], id = chunks[i + 5];
@@ -361,7 +367,7 @@ export class World3D {
       sc.setScalar(r * (1 + 0.05 * Math.sin(ph * 1.3)));
       m.compose(pos, q, sc);
       b.chunk.setMatrixAt(n.n, m);
-      b.skin.bodyColor(chunks[i + 3], false, id, col);
+      b.skin.bodyColor(chunks[i + 3], false, id, col, variant);
       b.chunk.setColorAt(n.n, col);
       n.n++;
     }

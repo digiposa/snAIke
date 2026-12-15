@@ -127,6 +127,94 @@ kbd {
   background: #1d2640; border: 1px solid #303c5e; border-bottom-width: 3px; border-radius: 7px;
 }
 
+/* ---------- Progression ---------- */
+
+.profileCard {
+  grid-column: 2; grid-row: 1; align-self: start; justify-self: end; width: min(340px, 100%);
+  padding: 16px 18px; border-radius: 18px; background: rgba(18,26,46,.9); border: 2px solid var(--line);
+}
+.pcTop { display: flex; align-items: center; gap: 12px; }
+.lvl {
+  flex: none; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; align-content: center;
+  background: var(--gold); color: #3a2400; box-shadow: 0 4px 0 var(--gold-dark); line-height: 1;
+}
+.lvl span { font: 800 11px var(--text); }
+.lvl b { font: 400 26px var(--display); }
+.xp { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.xpBar { height: 12px; border-radius: 99px; background: #0d1426; overflow: hidden; }
+.xpBar i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #5ff0b5, #38d6f5); transition: width .6s; }
+.xp span { font-size: 12px; color: var(--mute); }
+.coins { display: flex; align-items: center; gap: 6px; font: 400 22px var(--display); color: var(--gold); }
+.coins svg { width: 26px; height: 26px; }
+.coins.big b { font-size: 26px; }
+.pcTitle { font-size: 16px; color: var(--mute); margin: 14px 0 8px; }
+.missions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.missions li { font-size: 14px; }
+.missions .mrow { display: flex; justify-content: space-between; gap: 8px; }
+.missions .mrow b { color: var(--gold); display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.missions .mrow b svg { width: 15px; height: 15px; }
+.missions .mbar { height: 6px; margin-top: 4px; border-radius: 99px; background: #0d1426; overflow: hidden; }
+.missions .mbar i { display: block; height: 100%; background: var(--ally); }
+.missions li.done { color: var(--ally); }
+.missions li.done .mrow span::before { content: "✓ "; }
+.profileCard .hint:empty { display: none; }
+.profileCard .hint { margin-top: 10px; }
+
+.skin { position: relative; }
+.skin .price {
+  display: inline-flex; align-items: center; gap: 3px; margin-top: 4px;
+  font: 800 13px var(--text); color: var(--gold);
+}
+.skin .price svg { width: 14px; height: 14px; }
+.skin.locked { opacity: .8; }
+.skin .lockIcon { position: absolute; top: 8px; right: 8px; color: var(--mute); }
+
+.panel.wide { width: min(720px, 100%); }
+.shopHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.panel .shopHead h2 { text-align: left; }
+.shopGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.item {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 10px 12px;
+  border-radius: 16px; background: #0f1628; border: 2px solid var(--line); text-align: center;
+}
+.item.equipped { border-color: var(--gold); }
+.item .name { font: 400 17px/1.1 var(--display); }
+.item .sub { font-size: 12px; color: var(--mute); min-height: 1em; }
+.item .btn { min-height: 40px; font-size: 16px; padding: 6px 12px; width: 100%; }
+.item .btn svg { width: 18px; height: 18px; }
+.ups { display: flex; flex-direction: column; gap: 10px; }
+.up {
+  display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center;
+  padding: 14px 16px; border-radius: 16px; background: #0f1628; border: 2px solid var(--line);
+}
+.up .name { font: 400 18px var(--display); }
+.up .desc { grid-column: 1; font-size: 13px; color: var(--mute); }
+.up .pips { grid-column: 1; display: flex; gap: 5px; }
+.up .pips i { width: 22px; height: 8px; border-radius: 99px; background: #26304a; }
+.up .pips i.on { background: var(--gold); }
+.up .btn { grid-column: 2; grid-row: 1 / span 3; min-height: 44px; font-size: 16px; }
+.hint.left { text-align: left !important; }
+.codeBox {
+  flex: 1; min-height: 52px; display: flex; align-items: center; padding: 0 16px; border-radius: 14px;
+  background: #0d1426; border: 2px dashed var(--line); font: 400 22px var(--display); letter-spacing: 2px; color: var(--gold);
+  user-select: text; -webkit-user-select: text;
+}
+#otherCode { text-transform: uppercase; letter-spacing: 2px; }
+
+#rewards {
+  position: fixed; left: 50%; bottom: calc(70px + var(--safe-b)); transform: translateX(-50%); z-index: 8;
+  width: min(380px, calc(100% - 32px)); padding: 16px 20px; border-radius: 20px; pointer-events: none;
+  background: rgba(18,26,46,.95); border: 2px solid var(--gold); box-shadow: 0 6px 0 #05070f;
+  text-align: center; animation: pop 7s ease-out forwards;
+}
+#rewards h3 { margin: 0 0 8px; font: 400 26px var(--display); }
+#rewards .gain { display: flex; justify-content: center; gap: 18px; font: 400 24px var(--display); }
+#rewards .gain span { display: inline-flex; align-items: center; gap: 6px; }
+#rewards .gain .c { color: var(--gold); }
+#rewards .gain .x { color: #38d6f5; }
+#rewards .lv { margin-top: 8px; font: 400 20px var(--display); color: var(--ally); }
+#rewards .ms { margin-top: 6px; font-size: 14px; color: var(--ally); }
+
 /* ---------- Fenêtres (pause, options) ---------- */
 
 .modal {
@@ -331,14 +419,17 @@ kbd {
 
 @media (max-width: 760px), (max-height: 520px) and (orientation: landscape) {
   .screen {
-    grid-template-columns: 1fr; grid-template-rows: auto 1fr auto auto;
+    grid-template-columns: 1fr; grid-template-rows: auto 1fr auto auto auto;
     padding: calc(18px + var(--safe-t)) calc(16px + var(--safe-r)) calc(14px + var(--safe-b)) calc(16px + var(--safe-l));
     background: linear-gradient(0deg, rgba(11,16,32,.97) 0, rgba(11,16,32,.9) 52%, rgba(11,16,32,0) 78%);
   }
-  .title { grid-row: 3; align-self: end; max-width: none; gap: 12px; }
+  .title { grid-row: 5; align-self: end; max-width: none; gap: 12px; }
   .logo { position: fixed; top: calc(18px + var(--safe-t)); left: 0; right: 0; text-align: center; font-size: 64px; }
   .tagline { display: none; }
-  .skinDock { grid-column: 1; grid-row: 2; align-self: end; justify-self: stretch; text-align: left; margin-bottom: 14px; }
+  .profileCard { grid-column: 1; grid-row: 3; justify-self: stretch; width: auto; margin-bottom: 10px; padding: 10px 14px; }
+  .profileCard .pcTitle, .profileCard .missions { display: none; }
+  .lvl { width: 46px; height: 46px; }
+  .skinDock { grid-column: 1; grid-row: 4; align-self: end; justify-self: stretch; text-align: left; margin-bottom: 14px; }
   .skinDock h2 { font-size: 15px; margin-bottom: 6px; }
   .skins { gap: 8px; }
   .skin { flex: 1; width: auto; font-size: 16px; padding: 10px 6px 8px; }

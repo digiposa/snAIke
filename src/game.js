@@ -31,8 +31,9 @@ const C = Object.freeze({
   MAX_BOTS: 30,
   AMBIENT_BOTS: 12, // bots « rôdeurs » toujours présents (ne comptent pas pour finir une vague)
   AMBIENT_EVERY: 1.5, // secondes entre deux apparitions de rôdeur
-  BOT_CAP: 55, // longueur max d'un bot (hors Léviathan) en vague 1…
-  BOT_CAP_WAVE: 18, // … + tant par vague : évite que les bots s'emballent en se mangeant entre eux
+  BOT_CAP: 55, // taille « visée » d'un bot (hors Léviathan) en vague 0…
+  BOT_CAP_WAVE: 18, // … + tant par vague. Au-delà, chaque bouchée le fait de moins en moins grandir
+  // (évite que les bots s'emballent en se mangeant), sans jamais le bloquer net.
   MAX_PLAYERS: 8,
   VIEW_R: 1500,
   // Bonus à ramasser (joueurs seulement)
@@ -56,6 +57,7 @@ const BOT_NAMES = [
   'Naja', 'Couleuvre', 'Basilic', 'Python', 'Héloderme', 'Sidewinder', 'Krait',
 ];
 const SKINS = ['classic', 'dragon', 'robot'];
+const { variantIndex } = require('./progress');
 // Longueur (masse) qui correspond à un nombre de segments : inverse de lengthFor
 function massForLength(n) { return Math.max(0, (n - 12) / 0.45); }
 const PLAYER_HUES = [195, 130, 55, 265, 165, 220, 95, 240];
@@ -104,6 +106,9 @@ class Snake {
     this.name = opts.name;
     this.hue = opts.hue;
     this.skin = opts.skin || 'classic';
+    this.variant = opts.variant || '';
+    this.magnetR = C.MAGNET_R * (opts.magnetR || 1); // améliorations du joueur
+    this.bonusDur = opts.bonusDur || 1;
     this.isBot = !!opts.isBot;
     this.playerId = opts.playerId || 0;
     this.mass = opts.mass;
@@ -183,12 +188,15 @@ class Game {
     this.rebuildGrid();
   }
 
-  addPlayer(name, skin) {
+  // opts : { variant, perks } fournis par le profil du joueur (méta-progression)
+  addPlayer(name, skin, opts = {}) {
     const id = this.nextId++;
     const used = new Set([...this.players.values()].map((p) => p.hue));
     const hue = PLAYER_HUES.find((h) => !used.has(h)) ?? Math.floor(this.rng() * 360);
     const pl = {
-      id, name, hue, skin: SKINS.includes(skin) ? skin : 'classic', snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
+      id, name, hue, skin: SKINS.includes(skin) ? skin : 'classic', variant: opts.variant || '',
+      perks: { startMass: 0, bonusDur: 1, magnetR: 1, ...(opts.perks || {}) },
+      stats: { eats: 0, cuts: 0, pickups: 0, bestWave: 0, maxLen: 0 }, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
       lastX: 0, lastY: 0, inputAngle: 0, inputBoost: false,
     };
     this.players.set(id, pl);
@@ -259,7 +267,8 @@ class Game {
     }
     const angle = Math.atan2(-pos.y, -pos.x) + (this.rng() - 0.5);
     const s = new Snake(this.nextId++, {
-      name: pl.name, hue: pl.hue, skin: pl.skin, playerId: pl.id, mass: C.START_MASS,
+      name: pl.name, hue: pl.hue, skin: pl.skin, variant: pl.variant, playerId: pl.id,
+      mass: C.START_MASS + pl.perks.startMass, magnetR: pl.perks.magnetR, bonusDur: pl.perks.bonusDur,
       x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST,
     });
     pl.inputAngle = angle;
@@ -291,6 +300,7 @@ class Game {
       this.spawnBot(10 + this.rng() * (8 + w * 10), aggr);
     }
     if (w % 5 === 0) this.spawnBot(120 + w * 25, 0.9, 'Léviathan').boss = true;
+    for (const pl of this.players.values()) pl.stats.bestWave = Math.max(pl.stats.bestWave, w);
     this.events.push({ k: 'wave', w });
   }
 
@@ -331,7 +341,11 @@ class Game {
     this.updateAmbient();
     // Plafond de taille des bots (le Léviathan est un boss : pas de plafond)
     const cap = C.BOT_CAP + this.wave * C.BOT_CAP_WAVE;
-    for (const s of this.snakes.values()) if (s.isBot && !s.boss && s.mass > cap) s.mass = cap;
+    for (const s of this.snakes.values()) {
+      if (s.isBot) { if (!s.boss && s.mass > cap * 2) s.mass = cap * 2; continue; } // filet de sécurité
+      const pl = this.players.get(s.playerId);
+      if (pl && s.mass > pl.stats.maxLen) pl.stats.maxLen = Math.floor(s.mass);
+    }
     this.updatePhase();
   }
 
@@ -347,6 +361,32 @@ class Game {
     this.nextAmbient = this.time + C.AMBIENT_EVERY;
     const w = this.wave;
     this.spawnBot(8 + this.rng() * (22 + w * 6), Math.min(0.5, 0.05 + w * 0.03), null, true);
+  }
+
+  // Croissance d'un bot : normale jusqu'à 60 % de sa taille visée, puis de plus en plus lente
+  // (35 % à la taille visée, 10 % au-delà de 1,5 fois). Joueurs et Léviathan : toujours normale.
+  growth(s) {
+    if (!s.isBot || s.boss) return 1;
+    const cap = C.BOT_CAP + this.wave * C.BOT_CAP_WAVE;
+    const x = s.mass / cap;
+    if (x <= 0.6) return 1;
+    return Math.max(0.1, 1 - (x - 0.6) * 1.65);
+  }
+
+  // ---------- Statistiques de partie (méta-progression) ----------
+
+  stat(snake, key) {
+    const pl = snake.playerId && this.players.get(snake.playerId);
+    if (pl) pl.stats[key]++;
+  }
+
+  // Statistiques accumulées depuis le dernier crédit, puis remise à zéro
+  takeStats(pid) {
+    const pl = this.players.get(pid);
+    if (!pl) return null;
+    const st = { ...pl.stats };
+    pl.stats = { eats: 0, cuts: 0, pickups: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0 };
+    return st;
   }
 
   updatePowerups() {
@@ -374,7 +414,8 @@ class Game {
         const dx = p.x - h.x, dy = p.y - h.y;
         if (dx * dx + dy * dy > rr * rr) continue;
         const def = POWERUPS[p.k];
-        s.fx[p.k] = Math.max(s.fx[p.k], this.time) + def.dur; // reprendre le même bonus prolonge l'effet
+        s.fx[p.k] = Math.max(s.fx[p.k], this.time) + def.dur * s.bonusDur; // reprendre le même bonus prolonge l'effet
+        this.stat(s, 'pickups');
         this.powerups.splice(i, 1);
         this.events.push({ k: 'pu', t: p.k, n: s.name, p: s.playerId, x: Math.round(p.x), y: Math.round(p.y) });
       }
@@ -384,9 +425,9 @@ class Game {
   // Aimant : la nourriture proche glisse vers la tête
   magnets(dt) {
     const t = this.time;
-    const R2 = C.MAGNET_R * C.MAGNET_R;
     for (const s of this.snakes.values()) {
       if (!s.has(1, t)) continue;
+      const R2 = s.magnetR * s.magnetR;
       const h = s.parts[0];
       for (const f of this.food) {
         const dx = h.x - f.x, dy = h.y - f.y;
@@ -466,7 +507,7 @@ class Game {
         const dx = f.x - h.x, dy = f.y - h.y;
         const rr = s.r + f.r + 8;
         if (dx * dx + dy * dy < rr * rr) {
-          s.mass += f.v;
+          s.mass += f.v * this.growth(s);
           if (!s.isBot) this.score += f.v;
           f.eaten = true;
           food[i] = food[food.length - 1];
@@ -520,7 +561,8 @@ class Game {
       const [big, small] = a.mass > other.mass ? [a, other] : [other, a];
       if (small.isSafe(t)) continue; // protégé : il ne se passe rien
       dead.set(small, { killer: big, eaten: true });
-      big.mass += small.mass * C.EAT_GAIN;
+      big.mass += small.mass * C.EAT_GAIN * this.growth(big);
+      this.stat(big, 'eats');
     }
     for (const [s, d] of dead) this.killSnake(s, d.killer, false, d.eaten);
   }
@@ -542,6 +584,7 @@ class Game {
       this.spawnChunk(p.x, p.y, v, r, s);
     }
     if (by.playerId) this.score += 10 + Math.floor(lost);
+    this.stat(by, 'cuts');
     const h = lostParts[0];
     this.events.push({ k: 'cut', v: s.name, by: by.name, vb: s.isBot ? 1 : 0, x: Math.round(h.x), y: Math.round(h.y), h: s.hue });
   }
@@ -550,7 +593,7 @@ class Game {
   spawnChunk(x, y, v, r, s) {
     this.food.push({
       id: this.nextFoodId = (this.nextFoodId || 0) + 1,
-      x, y, v, r, h: s.hue, k: Math.max(0, SKINS.indexOf(s.skin)), eaten: false,
+      x, y, v, r, h: s.hue, k: Math.max(0, SKINS.indexOf(s.skin)) + 3 * variantIndex(s.skin, s.variant), eaten: false,
     });
   }
 
@@ -750,7 +793,8 @@ class Game {
         p.push(Math.round(s.parts[i].x), Math.round(s.parts[i].y));
       }
       out.set(s.id, {
-        i: s.id, n: s.name, h: s.hue, k: s.skin, m: Math.floor(s.mass), r: Math.round(s.r * 10) / 10,
+        i: s.id, n: s.name, h: s.hue, k: s.skin, v: variantIndex(s.skin, s.variant), mr: Math.round(s.magnetR),
+        m: Math.floor(s.mass), r: Math.round(s.r * 10) / 10,
         a: Math.round(s.angle * 100) / 100, b: s.boosting ? 1 : 0,
         t: s.isBot ? 1 : 0, g: s.isGhost(this.time) ? 1 : 0, p,
         f: (s.has(0, this.time) ? 1 : 0) | (s.has(1, this.time) ? 2 : 0) | (s.has(2, this.time) ? 4 : 0),

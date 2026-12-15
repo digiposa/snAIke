@@ -3,6 +3,8 @@ import { World3D } from './render3d.js';
 import { SKIN_LIST, loadModels } from './skins.js';
 import { POWERUP_INFO } from './powerups.js';
 import { Sound } from './audio.js';
+import { profile } from './profile.js';
+import { CATALOG, UPGRADES } from '../src/progress.js';
 import { C as SIM, turnRateFor } from '../src/game.js';
 
 (() => {
@@ -44,32 +46,162 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   $('newRoom').onclick = () => { $('room').value = randomCode(); };
   $('play').onclick = start;
 
-  let skin = 'dragon';
-  try { skin = localStorage.getItem('snakecoop.skin') || skin; } catch { /* stockage indisponible */ }
-  if (!SKIN_LIST.some((k) => k.id === skin)) skin = 'classic';
+  // ---------- Skin et progression ----------
+  // Le skin joué est celui « équipé » dans le profil (le serveur vérifie qu'il est possédé).
+
+  let skin = 'classic', variant = '';
   const SWATCH = {
     classic: ['#4cc9f0', '#a5e8ff', '#1b6f8f'],
     dragon: ['#c81e14', '#ffc23d', '#7a0c0c'],
     robot: ['#c3cbd9', '#38d6f5', '#4a5368'],
   };
-  $('skins').innerHTML = SKIN_LIST.map((k) =>
-    `<button type="button" class="skin" data-skin="${k.id}" aria-pressed="false">
-      <span class="swatch">${(SWATCH[k.id] || []).map((c) => `<i style="background:${c}"></i>`).join('')}</span>${k.label}
-    </button>`).join('');
-  function showSkin() {
-    for (const b of $('skins').children) {
-      b.classList.toggle('active', b.dataset.skin === skin);
-      b.setAttribute('aria-pressed', b.dataset.skin === skin);
-    }
+  const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+  const coinIcon = '<svg><use href="#i-coin"/></svg>';
+  const owns = (item) => !!(profile.data && profile.data.owned[item]) || item === 'classic';
+  function swatch(id, tint) {
+    const cols = tint ? [hex(tint), ...SWATCH[id].slice(1)] : SWATCH[id] || [];
+    return `<span class="swatch">${cols.map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
   }
-  $('skins').onclick = (e) => {
+  function renderSkins() {
+    $('skins').innerHTML = SKIN_LIST.map((k) => {
+      const owned = owns(k.id), price = CATALOG.skins[k.id].price;
+      const v = k.id === skin && variant ? CATALOG.skins[k.id].variants.find((x) => x.id === variant) : null;
+      return `<button type="button" class="skin${k.id === skin ? ' active' : ''}${owned ? '' : ' locked'}" data-skin="${k.id}"
+        aria-pressed="${k.id === skin}">
+        ${owned ? '' : '<svg class="lockIcon"><use href="#i-lock"/></svg>'}
+        ${swatch(k.id, v && v.tint)}${k.label}
+        ${owned ? '' : `<span class="price">${coinIcon}${price}</span>`}
+      </button>`;
+    }).join('');
+  }
+  $('skins').onclick = async (e) => {
     const b = e.target.closest('[data-skin]');
     if (!b) return;
-    skin = b.dataset.skin;
-    try { localStorage.setItem('snakecoop.skin', skin); } catch { /* stockage indisponible */ }
-    showSkin();
+    const id = b.dataset.skin;
+    if (!owns(id)) { openShop('skins'); return; }
+    skin = id; variant = '';
+    renderSkins();
+    if (profile.data) await profile.action('equip', { skin, variant });
   };
-  showSkin();
+  renderSkins();
+
+  // Carte profil de l'écran titre : niveau, XP, pièces, missions du jour
+  function renderProfile(d) {
+    if (d.equip) { skin = d.equip.skin; variant = d.equip.variant || ''; }
+    $('pLevel').textContent = d.level;
+    $('pXpFill').style.width = `${Math.min(100, (d.xp / d.next) * 100)}%`;
+    $('pXpText').textContent = `${d.xp} / ${d.next} XP`;
+    $('pCoins').textContent = d.coins;
+    $('shopCoins').textContent = d.coins;
+    $('pMissions').innerHTML = d.missions.map((m) => `
+      <li class="${m.done ? 'done' : ''}">
+        <div class="mrow"><span>${m.text}</span><b>${coinIcon}${m.reward}</b></div>
+        <div class="mbar"><i style="width:${Math.min(100, (m.progress / m.goal) * 100)}%"></i></div>
+      </li>`).join('');
+    $('myCode').textContent = d.code;
+    $('pNote').textContent = '';
+    renderSkins();
+    if (!$('shop').classList.contains('hidden')) renderShop();
+  }
+  profile.onChange(renderProfile);
+  profile.load().catch(() => {
+    $('pNote').textContent = 'Progression indisponible pour le moment : tu peux jouer avec le skin classique.';
+  });
+
+  // ---------- Boutique ----------
+
+  let shopTab = 'skins';
+  function openShop(tab = shopTab) {
+    shopTab = tab;
+    $('shopError').textContent = '';
+    renderShop();
+    $('shop').classList.remove('hidden');
+  }
+  function renderShop() {
+    const d = profile.data;
+    const coins = d ? d.coins : 0;
+    $('shopCoins').textContent = coins;
+    $('shopTabSkins').classList.toggle('active', shopTab === 'skins');
+    $('shopTabUps').classList.toggle('active', shopTab === 'ups');
+    $('shopSkins').classList.toggle('hidden', shopTab !== 'skins');
+    $('shopUps').classList.toggle('hidden', shopTab !== 'ups');
+    const items = [];
+    for (const [id, def] of Object.entries(CATALOG.skins)) {
+      items.push({ item: id, skin: id, variant: '', name: def.name, price: def.price, tint: 0, needs: '' });
+      for (const v of def.variants) {
+        items.push({ item: `${id}:${v.id}`, skin: id, variant: v.id, name: v.name, price: v.price, tint: v.tint, needs: def.name });
+      }
+    }
+    $('shopSkins').innerHTML = items.map((it) => {
+      const owned = owns(it.item);
+      const equipped = skin === it.skin && variant === it.variant;
+      let btn;
+      if (equipped) btn = '<button type="button" class="btn secondary" disabled>Équipé</button>';
+      else if (owned) btn = `<button type="button" class="btn secondary" data-equip="${it.item}">Équiper</button>`;
+      else if (it.needs && !owns(it.skin)) btn = `<button type="button" class="btn secondary" disabled>Il faut ${it.needs}</button>`;
+      else btn = `<button type="button" class="btn primary" data-buy="${it.item}"${coins < it.price ? ' disabled' : ''}>${coinIcon}${it.price}</button>`;
+      return `<div class="item${equipped ? ' equipped' : ''}">${swatch(it.skin, it.tint)}
+        <div class="name">${it.name}</div><div class="sub">${it.needs ? 'Variante de couleur' : 'Skin'}</div>${btn}</div>`;
+    }).join('');
+    $('shopUps').innerHTML = UPGRADES.map((u) => {
+      const lvl = d ? d.up[u.id] || 0 : 0;
+      const cost = u.cost[lvl];
+      const btn = lvl >= u.max
+        ? '<button type="button" class="btn secondary" disabled>Max</button>'
+        : `<button type="button" class="btn primary" data-up="${u.id}"${coins < cost ? ' disabled' : ''}>${coinIcon}${cost}</button>`;
+      return `<div class="up"><div class="name">${u.name}</div>${btn}<div class="desc">${u.desc}</div>
+        <div class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div></div>`;
+    }).join('');
+  }
+  $('shop').onclick = async (e) => {
+    if (e.target === $('shop')) { $('shop').classList.add('hidden'); return; }
+    const b = e.target.closest('[data-buy],[data-equip],[data-up]');
+    if (!b || b.disabled) return;
+    let err = '';
+    if (b.dataset.buy) {
+      err = await profile.action('buy', { item: b.dataset.buy });
+      if (!err) sound.play('clear');
+    } else if (b.dataset.equip) {
+      const [sk, v] = b.dataset.equip.split(':');
+      err = await profile.action('equip', { skin: sk, variant: v || '' });
+    } else {
+      err = await profile.action('upgrade', { id: b.dataset.up });
+      if (!err) sound.play('select');
+    }
+    $('shopError').textContent = err;
+  };
+  $('shopTabSkins').onclick = () => { shopTab = 'skins'; renderShop(); };
+  $('shopTabUps').onclick = () => { shopTab = 'ups'; renderShop(); };
+  $('openShop').onclick = () => openShop();
+  $('closeShop').onclick = () => $('shop').classList.add('hidden');
+
+  // Code joueur (options) : le copier, ou reprendre une progression depuis un autre appareil
+  $('copyCode').onclick = async () => {
+    try { await navigator.clipboard.writeText(profile.code); $('codeMsg').textContent = 'Code copié.'; } catch {
+      $('codeMsg').textContent = `Ton code : ${profile.code}`;
+    }
+  };
+  $('useCode').onclick = async () => {
+    const err = await profile.useCode($('otherCode').value);
+    $('codeMsg').textContent = err || 'Progression chargée.';
+    if (!err) $('otherCode').value = '';
+  };
+
+  // Récapitulatif des gains en fin de partie (calculés par le serveur)
+  let rewardTimer = 0;
+  function showRewards(r) {
+    const el = $('rewards');
+    el.innerHTML = `<h3>Récompenses</h3>
+      <div class="gain"><span class="c">${coinIcon}+${r.coins}</span><span class="x">+${r.xp} XP</span></div>
+      ${r.levels ? `<div class="lv">Niveau ${r.profile.level} atteint !</div>` : ''}
+      ${r.missions.map((m) => `<div class="ms">Mission réussie : ${m.text}</div>`).join('')}`;
+    el.classList.add('hidden');
+    void el.offsetWidth;
+    el.classList.remove('hidden');
+    clearTimeout(rewardTimer);
+    rewardTimer = setTimeout(() => el.classList.add('hidden'), 7000);
+    sound.play(r.levels ? 'clear' : 'select');
+  }
 
   // ---------- Options (mémorisées dans le navigateur) ----------
 
@@ -269,7 +401,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   function connect(name, room) {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/ws?room=${encodeURIComponent(room)}`);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room, skin }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room, skin, variant, code: profile.code }));
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = () => {
       setBusy(false);
@@ -280,6 +412,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }
 
   function showMenu() {
+    // Le serveur crédite la partie quand on la quitte : on recharge le profil juste après
+    setTimeout(() => profile.load().catch(() => {}), 900);
     sound.music('menu');
     sound.setDuck(1);
     stick.id = null;
@@ -309,6 +443,9 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       setBusy(false);
       myPid = 0;
       ws.close();
+    } else if (msg.t === 'reward') {
+      profile.set(msg.profile);
+      showRewards(msg);
     } else if (msg.t === 'pong') {
       const rtt = performance.now() - msg.c;
       if (rtt >= 0 && rtt < 2000) net.rtt = net.rtt ? net.rtt * 0.7 + rtt * 0.3 : rtt;
@@ -400,7 +537,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   }
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!$('options').classList.contains('hidden')) closeOptions();
+      if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
+      else if (!$('options').classList.contains('hidden')) closeOptions();
       else if (pauseOpen) closePause();
       else if (myPid) openPause();
       return;
@@ -696,7 +834,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       p.push(Math.cos(u) * RX, Math.sin(u) * RY);
     }
     const a = Math.atan2(Math.cos(u0) * RY, -Math.sin(u0) * RX);
-    return { i: -1, n: '', h: 195, k: skin, r, a, b: 0, t: 0, g: 0, p };
+    const vIdx = variant ? CATALOG.skins[skin].variants.findIndex((x) => x.id === variant) + 1 : 0; // aperçu de la variante
+    return { i: -1, n: '', h: 195, k: skin, v: vIdx, r, a, b: 0, t: 0, g: 0, p };
   }
 
   // Compteur de FPS discret, mis à jour deux fois par seconde
