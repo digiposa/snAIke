@@ -679,3 +679,35 @@ kbd {
   .home .skinPick { width: 100%; max-width: 420px; }
   .skinPill { width: auto; flex: 1; }
 }
+
+/* ---------- Logo : le « AI » de snAIke en forme de puce ---------- */
+.home .logo {
+  display: flex; align-items: center; justify-content: center; gap: .04em; line-height: 1;
+  -webkit-text-stroke: 0; text-shadow: none;
+}
+.logo .lw {
+  color: var(--ink); -webkit-text-stroke: .045em #05070f; paint-order: stroke fill; text-shadow: 0 .07em 0 #05070f;
+}
+.logo .aiChip {
+  position: relative; display: inline-grid; place-items: center; margin: 0 .1em; padding: .06em .16em .02em;
+  border-radius: .16em; background: linear-gradient(180deg, #ffd45c 0, #ffb21e 100%);
+  border: .045em solid #05070f; box-shadow: 0 .07em 0 #05070f, inset 0 -.06em 0 rgba(140,80,0,.35);
+  transform: rotate(-4deg);
+}
+.logo .aiChip span {
+  font-size: .72em; letter-spacing: .02em; color: #2b1a00; text-shadow: 0 .03em 0 rgba(255,255,255,.35);
+}
+/* broches de la puce, en haut et en bas */
+.logo .aiChip::before, .logo .aiChip::after {
+  content: ""; position: absolute; left: 18%; right: 18%; height: .13em;
+  background: repeating-linear-gradient(90deg, #05070f 0 .07em, transparent .07em .17em);
+}
+.logo .aiChip::before { top: -.17em; }
+.logo .aiChip::after { bottom: -.17em; }
+@media (prefers-reduced-motion: no-preference) {
+  .logo .aiChip { animation: chipGlow 3.2s ease-in-out infinite; }
+  @keyframes chipGlow {
+    0%, 100% { box-shadow: 0 .07em 0 #05070f, inset 0 -.06em 0 rgba(140,80,0,.35), 0 0 0 rgba(255,194,61,0); }
+    50% { box-shadow: 0 .07em 0 #05070f, inset 0 -.06em 0 rgba(140,80,0,.35), 0 0 .35em rgba(255,194,61,.55); }
+  }
+}
