@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atelier des skins snAIke</title>
-<meta name="claude:search" content="Guide illustré pour créer des skins 3D de serpent avec Tripo pour le jeu snAIke. On y trouve la liste des prompts à copier pour les skins dragon et robot (tête, corps, queue, ailes), le budget de polygones et de texture de chaque pièce, les réglages d'export GLB, les noms de fichiers attendus et un générateur de prompt pour inventer ses propres skins. Ambiance arène de jeu de nuit, vert menthe, rouge dragon et cyan robot.">
+<meta name="claude:search" content="Guide illustré pour créer des skins 3D de serpent avec Tripo pour le jeu snAIke. On y trouve la liste des prompts à copier pour les skins dragon et robot (tête, corps, queue, ailes), les prompts des 10 nouveaux skins (abeille, bonbon, jungle, magma, givre, tigre, requin, squelette, licorne, galaxie), le budget de polygones et de texture de chaque pièce, les réglages d'export GLB, les noms de fichiers attendus et un générateur de prompt pour inventer ses propres skins. Ambiance arène de jeu de nuit, vert menthe, rouge dragon et cyan robot.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -83,6 +83,7 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:15px}
   <a href="#etapes">Étapes</a>
   <a href="#dragon">Dragon</a>
   <a href="#robot">Robot</a>
+  <a href="#nouveaux">10 nouveaux skins</a>
   <a href="#reglages">Réglages</a>
   <a href="#budget">Polygones</a>
   <a href="#fichiers">Fichiers</a>
@@ -158,6 +159,14 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:15px}
     <div><h2>Skin Robot</h2><p>Métal argenté et gris foncé, visière et anneaux lumineux cyan, antenne qui clignote.</p></div>
   </div>
   <div class="grid" id="robotCards"></div>
+</div></section>
+
+<section id="nouveaux" class="band" style="background:var(--bg2)"><div class="wrap">
+  <h2>Les 10 nouveaux skins à passer en 3D</h2>
+  <p>Ces skins existent déjà dans le jeu, construits par le code. Pour chacun, génère la tête, le morceau de corps et la queue (l'accessoire est facultatif), puis envoie les fichiers à Claude : il remplace la version actuelle par tes modèles.</p>
+  <p>Noms de fichiers : <code style="color:var(--gold)">nom-head.glb</code>, <code style="color:var(--gold)">nom-body.glb</code>, <code style="color:var(--gold)">nom-tail.glb</code>, <code style="color:var(--gold)">nom-acc.glb</code> (le nom est indiqué sous chaque skin).</p>
+  <div class="chips" id="newNav" style="margin:14px 0 4px"></div>
+  <div id="newSkins"></div>
 </div></section>
 
 <section id="reglages" class="band"><div class="wrap">
@@ -243,6 +252,7 @@ const BUDGET = {
   tail: { name: 'Bout de queue', tri: '300 – 800', max: '1 000', tex: '512 × 512', kb: '150 Ko' },
   wings: { name: 'Ailes (la paire)', tri: '500 – 1 200', max: '1 500', tex: '512 × 512', kb: '200 Ko' },
   jet: { name: 'Réacteur', tri: '300 – 800', max: '1 000', tex: '512 × 512', kb: '150 Ko' },
+  acc: { name: 'Accessoire (nouveaux skins)', tri: '300 – 1 000', max: '1 200', tex: '512 × 512', kb: '150 Ko' },
 };
 document.getElementById('budgetRows').innerHTML = Object.values(BUDGET).map((b) =>
   `<tr><td>${b.name}</td><td><code>${b.tri}</code></td><td>${b.max}</td><td>${b.tex}</td><td>${b.kb} max</td></tr>`).join('');
@@ -286,6 +296,77 @@ const cards = (list) => list.map((c, i) => `
 document.getElementById('dragonCards').innerHTML = cards(dragon);
 document.getElementById('robotCards').innerHTML = cards(robot);
 
+// ---------- Les 10 nouveaux skins ----------
+const HEAD = (d) => `Stylized cartoon snake head for a video game, theme: ${d}, mouth closed, no neck, no body, ${END}`;
+const BODY = (d) => `Single body segment of a cartoon snake, short rounded cylinder shape like a thick disc, ${d}, symmetrical front and back, ${END}`;
+const TAIL = (d) => `Cartoon snake tail for a video game, straight and lying flat, wide flattened oval cross-section (wider than tall), starts as thick as a body segment and tapers to the tip, ${d}, base end closed and rounded with no hole, ${END}`;
+const NEW_SKINS = [
+  { id: 'bee', name: 'Abeille', colors: ['#ffc21a', '#1c1c22', '#ffe27a'], desc: 'Rayures jaunes et noires, petites ailes qui vrombissent, dard au bout.',
+    head: 'bee, round fuzzy yellow head with black stripes, big shiny black cute eyes, two small curly antennae with little balls at the ends',
+    body: 'fuzzy yellow with one thick black stripe band around the middle',
+    tail: 'yellow and black stripes ending in a small dark stinger',
+    acc: ['Paire d’ailes d’abeille', 'Pair of small cartoon bee wings, translucent pale blue with thin dark veins, spread open, symmetrical, seen from the front'] },
+  { id: 'candy', name: 'Bonbon', colors: ['#ff5fa2', '#fff1f7', '#7ad7ff'], desc: 'Sucre d’orge rose et blanc, brillant, avec un nœud bleu.',
+    head: 'candy, glossy hard candy look, pink with white swirls, big cute sparkling eyes, small light blue ribbon bow on top of the head',
+    body: 'glossy pink and white peppermint swirl candy',
+    tail: 'pink and white candy cane stripes, glossy, ending in a rounded lollipop tip',
+    acc: ['Nœud de ruban', 'Cartoon ribbon bow, glossy light blue satin, puffy loops, centered knot'] },
+  { id: 'jungle', name: 'Jungle', colors: ['#2f9e44', '#69db7c', '#2b8a3e'], desc: 'Écailles vertes tachetées, couronne de feuilles, queue en feuille.',
+    head: 'jungle, green scaly head with darker green spots, crest of big tropical leaves on top, friendly yellow eyes',
+    body: 'green scales with darker spots, one small tropical leaf sticking up on top',
+    tail: 'green scales ending in one large tropical leaf',
+    acc: ['Couronne de feuilles', 'Crown of tropical jungle leaves with two small pink flowers, round, seen from the front'] },
+  { id: 'lava', name: 'Magma', colors: ['#3a2219', '#ff6a1a', '#ffc23d'], desc: 'Roche volcanique noire fissurée de lave, flammes sur la tête.',
+    head: 'lava, dark volcanic rock head with glowing orange lava cracks, glowing yellow eyes, small flames on top of the head',
+    body: 'black basalt volcanic rock with glowing orange lava cracks',
+    tail: 'black volcanic rock with glowing lava cracks, ending in a bright orange flame',
+    acc: ['Crête de flammes', 'Cartoon flame crest, three stylized orange and yellow flames side by side, glowing'] },
+  { id: 'frost', name: 'Givre', colors: ['#bfefff', '#8fd6ff', '#e9fbff'], desc: 'Cristaux de glace, yeux bleus lumineux, pointes de givre.',
+    head: 'frost ice, faceted pale blue ice crystal head, crown of small frost crystals on top, glowing cyan eyes',
+    body: 'faceted translucent pale blue ice crystal, one small icicle spike on top',
+    tail: 'faceted pale blue ice ending in a sharp icicle tip',
+    acc: ['Couronne de cristaux', 'Crown of sharp pale blue ice crystals, faceted, slightly glowing, seen from the front'] },
+  { id: 'tiger', name: 'Tigre', colors: ['#ff8c1a', '#1c1c22', '#fff4e6'], desc: 'Orange à rayures noires, petites oreilles rondes, regard féroce.',
+    head: 'tiger, orange fur with black tiger stripes, small round ears, white muzzle and chin, fierce eyebrows, green eyes',
+    body: 'orange fur with black tiger stripes, white belly underneath',
+    tail: 'orange fur with black ring stripes, ending in a small fluffy black tip',
+    acc: null },
+  { id: 'shark', name: 'Requin', colors: ['#5b7f9e', '#f1f3f5', '#4a6b88'], desc: 'Gris-bleu, ventre blanc, aileron dorsal, dents visibles.',
+    head: 'shark, blue-gray skin with white belly and chin, dorsal fin on top of the head, row of white pointy teeth visible along the closed mouth, small fierce eyes',
+    body: 'smooth blue-gray skin with white underside, one small dorsal fin on top',
+    tail: 'blue-gray skin ending in a vertical crescent shark tail fin',
+    acc: null },
+  { id: 'skeleton', name: 'Squelette', colors: ['#f1ede2', '#111015', '#ff3b30'], desc: 'Crâne en os, orbites sombres, yeux rouges, vertèbres.',
+    head: 'skeleton, cartoon skull head made of white bone, dark eye sockets with small glowing red pupils, cracked bone texture',
+    body: 'bone vertebra with a thin rib ring around it, off-white bone',
+    tail: 'chain of small bone vertebrae getting smaller, ending in a pointed bone tip',
+    acc: null },
+  { id: 'unicorn', name: 'Licorne', colors: ['#ff8fd1', '#ffe066', '#b197fc'], desc: 'Blanche, corne dorée, crinière arc-en-ciel, corps pastel.',
+    head: 'unicorn, white head with golden spiral horn on the forehead, rainbow pastel mane on top and back, big cute eyes with eyelashes, pink cheeks',
+    body: 'glossy pastel rainbow colors, soft and smooth',
+    tail: 'pastel rainbow colors ending in a fluffy rainbow hair tuft',
+    acc: ['Crinière arc-en-ciel', 'Cartoon rainbow pastel hair mane, soft flowing locks, pink purple blue yellow'] },
+  { id: 'galaxy', name: 'Galaxie', colors: ['#1b1446', '#9b8cff', '#ffffff'], desc: 'Nuit violette étoilée, yeux lumineux, anneau de planète.',
+    head: 'galaxy, deep purple and dark blue cosmic head with tiny white star sparkles and nebula swirls, glowing lavender eyes',
+    body: 'deep purple and dark blue with tiny white stars and soft nebula swirls',
+    tail: 'deep purple cosmic texture ending in a glowing comet tip with sparkles',
+    acc: ['Anneau de planète', 'Thin glowing planet ring, lavender and white, tilted, like Saturn ring'] },
+];
+document.getElementById('newNav').innerHTML = NEW_SKINS.map((k) =>
+  `<a class="opt" href="#skin-${k.id}" style="text-decoration:none">${k.name}</a>`).join('');
+document.getElementById('newSkins').innerHTML = NEW_SKINS.map((k) => {
+  const list = [
+    { key: 'head', part: 'Tête', file: `${k.id}-head.glb`, why: 'Bouche fermée, sans cou.', p: HEAD(k.head) },
+    { key: 'body', part: 'Morceau de corps', file: `${k.id}-body.glb`, why: 'Répété tout le long du serpent.', p: BODY(k.body) },
+    { key: 'tail', part: 'Bout de queue', file: `${k.id}-tail.glb`, why: 'Base fermée, aussi large que le corps.', p: TAIL(k.tail) },
+  ];
+  if (k.acc) list.push({ key: 'acc', part: k.acc[0], file: `${k.id}-acc.glb`, why: 'Posé sur la tête ou le dos.', opt: true, p: `${k.acc[1]}, ${END}` });
+  return `<div id="skin-${k.id}" class="skinhead" style="margin-top:34px">
+      <svg viewBox="0 0 92 92" aria-hidden="true">${k.colors.map((c, i) => `<circle cx="${26 + i * 20}" cy="46" r="20" fill="${c}" stroke="#05070f" stroke-width="3"/>`).join('')}</svg>
+      <div><h3 style="font-size:28px">${k.name} <span class="file" style="font-size:14px;vertical-align:middle">${k.id}</span></h3><p>${k.desc}</p></div>
+    </div><div class="grid">${cards(list)}</div>`;
+}).join('');
+
 const rules = [
   ['Format GLB', 'Avec la texture incluse dans le fichier. Pas de FBX ni d’OBJ.'],
   ['Version légère', 'Choisis l’option low poly / smart low poly, ou une limite de faces si elle est proposée, et règle-la sur les chiffres du tableau « Budget de polygones » plus bas.'],
@@ -301,6 +382,7 @@ const files = [
   ['Morceau de corps', 'dragon-body.glb', 'robot-body.glb', 'Oui'],
   ['Bout de queue', 'dragon-tail.glb', 'robot-tail.glb', 'Conseillé'],
   ['Accessoire', 'dragon-wings.glb', 'robot-jet.glb', 'Non'],
+  ['Nouveaux skins', 'bee-head.glb, bee-body.glb…', 'tiger-tail.glb, galaxy-acc.glb…', 'Même principe'],
 ];
 document.getElementById('files').innerHTML = files.map(([a, b, c, d]) =>
   `<tr><td>${a}</td><td><code>${b}</code></td><td><code>${c}</code></td><td>${d}</td></tr>`).join('');

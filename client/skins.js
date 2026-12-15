@@ -418,7 +418,7 @@ function modelRobotHead(M, h, v = 0) {
 
 const dragon = {
   body: { geometry: new SphereGeometry(1, 16, 10), material: toon() },
-  tailScale: [3.2, 1.75, 2.9], // longueur, hauteur, largeur (en rayons)
+  tailScale: [3.6, 1.8, 3.2], // longueur, hauteur, largeur (en rayons) : calé sur la section du bout du corps
   bodyColor(h, bot, i, out, v = 0) {
     if (dragon.bodyModel) return out.setScalar(1); // la texture donne les couleurs (variante : matériau recoloré)
     return out.set(i % 2 ? 0x8c0f0c : 0xb01a10); // rouge feu, comme la tête du modèle Tripo
