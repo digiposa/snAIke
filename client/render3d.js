@@ -12,7 +12,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { SKINS, variantMaterial } from './skins.js';
 import { SKIN_ORDER } from '../src/progress.js';
 import { makePickup, makeSnakeFx } from './powerups.js';
-import { OUTLINE, outlineGroup, outlineMaterial, setOutlines } from './toon.js';
+import { OUTLINE, outlineGroup, outlineMaterial, setOutlines, toon } from './toon.js';
 
 const BG = 0x0a0e17;
 const FOV = 45;
@@ -64,6 +64,17 @@ export class World3D {
     this.food.count = 0;
     this.food.frustumCulled = false;
     scene.add(this.food);
+    // Pièces (pluie de pièces) : disques dorés, debout, qui tournent
+    const coinGeo = new CylinderGeometry(1, 1, 0.22, 24).rotateX(Math.PI / 2);
+    this.coins = new InstancedMesh(coinGeo, toon({ color: 0xffc23d }), 400);
+    this.coins.count = 0;
+    this.coins.frustumCulled = false;
+    this.coins.castShadow = true;
+    this.coinsOutline = new InstancedMesh(coinGeo, outlineMaterial(0.12), 400);
+    this.coinsOutline.instanceMatrix = this.coins.instanceMatrix;
+    this.coinsOutline.count = 0;
+    this.coinsOutline.frustumCulled = false;
+    scene.add(this.coins, this.coinsOutline);
 
     // Outils réutilisés à chaque image
     this._m = new Matrix4();
@@ -181,7 +192,7 @@ export class World3D {
   }
 
   // Met à jour toutes les instances pour l'image courante.
-  update(snakes, food, now, pu = [], chunks = []) {
+  update(snakes, food, now, pu = [], chunks = [], coins = []) {
     const m = this._m, q = this._q, pos = this._p, sc = this._s, col = this._c;
     const dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 0;
     this.lastNow = now;
@@ -195,8 +206,9 @@ export class World3D {
       }
     }
     // La bouche s'ouvre aussi devant les boules
-    const mouthFood = chunks.length ? food.slice() : food;
+    const mouthFood = chunks.length || coins.length ? food.slice() : food;
     for (let i = 0; i < chunks.length; i += 6) mouthFood.push(chunks[i], chunks[i + 1], chunks[i + 2], chunks[i + 3]);
+    for (let i = 0; i < coins.length; i += 4) mouthFood.push(coins[i], coins[i + 1], coins[i + 2], 45);
     const counts = {};
     const countFor = (b) => counts[b.key] || (counts[b.key] = { body: 0, extras: b.extras.map(() => 0) });
     const seen = new Set();
@@ -355,6 +367,24 @@ export class World3D {
       fc++;
     }
     this.food.count = fc;
+
+    // Pièces : x, y, rayon, id ; elles tombent du ciel à leur apparition puis tournent
+    let nCoin = 0;
+    const coinSeen = this._coinSeen || (this._coinSeen = new Map());
+    for (let i = 0; i < coins.length && nCoin < 400; i += 4) {
+      const id = coins[i + 3], r = coins[i + 2];
+      if (!coinSeen.has(id)) coinSeen.set(id, now);
+      const age = (now - coinSeen.get(id)) / 1000;
+      const fall = age < 0.5 ? (1 - age / 0.5) ** 2 * 420 : 0;
+      q.setFromAxisAngle(UP, now / 260 + id);
+      pos.set(coins[i], r * 1.5 + fall + Math.sin(now / 300 + id) * 3, coins[i + 1]);
+      sc.set(r, r, r);
+      m.compose(pos, q, sc);
+      this.coins.setMatrixAt(nCoin++, m);
+    }
+    if (coinSeen.size > 600) for (const k of coinSeen.keys()) { coinSeen.delete(k); if (coinSeen.size < 300) break; }
+    this.coins.count = this.coinsOutline.count = nCoin;
+    this.coins.instanceMatrix.needsUpdate = true;
 
     // Boules des serpents coupés : x, y, rayon, teinte, skin (+ 100 × variante), id
     const SKIN_IDS = SKIN_ORDER;

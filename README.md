@@ -16,14 +16,20 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 - Les **coéquipiers se traversent** : pas de tir allié.
 - Un serpent mangé laisse un peu de nourriture ; un serpent écrasé contre la bordure en laisse
   beaucoup. Chaque ennemi mangé rapporte des points à l'équipe.
-- Des **bots rôdeurs** (12) peuplent toujours la carte : tailles variées, peu agressifs, ils
-  réapparaissent quand ils meurent et ne comptent pas pour finir une vague. La taille des bots est
-  plafonnée selon la vague (sauf le Léviathan), pour qu'ils ne s'emballent pas en se mangeant.
+- Les bots d'une vague se **calent sur le plus gros joueur** : des proies (25-60 %), des rivaux
+  (80-115 %) et des chasseurs (115-180 %, de plus en plus nombreux) qui traquent les joueurs.
+- Des **bots rôdeurs** (12) peuplent toujours la carte (un sur trois à la taille de l'équipe) ; ils
+  réapparaissent quand ils meurent et ne comptent pas pour finir une vague.
+- Au-delà de 570 de long, un serpent ne s'allonge plus mais **continue d'épaissir**.
 - Chaque **réapparition coûte une vie d'équipe** (3 au départ). On réapparaît près d'un coéquipier vivant.
 - **Bonus** : des pastilles apparaissent au hasard sur la carte (35 s chacune). Passe dessus pour
   les ramasser : **Turbo** (6 s, vitesse doublée), **Aimant** (9 s, attire la nourriture proche),
-  **Bouclier** (6 s, invincible). Reprendre le même bonus prolonge l'effet. Seuls les joueurs
-  peuvent les ramasser ; il n'y a plus d'accélération manuelle.
+  **Bouclier** (6 s, invincible), **Géant** (8 s, ta taille compte double), **Dash** (1,6 s, bond
+  en avant, invulnérable, coupe tout ce qu'il touche). Reprendre le même bonus prolonge l'effet.
+  Seuls les joueurs peuvent les ramasser ; il n'y a plus d'accélération manuelle.
+- **Événements** toutes les 1 à 1,5 min environ, en alternance : **Pluie de pièces** (10 s, des
+  pièces tombent à un endroit indiqué par une flèche dorée ; chacune est une vraie pièce de la
+  boutique) et **Frénésie** (15 s, tout le monde va plus vite, la nourriture compte double).
 - **Finir une vague rend une vie** (max 9) et donne un bonus. Toutes les 5 vagues, un *Léviathan* apparaît.
 - Plus de vies et plus personne en vie : l'équipe a perdu, une nouvelle partie démarre automatiquement.
 

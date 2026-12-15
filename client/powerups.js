@@ -6,11 +6,13 @@ import {
 } from 'three';
 import { outlineGroup, toon } from './toon.js';
 
-// Même ordre que POWERUPS côté serveur : 0 Turbo, 1 Aimant, 2 Bouclier
+// Même ordre que POWERUPS côté serveur : 0 Turbo, 1 Aimant, 2 Bouclier, 3 Géant, 4 Dash
 export const POWERUP_INFO = [
-  { name: 'Turbo', color: 0xffc23d, css: '#ffc23d', icon: 'i-bolt' },
-  { name: 'Aimant', color: 0xff4d5e, css: '#ff4d5e', icon: 'i-magnet' },
-  { name: 'Bouclier', color: 0x38d6f5, css: '#38d6f5', icon: 'i-shield' },
+  { name: 'Turbo', color: 0xffc23d, css: '#ffc23d', icon: 'i-bolt', hue: 45, sound: 'turbo' },
+  { name: 'Aimant', color: 0xff4d5e, css: '#ff4d5e', icon: 'i-magnet', hue: 355, sound: 'magnet' },
+  { name: 'Bouclier', color: 0x38d6f5, css: '#38d6f5', icon: 'i-shield', hue: 190, sound: 'shield' },
+  { name: 'Géant', color: 0xb07bff, css: '#b07bff', icon: 'i-giant', hue: 268, sound: 'giant', hint: 'Ta taille compte double !' },
+  { name: 'Dash', color: 0x5ff0b5, css: '#5ff0b5', icon: 'i-dash', hue: 155, sound: 'dash', hint: 'Tu coupes tout !' },
 ];
 export const MAGNET_R = 320; // doit correspondre à C.MAGNET_R côté serveur
 
@@ -42,7 +44,22 @@ function shieldShape() {
   s.quadraticCurveTo(-0.32, 0.54, 0, 0.66);
   return s;
 }
-const ICON_GEO = [boltShape(), magnetShape(), shieldShape()].map((shape) =>
+function giantShape() { // flèche vers le haut posée sur deux marches
+  const s = new Shape();
+  s.moveTo(0, 0.72); s.lineTo(0.5, 0.2); s.lineTo(0.2, 0.2); s.lineTo(0.2, -0.1); s.lineTo(0.6, -0.1);
+  s.lineTo(0.6, -0.7); s.lineTo(-0.6, -0.7); s.lineTo(-0.6, -0.1); s.lineTo(-0.2, -0.1); s.lineTo(-0.2, 0.2);
+  s.lineTo(-0.5, 0.2); s.closePath();
+  return s;
+}
+function dashShape() { // double chevron : deux formes séparées
+  return [-0.36, 0.14].map((ox) => {
+    const s = new Shape();
+    s.moveTo(ox - 0.26, 0.6); s.lineTo(ox + 0.04, 0.6); s.lineTo(ox + 0.5, 0); s.lineTo(ox + 0.04, -0.6);
+    s.lineTo(ox - 0.26, -0.6); s.lineTo(ox + 0.2, 0); s.closePath();
+    return s;
+  });
+}
+const ICON_GEO = [boltShape(), magnetShape(), shieldShape(), giantShape(), dashShape()].map((shape) =>
   new ExtrudeGeometry(shape, { depth: 0.36, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 2 })
     .translate(0, 0, -0.18));
 const DISC = new CylinderGeometry(1, 1, 0.26, 40).rotateX(Math.PI / 2);
@@ -111,6 +128,17 @@ export function makeSnakeFx() {
   magnet.scale.setScalar(MAGNET_R);
   magnet.position.y = 2;
   g.add(magnet);
+  // Géant : halo violet au sol ; Dash : anneau vert qui file
+  const giant = new Mesh(RING, new MeshBasicMaterial({
+    color: 0xb07bff, transparent: true, opacity: 0.7, depthWrite: false, blending: AdditiveBlending,
+  }));
+  giant.position.y = 2;
+  g.add(giant);
+  const dash = new Mesh(RING, new MeshBasicMaterial({
+    color: 0x5ff0b5, transparent: true, opacity: 0.8, depthWrite: false, blending: AdditiveBlending,
+  }));
+  dash.position.y = 3;
+  g.add(dash);
   return {
     group: g,
     update(s, y0, now) {
@@ -122,6 +150,10 @@ export function makeSnakeFx() {
         shield.scale.setScalar(k);
         shield.position.y = y0;
       }
+      giant.visible = !!(f & 8);
+      if (giant.visible) giant.scale.setScalar(s.r * (2.1 + 0.25 * Math.sin(now / 120)));
+      dash.visible = !!(f & 16);
+      if (dash.visible) dash.scale.setScalar(s.r * (1.6 + ((now / 90) % 1) * 1.6));
       magnet.visible = !!(f & 2);
       if (magnet.visible) { magnet.rotation.y = -now / 900; magnet.scale.setScalar(s.mr || MAGNET_R); } // rayon amélioré
     },

@@ -143,7 +143,8 @@ function missionInfo(m) {
 function rewardsFor(st) {
   const coins = Math.max(0, Math.floor(
     5 + st.bestWave * 8 + st.eats * 6 + st.cuts * 3 + st.pickups * 2 + st.maxLen / 10
-      + Math.max(0, (st.maxCombo || 0) - 1) * 5, // bonus de combo
+      + Math.max(0, (st.maxCombo || 0) - 1) * 5 // bonus de combo
+      + Math.min(200, st.coins || 0), // Pluie de pièces : chaque pièce ramassée en est une vraie
   ));
   return { coins, xp: Math.floor(coins * 1.5) };
 }

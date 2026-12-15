@@ -561,6 +561,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       ['wave', g.bestWave || 0, 'Vague'], ['length', g.maxLen || 0, 'Longueur'],
       ['', g.eats || 0, 'Mangés'], ['', g.cuts || 0, 'Coupés'], ['combo', `×${g.maxCombo || 1}`, 'Meilleur combo'],
     ];
+    if (g.coins) tiles.push(['', g.coins, 'Pièces trouvées']);
     $('rcStats').innerHTML = tiles.map(([k, v, l]) => `<div class="rcStat${k && rec.has(k) ? ' isRec' : ''}"><b>${v}</b><span>${l}</span></div>`).join('');
     $('rcMissions').innerHTML = (r.missions || []).map((m) => `<li><svg><use href="#i-check"/></svg>Mission : ${esc(m.text)} (+${m.reward})</li>`).join('');
     $('rcLevelUp').classList.add('hidden');
@@ -854,6 +855,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 
   function showMenu() {
     comboEnd = 0; $('comboBadge').classList.add('hidden'); pops = [];
+    updateEventHud(null); rainCoins = 0;
     // Le serveur crédite la partie quand on la quitte : on recharge le profil juste après
     setTimeout(() => profile.load().catch(() => {}), 900);
     sound.music('menu');
@@ -1069,7 +1071,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   let toastTimer = 0;
   function toast(info) {
     const t = $('toast');
-    t.innerHTML = `<svg style="color:${info.css}"><use href="#${info.icon}"/></svg>${info.name} !`;
+    t.innerHTML = `<svg style="color:${info.css}"><use href="#${info.icon}"/></svg>${info.name} !${info.hint ? `<small>${info.hint}</small>` : ''}`;
     t.classList.remove('show');
     void t.offsetWidth; // relance l'animation
     t.classList.add('show');
@@ -1090,6 +1092,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 
   // Textes qui jaillissent à l'endroit de l'action (coordonnées du jeu)
   let pops = [];
+  let rainCoins = 0; // pièces ramassées pendant la pluie en cours
   function addPop(x, y, text, color, size, delay = 0) {
     pops.push({ x, y, text, color, size, t0: performance.now() + delay });
     if (pops.length > 30) pops.shift();
@@ -1127,7 +1130,15 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         impact(eat ? 16 : 9, eat ? 0.07 : 0.035);
         if (e.c >= 2) { showCombo(e.c); sound.play('combo', { level: e.c }); }
       }
-      if (e.k === 'pu' && e.p === myPid) sound.play(['turbo', 'magnet', 'shield'][e.t]);
+      if (e.k === 'pu' && e.p === myPid && POWERUP_INFO[e.t]) {
+        sound.play(POWERUP_INFO[e.t].sound);
+        if (e.t === 4) impact(12, 0.06); // Dash : ça décoiffe
+      }
+      if (e.k === 'coin' && e.p === myPid) {
+        sound.play('coin');
+        addPop(e.x, e.y, '+1', '#ffc23d', 22);
+        rainCoins++;
+      }
       if (e.k === 'wave') sound.play('wave');
       if (e.k === 'clear') sound.play('clear');
       if (e.k === 'd') {
@@ -1142,9 +1153,19 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       } else if (e.k === 'pu') {
         const info = POWERUP_INFO[e.t];
         if (!info) continue;
-        burst(e.x, e.y, [45, 355, 190][e.t], 24);
+        burst(e.x, e.y, info.hue, 24);
         if (e.p === myPid) toast(info);
         else if (!solo) feed(`${e.n} a pris ${info.name}`, 'good');
+      } else if (e.k === 'event') {
+        if (e.t === 'rain') {
+          rainCoins = 0;
+          banner('PLUIE DE PIÈCES !<small>Suis la flèche dorée et ramasse-les toutes</small>', 2600);
+        } else {
+          banner('FRÉNÉSIE !<small>Tout va plus vite · nourriture ×2</small>', 2600);
+        }
+        sound.play(e.t === 'rain' ? 'rain' : 'frenzy');
+      } else if (e.k === 'evEnd') {
+        if (e.t === 'rain' && rainCoins) feed(`Pluie de pièces : ${rainCoins} pièce${rainCoins > 1 ? 's' : ''} pour toi !`, 'good');
       } else if (e.k === 'clear') {
         banner(`VAGUE ${e.w} TERMINÉE<small>+1 vie${solo ? '' : " d'équipe"} · bonus ${250 * e.w} pts</small>`);
       }
@@ -1155,8 +1176,21 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  // Événement en cours (Frénésie, Pluie de pièces) : pastille en haut et ambiance de l'écran
+  function updateEventHud(ev) {
+    const el = $('eventChip');
+    document.body.classList.toggle('frenzy', !!ev && ev[0] === 'frenzy');
+    if (!ev) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); return; }
+    const rain = ev[0] === 'rain';
+    const html = `<svg><use href="#${rain ? 'i-coin' : 'i-flame'}"/></svg><span>${rain ? 'Pluie de pièces' : 'Frénésie'}</span><b>${ev[1]}</b>`
+      + (rain && rainCoins ? `<em>+${rainCoins}</em>` : '');
+    if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+    el.className = rain ? 'rain' : 'frenzy';
+  }
+
   function updateHud(s) {
     const t = s.team;
+    updateEventHud(t.ev);
     $('waveLine').textContent = t.w === 0 ? 'Préparation' : `Vague ${t.w}`;
     $('phaseLine').textContent = t.ph === 'break'
       ? `Prochaine vague dans ${t.pe}s`
@@ -1229,15 +1263,16 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     // Nourriture : position interpolée entre les deux instantanés (elle bouge avec l'aimant).
     // Pour le rendu : food = x, y, rayon, teinte ; chunks (boules de serpent coupé) = x, y, rayon,
     // teinte, skin, id.
-    const fb = b.food, fa = a.food, food = [], chunks = [];
+    const fb = b.food, fa = a.food, food = [], chunks = [], coins = [];
     for (let i = 0; i < fb.length; i += 6) {
       const j = a === b ? undefined : a.foodIdx.get(fb[i]);
       let x = fb[i + 1], y = fb[i + 2];
       if (j !== undefined) { x = fa[j + 1] + (x - fa[j + 1]) * t; y = fa[j + 2] + (y - fa[j + 2]) * t; }
       if (fb[i + 5] >= 0) chunks.push(x, y, fb[i + 3], fb[i + 4], fb[i + 5], fb[i]);
+      else if (fb[i + 5] === -2) coins.push(x, y, fb[i + 3], fb[i]); // pièce (pluie de pièces)
       else food.push(x, y, fb[i + 3], fb[i + 4]);
     }
-    return { snakes: out, food, chunks, pu: b.pu || [], me: b.me, team: b.team, cam };
+    return { snakes: out, food, chunks, coins, pu: b.pu || [], me: b.me, team: b.team, cam };
   }
 
   // ---------- Prédiction de mon serpent ----------
@@ -1253,8 +1288,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     // L'instantané ne tient pas encore compte de mes derniers gestes (envoyés il y a environ
     // un aller-retour) : on prédit donc sur son âge plus ce temps d'aller-retour.
     const age = Math.min(0.35, Math.max(0, (now - offset - L.tm + net.rtt) / 1000));
-    const r = sl.r, sp = r * 0.84; // les points envoyés sont espacés de 2 segments
-    const speed = sl.b ? SIM.BOOST_SPEED : SIM.BASE_SPEED;
+    const r = sl.r, sp = Math.min(r, SIM.R_SOFT) * 0.84; // les points envoyés sont espacés de 2 segments
+    const speed = sl.sp || (sl.b ? SIM.BOOST_SPEED : SIM.BASE_SPEED); // vitesse réelle (Dash, Frénésie…)
     const turn = turnRateFor(r);
     const p = sl.p.slice();
     let a = sl.a;
@@ -1389,16 +1424,23 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     world.setView(cam.x + sx, cam.y + sy, (st ? cam.zoom * GAME_ZOOM * zoomNow : cam.zoom) * (1 + fx.punch));
     updateInput();
 
-    world.update(snakes, food, now, st ? st.pu : [], st ? st.chunks : []);
+    // Géant : le serpent est dessiné 30 % plus gros
+    const drawn = snakes.some((s) => s.f & 8) ? snakes.map((s) => (s.f & 8 ? { ...s, r: s.r * 1.3 } : s)) : snakes;
+    world.update(drawn, food, now, st ? st.pu : [], st ? st.chunks : [], st ? st.coins : []);
     // Turbo : étincelles dorées qui s'échappent derrière la tête
     if (st) {
       for (const s of st.snakes) {
-        if (!(s.f & 1) || Math.random() > 0.6) continue;
-        const k = Math.min(s.p.length / 2 - 1, 2 + Math.floor(Math.random() * 4));
-        particles.push({
-          x: s.p[k * 2] + (Math.random() - 0.5) * s.r, y: s.p[k * 2 + 1] + (Math.random() - 0.5) * s.r,
-          vx: -Math.cos(s.a) * 80, vy: -Math.sin(s.a) * 80, life: 0.7, hue: 45, r: 2 + Math.random() * 2.5,
-        });
+        const dash = s.f & 16;
+        if (!(s.f & 1) && !dash && !(s.f & 8)) continue;
+        if (Math.random() > (dash ? 1 : s.f & 1 ? 0.6 : 0.25)) continue;
+        for (let n = dash ? 3 : 1; n > 0; n--) {
+          const k = Math.min(s.p.length / 2 - 1, 2 + Math.floor(Math.random() * 4));
+          particles.push({
+            x: s.p[k * 2] + (Math.random() - 0.5) * s.r, y: s.p[k * 2 + 1] + (Math.random() - 0.5) * s.r,
+            vx: -Math.cos(s.a) * (dash ? 220 : 80), vy: -Math.sin(s.a) * (dash ? 220 : 80), life: 0.7,
+            hue: dash ? 155 : s.f & 1 ? 45 : 268, r: (dash ? 3 : 2) + Math.random() * 2.5,
+          });
+        }
       }
     }
     if (!(pv.running && !st)) world.render(); // l'aperçu de la boutique a son propre rendu
@@ -1410,20 +1452,21 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     if (st) {
       // Au-dessus de chaque serpent : sa longueur (le plus long mange le plus petit), puis son nom.
       // Ennemis : vert = plus petit que moi (mangeable), rouge = aussi long ou plus (danger).
-      const myLen = mine ? mine.m : 0;
+      const myLen = mine ? mine.m * (mine.f & 8 ? 2 : 1) : 0; // Géant : ma taille compte double
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(5,7,15,0.9)';
       for (const s of st.snakes) {
         const isMe = s.i === st.me.s;
-        const pr = world.project(s.p[0], s.p[1], s.r * 2.6);
+        const pr = world.project(s.p[0], s.p[1], s.r * (s.f & 8 ? 3.4 : 2.6));
         if (!pr.front) continue;
         let col = isMe ? '#ffc23d' : '#5ff0b5';
         if (s.t) col = myLen && s.m < myLen ? '#5ff0b5' : '#ff4d5e';
         ctx.font = '400 19px "Lilita One", system-ui, sans-serif';
         ctx.fillStyle = s.t || isMe ? col : '#f2f4fa';
-        ctx.strokeText(String(s.m), pr.x, pr.y);
-        ctx.fillText(String(s.m), pr.x, pr.y);
+        const num = s.f & 8 ? `${s.m} ×2` : String(s.m);
+        ctx.strokeText(num, pr.x, pr.y);
+        ctx.fillText(num, pr.x, pr.y);
         if (!settings.names) continue;
         const label = s.n;
         ctx.font = '800 12px Nunito, system-ui, sans-serif';
@@ -1455,6 +1498,40 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       }
       ctx.globalAlpha = 1;
     }
+    // Pluie de pièces : flèche dorée au bord de l'écran quand la zone est hors champ
+    const ev = st && st.team.ev;
+    if (ev && ev[0] === 'rain' && mine) {
+      const pr = world.project(ev[2], ev[3], 0);
+      const m = 56;
+      const inside = pr.front && pr.x > m && pr.x < W - m && pr.y > m && pr.y < H - m;
+      if (!inside) {
+        const hp = world.project(mine.p[0], mine.p[1], 0);
+        let dx = pr.x - hp.x, dy = pr.y - hp.y;
+        if (!pr.front) { dx = ev[2] - mine.p[0]; dy = ev[3] - mine.p[1]; } // derrière la caméra : direction au sol
+        const ang = Math.atan2(dy, dx);
+        // Point au bord de l'écran dans cette direction
+        const cx = W / 2, cy = H / 2;
+        const kx = Math.abs(Math.cos(ang)) > 1e-6 ? (W / 2 - m) / Math.abs(Math.cos(ang)) : Infinity;
+        const ky = Math.abs(Math.sin(ang)) > 1e-6 ? (H / 2 - m) / Math.abs(Math.sin(ang)) : Infinity;
+        const d = Math.min(kx, ky);
+        const ax = cx + Math.cos(ang) * d, ay = cy + Math.sin(ang) * d;
+        const pulse = 1 + 0.12 * Math.sin(now / 160);
+        ctx.save();
+        ctx.translate(ax, ay); ctx.rotate(ang); ctx.scale(pulse, pulse);
+        ctx.beginPath();
+        ctx.moveTo(22, 0); ctx.lineTo(-12, -17); ctx.lineTo(-5, 0); ctx.lineTo(-12, 17); ctx.closePath();
+        ctx.fillStyle = '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 4;
+        ctx.stroke(); ctx.fill();
+        ctx.restore();
+        const dist = Math.hypot(ev[2] - mine.p[0], ev[3] - mine.p[1]);
+        ctx.font = '400 15px "Lilita One", system-ui, sans-serif';
+        ctx.fillStyle = '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 4;
+        const lx = ax - Math.cos(ang) * 34, ly = ay - Math.sin(ang) * 34 + 5;
+        ctx.strokeText(`${Math.round(dist / 10)} m`, lx, ly);
+        ctx.fillText(`${Math.round(dist / 10)} m`, lx, ly);
+      }
+    }
+
     // Barre du combo qui se vide
     if (comboEnd) {
       const left = (comboEnd - now) / 4000;
@@ -1508,6 +1585,11 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     const bh = st.team.bh;
     mctx.fillStyle = 'rgba(255,90,90,0.9)';
     for (let i = 0; i < bh.length; i += 2) mctx.fillRect(c + bh[i] * k - 1.5, c + bh[i + 1] * k - 1.5, 3, 3);
+    const mev = st.team.ev;
+    if (mev && mev[0] === 'rain') { // zone de la pluie de pièces, qui pulse
+      mctx.fillStyle = `rgba(255,194,61,${0.35 + 0.25 * Math.sin(performance.now() / 180)})`;
+      mctx.beginPath(); mctx.arc(c + mev[2] * k, c + mev[3] * k, Math.max(6, 280 * k), 0, Math.PI * 2); mctx.fill();
+    }
     const pw = st.team.pw || [];
     for (let i = 0; i < pw.length; i += 3) {
       mctx.fillStyle = POWERUP_INFO[pw[i + 2]].css;

@@ -142,6 +142,23 @@ export class Sound {
         [72, 76, 79, 84].forEach((n) => this.tone(NOTE(n), 0.7, { type: 'triangle', gain: 0.09, attack: 0.01 }));
         this.tone(NOTE(96), 0.5, { type: 'sine', gain: 0.05, at: 0.08 });
         break;
+      case 'giant': // grossit : glissando grave qui monte
+        this.tone(NOTE(43), 0.6, { type: 'sawtooth', gain: 0.14, slide: 2, filter: { freq: 900 } });
+        this.tone(NOTE(55), 0.6, { type: 'square', gain: 0.07, slide: 2, at: 0.05, filter: { freq: 1400 } });
+        this.noise(0.4, { gain: 0.1, type: 'lowpass', freq: 300, sweep: 3 });
+        break;
+      case 'dash': // souffle qui part comme une fusée
+        this.noise(0.35, { gain: 0.3, type: 'bandpass', freq: 900, q: 1.5, sweep: 5 });
+        this.tone(NOTE(76), 0.2, { type: 'sawtooth', gain: 0.08, slide: 2.5, filter: { freq: 4000 } });
+        break;
+      case 'rain': // pluie de pièces : cascade de tintements
+        for (let i = 0; i < 8; i++) this.tone(NOTE(84 + ((i * 5) % 12)), 0.08, { type: 'square', gain: 0.045, at: i * 0.07, filter: { freq: 5000 } });
+        this.tone(NOTE(96), 0.4, { type: 'triangle', gain: 0.07, at: 0.56 });
+        break;
+      case 'frenzy': // frénésie : alarme qui accélère
+        for (let i = 0; i < 6; i++) this.tone(NOTE(i % 2 ? 67 : 72), 0.1, { type: 'sawtooth', gain: 0.09, at: i * (0.14 - i * 0.012), filter: { freq: 2500 } });
+        this.noise(0.5, { gain: 0.12, type: 'lowpass', freq: 250, at: 0.1 });
+        break;
       case 'wave': // clairon de début de vague
         this.tone(NOTE(57), 0.28, { type: 'sawtooth', gain: 0.13, filter: { freq: 1800 } });
         this.tone(NOTE(62), 0.5, { type: 'sawtooth', gain: 0.15, at: 0.25, filter: { freq: 1800 } });

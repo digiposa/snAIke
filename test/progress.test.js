@@ -180,3 +180,9 @@ test('fin de partie : records battus et bonus de combo', () => {
   assert.strictEqual(out.game.maxCombo, 4);
   assert.ok(P.rewardsFor(ST({ maxCombo: 5 })).coins > P.rewardsFor(ST({ maxCombo: 1 })).coins);
 });
+
+test('Pluie de pièces : chaque pièce ramassée rapporte une vraie pièce', () => {
+  const base = { eats: 0, cuts: 0, pickups: 0, bestWave: 1, maxLen: 50, maxCombo: 0 };
+  const a = P.rewardsFor(base).coins;
+  assert.strictEqual(P.rewardsFor({ ...base, coins: 12 }).coins, a + 12);
+});

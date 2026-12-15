@@ -50,6 +50,16 @@ const C = Object.freeze({
   POWERUP_PICK: 26, // distance de ramassage en plus du rayon de la tête
   MAGNET_R: 320, // rayon d'attraction de l'aimant
   MAGNET_PULL: 460, // vitesse de la nourriture attirée
+  DASH_SPEED: 600, // Dash : bond en avant
+  // Événements pendant la partie
+  EVENT_FIRST: 40, // secondes avant le premier événement (+ jusqu'à 20 au hasard)
+  EVENT_EVERY: 55, // puis un toutes les 55 à 85 s
+  RAIN_DUR: 10, // Pluie de pièces : durée
+  RAIN_RATE: 7, // pièces par seconde
+  RAIN_R: 280, // rayon de la zone où elles tombent
+  COIN_SCORE: 10,
+  FRENZY_DUR: 15, // Frénésie : durée
+  FRENZY_SPEED: 1.25, // tout le monde va plus vite
 });
 
 // Bonus : durée de l'effet en secondes
@@ -57,7 +67,10 @@ const POWERUPS = Object.freeze([
   { k: 'speed', name: 'Turbo', dur: 6 },
   { k: 'magnet', name: 'Aimant', dur: 9 },
   { k: 'shield', name: 'Bouclier', dur: 6 },
+  { k: 'giant', name: 'Géant', dur: 8 }, // ta taille compte double : tu manges ce qui te dépasse
+  { k: 'dash', name: 'Dash', dur: 1.6 }, // bond en avant, invulnérable, coupe tout ce qu'il touche
 ]);
+const FX = { SPEED: 0, MAGNET: 1, SHIELD: 2, GIANT: 3, DASH: 4 };
 
 const BOT_NAMES = [
   'Vipère', 'Cobra', 'Mamba', 'Crotale', 'Anaconda', 'Boa', 'Aspic', 'Taïpan',
@@ -131,7 +144,7 @@ class Snake {
     this.boosting = false;
     this.dropAcc = 0;
     this.ghostUntil = opts.ghostUntil || 0;
-    this.fx = [0, 0, 0]; // fin des effets des bonus : turbo, aimant, bouclier
+    this.fx = [0, 0, 0, 0, 0]; // fin des effets des bonus : turbo, aimant, bouclier, géant, dash
     this.alive = true;
     this.minX = this.maxX = opts.x;
     this.minY = this.maxY = opts.y;
@@ -157,8 +170,10 @@ class Snake {
   get head() { return this.parts[0]; }
   isGhost(time) { return time < this.ghostUntil; }
   has(fx, time) { return time < this.fx[fx]; }
-  // Protégé : invulnérabilité d'apparition ou bouclier
-  isSafe(time) { return this.isGhost(time) || this.has(2, time); }
+  // Protégé : invulnérabilité d'apparition, bouclier ou dash
+  isSafe(time) { return this.isGhost(time) || this.has(FX.SHIELD, time) || this.has(FX.DASH, time); }
+  // Taille qui compte pour savoir qui mange qui : double sous Géant
+  eff(time) { return this.has(FX.GIANT, time) ? this.mass * 2 : this.mass; }
 }
 
 class Game {
@@ -192,6 +207,10 @@ class Game {
     this.lives = C.START_LIVES;
     this.score = 0;
     this.bestWave = 0;
+    this.event = null; // événement en cours : { k: 'rain' | 'frenzy', until, x, y }
+    this.lastEvent = '';
+    this.rainAcc = 0;
+    this.nextEvent = this.time + C.EVENT_FIRST + this.rng() * 20;
     this.peak = this.players.size; // joueurs humains ayant joué ensemble pendant cette partie (≥ 2 : multi)
     while (this.food.length < C.FOOD_TARGET) this.spawnFood();
     for (const pl of this.players.values()) {
@@ -211,7 +230,7 @@ class Game {
     const pl = {
       id, name, hue, skin: SKINS.includes(skin) ? skin : 'classic', variant: opts.variant || '',
       perks: { startMass: 0, bonusDur: 1, magnetR: 1, ...(opts.perks || {}) },
-      stats: { eats: 0, cuts: 0, pickups: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 }, combo: 0, comboUntil: 0, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
+      stats: { eats: 0, cuts: 0, pickups: 0, coins: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 }, combo: 0, comboUntil: 0, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
       lastX: 0, lastY: 0, inputAngle: 0, inputBoost: false,
     };
     this.players.set(id, pl);
@@ -381,6 +400,7 @@ class Game {
     while (missing-- > 0) this.spawnFood();
     this.updatePowerups();
     this.updateAmbient();
+    this.updateEvent(dt);
     // Plafond de taille des bots (le Léviathan est un boss : pas de plafond)
     const baseCap = C.BOT_CAP + this.wave * C.BOT_CAP_WAVE;
     for (const s of this.snakes.values()) {
@@ -453,8 +473,56 @@ class Game {
     if (!pl) return null;
     // score de l'équipe (classement) ; team = nombre de joueurs de la partie (classement solo ou multi)
     const st = { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0) };
-    pl.stats = { eats: 0, cuts: 0, pickups: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 };
+    pl.stats = { eats: 0, cuts: 0, pickups: 0, coins: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 };
     return st;
+  }
+
+  // ---------- Événements : Pluie de pièces et Frénésie ----------
+
+  updateEvent(dt) {
+    const t = this.time;
+    if (this.phase === 'over' || !this.players.size) { this.event = null; return; }
+    if (this.event && t >= this.event.until) {
+      this.events.push({ k: 'evEnd', t: this.event.k });
+      this.event = null;
+    }
+    if (this.event && this.event.k === 'rain') {
+      this.rainAcc += dt * C.RAIN_RATE;
+      while (this.rainAcc >= 1) {
+        this.rainAcc--;
+        const a = this.rng() * TAU, d = Math.sqrt(this.rng()) * C.RAIN_R;
+        this.spawnCoin(this.event.x + Math.cos(a) * d, this.event.y + Math.sin(a) * d);
+      }
+    }
+    if (this.coinExpire && t > this.coinExpire) { // les pièces oubliées finissent par disparaître
+      this.coinExpire = 0;
+      const food = this.food;
+      let j = 0;
+      for (let i = 0; i < food.length; i++) if (!food[i].coin) food[j++] = food[i];
+      food.length = j;
+    }
+    if (!this.event && t >= this.nextEvent) this.startEvent(
+      this.lastEvent === 'rain' ? 'frenzy' : this.lastEvent === 'frenzy' ? 'rain' : this.rng() < 0.5 ? 'rain' : 'frenzy');
+  }
+
+  startEvent(k) {
+    const t = this.time;
+    let x = 0, y = 0;
+    if (k === 'rain') { // pas trop loin des joueurs, mais il faut quand même foncer
+      const p = this.randomInDisk(C.WORLD_R * 0.6);
+      x = p.x; y = p.y;
+    }
+    this.event = { k, until: t + (k === 'rain' ? C.RAIN_DUR : C.FRENZY_DUR), x, y };
+    if (k === 'rain') this.coinExpire = this.event.until + 20;
+    this.lastEvent = k;
+    this.rainAcc = 0;
+    this.nextEvent = this.event.until + C.EVENT_EVERY + this.rng() * 30;
+    this.events.push({ k: 'event', t: k, x: Math.round(x), y: Math.round(y) });
+  }
+
+  spawnCoin(x, y) {
+    if (this.food.length >= C.FOOD_MAX) return;
+    this.food.push({ id: this.nextFoodId = (this.nextFoodId || 0) + 1, x, y, v: 2, r: 13, h: 45, coin: true, eaten: false });
   }
 
   updatePowerups() {
@@ -508,15 +576,21 @@ class Game {
     }
   }
 
+  // Vitesse : Dash > accélération (Turbo, bots) > normale ; la Frénésie accélère tout le monde
+  speedOf(s) {
+    const v = s.has(FX.DASH, this.time) ? C.DASH_SPEED : s.boosting ? C.BOOST_SPEED : C.BASE_SPEED;
+    return this.event && this.event.k === 'frenzy' ? v * C.FRENZY_SPEED : v;
+  }
+
   moveSnake(s, dt) {
     const r = s.r;
     const diff = normAngle(s.targetAngle - s.angle);
     const turn = turnRateFor(r, s.isBot) * dt;
     s.angle = normAngle(s.angle + clamp(diff, -turn, turn));
 
-    const turbo = s.has(0, this.time);
+    const turbo = s.has(FX.SPEED, this.time);
     s.boosting = turbo || (s.boost && s.mass > C.MIN_BOOST_MASS);
-    const speed = s.boosting ? C.BOOST_SPEED : C.BASE_SPEED;
+    const speed = this.speedOf(s);
     const h = s.parts[0];
     h.x += Math.cos(s.angle) * speed * dt;
     h.y += Math.sin(s.angle) * speed * dt;
@@ -578,8 +652,14 @@ class Game {
         const dx = f.x - h.x, dy = f.y - h.y;
         const rr = s.r + f.r + 8;
         if (dx * dx + dy * dy < rr * rr) {
-          s.mass += f.v * this.growth(s);
-          if (!s.isBot) this.score += f.v;
+          const v = this.event && this.event.k === 'frenzy' ? f.v * 2 : f.v; // Frénésie : nourriture double
+          s.mass += v * this.growth(s);
+          if (!s.isBot) this.score += v;
+          if (f.coin && !s.isBot) {
+            this.score += C.COIN_SCORE;
+            this.stat(s, 'coins');
+            this.events.push({ k: 'coin', p: s.playerId, x: Math.round(f.x), y: Math.round(f.y) });
+          }
           f.eaten = true;
           food[i] = food[food.length - 1];
           food.pop();
@@ -623,13 +703,15 @@ class Game {
       if (!other) continue;
       const idx = other.parts.indexOf(part);
       const headZone = idx < Math.max(4, other.parts.length * C.HEAD_ZONE);
-      if (!headZone && a.mass > other.mass) {
-        // Ma tête dans le corps d'un plus petit : je le coupe à cet endroit
+      const dashing = a.has(FX.DASH, t);
+      if (!headZone && (a.eff(t) > other.eff(t) || dashing)) {
+        // Ma tête dans le corps d'un plus petit (ou n'importe qui pendant un Dash) : je le coupe là
         if (!other.isSafe(t)) this.cutSnake(other, idx, a);
         continue;
       }
       // Tête contre tête (ou presque), ou je fonce dans plus gros que moi : le plus long mange
-      const [big, small] = a.mass > other.mass ? [a, other] : [other, a];
+      // (Géant : la taille compte double)
+      const [big, small] = a.eff(t) > other.eff(t) ? [a, other] : [other, a];
       if (small.isSafe(t)) continue; // protégé : il ne se passe rien
       dead.set(small, { killer: big, eaten: true });
       big.mass += small.mass * C.EAT_GAIN * this.growth(big);
@@ -760,7 +842,7 @@ class Game {
     let hit = false;
     this.grid.query(x, y, r + this.maxR + 10, (p) => {
       if (p.s === b) return false;
-      if (p.s.mass < b.mass && !p.s.isSafe(this.time)) return false; // plus petit : c'est une proie
+      if (p.s.eff(this.time) < b.mass && !p.s.isSafe(this.time)) return false; // plus petit : c'est une proie
       const rr = p.s.r + r + 8;
       const dx = p.x - x, dy = p.y - y;
       if (dx * dx + dy * dy < rr * rr) { hit = true; return true; }
@@ -782,18 +864,18 @@ class Game {
         b.prey = null;
         let best = null, bestD = 650;
         for (const s of this.snakes.values()) {
-          if (s.isBot || s.isSafe(t) || s.mass > b.mass * 0.9) continue; // seulement les plus petits
+          if (s.isBot || s.isSafe(t) || s.eff(t) > b.mass * 0.9) continue; // seulement les plus petits
           const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
           if (d < bestD) { bestD = d; best = s; }
         }
         if (best && this.rng() < b.aggr) { b.prey = best; b.huntUntil = t + 3 + this.rng() * 3; }
       }
     }
-    const prey = b.prey && b.prey.alive && t < b.huntUntil && b.prey.mass < b.mass ? b.prey : null;
+    const prey = b.prey && b.prey.alive && t < b.huntUntil && b.prey.eff(t) < b.mass && !b.prey.isSafe(t) ? b.prey : null;
     // Fuir un joueur plus gros tout proche
     let threat = null, threatD = 260 + r * 3;
     for (const s of this.snakes.values()) {
-      if (s.isBot || s.mass <= b.mass) continue;
+      if (s.isBot || (s.eff(t) <= b.mass && !s.has(FX.DASH, t))) continue; // fuit les plus gros et les Dash
       const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
       if (d < threatD) { threatD = d; threat = s; }
     }
@@ -871,7 +953,9 @@ class Game {
         m: Math.floor(s.mass), r: Math.round(s.r * 10) / 10,
         a: Math.round(s.angle * 100) / 100, b: s.boosting ? 1 : 0,
         t: s.isBot ? 1 : 0, g: s.isGhost(this.time) ? 1 : 0, p,
-        f: (s.has(0, this.time) ? 1 : 0) | (s.has(1, this.time) ? 2 : 0) | (s.has(2, this.time) ? 4 : 0),
+        f: (s.has(0, this.time) ? 1 : 0) | (s.has(1, this.time) ? 2 : 0) | (s.has(2, this.time) ? 4 : 0)
+          | (s.has(FX.GIANT, this.time) ? 8 : 0) | (s.has(FX.DASH, this.time) ? 16 : 0),
+        sp: Math.round(this.speedOf(s)), // vitesse réelle (prédiction côté client)
       });
     }
     const allies = [];
@@ -890,6 +974,8 @@ class Game {
         l: this.lives, sc: Math.floor(this.score), bl: this.botsAlive || 0,
         np: this.players.size, al: allies, bh: botHeads,
         pw: this.powerups.flatMap((p) => [Math.round(p.x), Math.round(p.y), p.k]),
+        // Événement en cours : genre, secondes restantes, centre (pluie de pièces)
+        ev: this.event ? [this.event.k, Math.ceil(this.event.until - this.time), Math.round(this.event.x), Math.round(this.event.y)] : null,
       },
       lb,
     };
@@ -917,7 +1003,7 @@ class Game {
     const food = [];
     for (const f of this.food) {
       if (Math.abs(f.x - cx) > V || Math.abs(f.y - cy) > V) continue;
-      food.push(f.id, Math.round(f.x), Math.round(f.y), Math.round(f.r), f.h, f.k === undefined ? -1 : f.k);
+      food.push(f.id, Math.round(f.x), Math.round(f.y), Math.round(f.r), f.h, f.coin ? -2 : f.k === undefined ? -1 : f.k);
     }
     const pu = [];
     for (const p of this.powerups) {
@@ -938,4 +1024,4 @@ class Game {
   }
 }
 
-module.exports = { Game, Snake, C, SKINS, POWERUPS, turnRateFor, radiusFor, normAngle };
+module.exports = { Game, Snake, C, SKINS, POWERUPS, FX, turnRateFor, radiusFor, normAngle };
