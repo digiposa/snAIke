@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>snAIke : administration</title>
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <style>
+    @font-face { font-family: "Lilita One"; src: url("fonts/lilita-one-latin-400-normal.woff2") format("woff2"); font-display: swap; }
+    @font-face { font-family: "Nunito"; font-weight: 600; src: url("fonts/nunito-latin-600-normal.woff2") format("woff2"); font-display: swap; }
+    @font-face { font-family: "Nunito"; font-weight: 800; src: url("fonts/nunito-latin-800-normal.woff2") format("woff2"); font-display: swap; }
+    * { box-sizing: border-box; min-width: 0; }
+    body { margin: 0; background: #0b1020; color: #e6eaf5; font: 600 15px/1.5 Nunito, system-ui, sans-serif; }
+    main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 60px; display: flex; flex-direction: column; gap: 18px; }
+    h1 { font: 400 32px "Lilita One", system-ui, sans-serif; margin: 0; }
+    h1 span { color: #ffc23d; }
+    h2 { font: 400 20px "Lilita One", system-ui, sans-serif; margin: 0 0 8px; color: #ffc23d; }
+    .card { background: #121a2e; border: 2px solid #27324e; border-radius: 16px; padding: 16px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input { flex: 1; min-width: 180px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 2px solid #27324e; background: #0d1426; color: #fff; font: 800 16px Nunito, sans-serif; }
+    input:focus { outline: none; border-color: #ffc23d; }
+    button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; cursor: pointer; font: 400 16px "Lilita One", sans-serif; background: #2f3b5c; color: #fff; }
+    button.gold { background: #ffc23d; color: #3a2400; }
+    button.red { background: #ff4d5e; }
+    button.small { min-height: 34px; padding: 0 10px; font-size: 14px; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+    .msg { min-height: 1.4em; color: #5ff0b5; margin: 8px 0 0; }
+    .msg.err { color: #ff6b7a; }
+    .seg { display: flex; gap: 6px; margin-bottom: 10px; }
+    .seg button.on { background: #ffc23d; color: #3a2400; }
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 640px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #27324e; }
+    th { color: #8a93ad; font-weight: 800; font-size: 13px; }
+    code { color: #ffc23d; font-size: 14px; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 800; }
+    .tag.ban { background: #ff4d5e; color: #fff; }
+    .tag.ok { background: #1f3a33; color: #5ff0b5; }
+    .tag.g { background: #26304a; color: #cfe; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 10px 0; }
+    dt { color: #8a93ad; }
+    dd { margin: 0; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>snAI<span>ke</span> : administration</h1>
+
+  <section class="card" id="login">
+    <h2>Clé d'administration</h2>
+    <div class="row">
+      <input id="key" type="password" placeholder="Clé d'administration" autocomplete="off">
+      <button id="enter" class="gold" type="button">Entrer</button>
+    </div>
+    <p id="loginMsg" class="msg err"></p>
+  </section>
+
+  <div id="panel" class="hidden" style="display:flex;flex-direction:column;gap:18px">
+    <section class="card">
+      <h2>Rechercher un joueur</h2>
+      <div class="row">
+        <input id="code" placeholder="Code joueur (ex. NAJA-WJ569L)" autocomplete="off" style="text-transform:uppercase">
+        <button id="find" type="button" class="gold">Ouvrir</button>
+        <button id="logoutAdmin" type="button">Se déconnecter</button>
+      </div>
+      <div id="player"></div>
+      <p id="playerMsg" class="msg"></p>
+    </section>
+
+    <section class="card">
+      <h2>Classement</h2>
+      <div class="seg">
+        <button id="tDay" type="button" class="on">Aujourd'hui</button>
+        <button id="tAll" type="button">Depuis toujours</button>
+        <button id="refresh" type="button">Actualiser</button>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>#</th><th>Pseudo</th><th>Score</th><th>Vague</th><th>Code joueur</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </section>
+  </div>
+</main>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let key = '';
+  try { key = sessionStorage.getItem('snaike.adminKey') || ''; } catch { /* ignoré */ }
+  let tab = 'day', board = null;
+
+  async function call(path, body) {
+    const res = await fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'X-Admin-Key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({ error: 'Réponse invalide' }));
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  async function enter() {
+    const r = await call('/api/admin/board');
+    if (!r.ok) {
+      $('loginMsg').textContent = r.data.error || 'Accès refusé';
+      $('login').classList.remove('hidden'); $('panel').classList.add('hidden');
+      return;
+    }
+    try { sessionStorage.setItem('snaike.adminKey', key); } catch { /* ignoré */ }
+    $('login').classList.add('hidden'); $('panel').classList.remove('hidden');
+    board = r.data; renderBoard();
+  }
+  function renderBoard() {
+    $('tDay').classList.toggle('on', tab === 'day');
+    $('tAll').classList.toggle('on', tab === 'all');
+    const list = (board && board[tab]) || [];
+    $('rows').innerHTML = list.length ? list.map((x) => `<tr>
+      <td>${x.r}</td><td>${esc(x.n)}</td><td>${Number(x.s).toLocaleString('fr-FR')}</td><td>${x.w}</td>
+      <td><code>${esc(x.c)}</code></td><td><button type="button" class="small" data-open="${esc(x.c)}">Ouvrir</button></td></tr>`).join('')
+      : '<tr><td colspan="6">Aucun score pour le moment.</td></tr>';
+  }
+  async function openPlayer(code) {
+    $('code').value = code;
+    $('playerMsg').textContent = '';
+    const r = await call(`/api/admin/profile?code=${encodeURIComponent(code.trim().toUpperCase())}`);
+    if (!r.ok) { $('player').innerHTML = ''; $('playerMsg').className = 'msg err'; $('playerMsg').textContent = r.data.error || 'Introuvable'; return; }
+    renderPlayer(r.data);
+  }
+  function renderPlayer(p) {
+    const st = p.stats || {};
+    $('player').innerHTML = `
+      <dl>
+        <dt>Code</dt><dd><code>${esc(p.code)}</code></dd>
+        <dt>Pseudo</dt><dd>${esc(p.displayName)}</dd>
+        <dt>État</dt><dd>${p.banned ? `<span class="tag ban">Banni</span> ${esc(p.banInfo && p.banInfo.reason)}` : '<span class="tag ok">Actif</span>'}
+          ${p.google ? ' <span class="tag g">Compte Google</span>' : ''}</dd>
+        <dt>Niveau</dt><dd>${p.level} · ${Number(p.coins).toLocaleString('fr-FR')} pièces</dd>
+        <dt>Parties</dt><dd>${st.games || 0} · meilleure vague ${st.bestWave || 0} · longueur max ${st.maxLen || 0}</dd>
+        <dt>Serpents</dt><dd>${st.eats || 0} mangés · ${st.cuts || 0} coupés · ${st.pickups || 0} bonus</dd>
+      </dl>
+      <div class="row">
+        ${p.banned
+          ? `<button type="button" class="gold" data-act="unban" data-code="${esc(p.code)}">Débannir</button>`
+          : `<input id="reason" placeholder="Raison du bannissement (facultatif)"><button type="button" class="red" data-act="ban" data-code="${esc(p.code)}">Bannir</button>`}
+        <button type="button" data-act="resetName" data-code="${esc(p.code)}">Réinitialiser le pseudo</button>
+      </div>`;
+  }
+  async function act(op, code) {
+    if (op === 'ban' && !confirmBan.has(code)) {
+      confirmBan.add(code);
+      $('playerMsg').className = 'msg err';
+      $('playerMsg').textContent = 'Clique encore sur « Bannir » pour confirmer.';
+      return;
+    }
+    confirmBan.delete(code);
+    const reason = $('reason') ? $('reason').value : '';
+    const r = await call('/api/admin/action', { code, op, reason });
+    $('playerMsg').className = r.ok ? 'msg' : 'msg err';
+    $('playerMsg').textContent = r.ok
+      ? ({ ban: 'Joueur banni et retiré du classement.', unban: 'Joueur débanni.', resetName: 'Pseudo réinitialisé.' })[op]
+      : (r.data.error || 'Action impossible');
+    if (r.data.profile) renderPlayer(r.data.profile);
+    if (r.ok) { const b = await call('/api/admin/board'); if (b.ok) { board = b.data; renderBoard(); } }
+  }
+  const confirmBan = new Set();
+
+  $('enter').onclick = () => { key = $('key').value.trim(); enter(); };
+  $('key').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('enter').click(); });
+  $('find').onclick = () => openPlayer($('code').value);
+  $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('find').click(); });
+  $('tDay').onclick = () => { tab = 'day'; renderBoard(); };
+  $('tAll').onclick = () => { tab = 'all'; renderBoard(); };
+  $('refresh').onclick = enter;
+  $('logoutAdmin').onclick = () => { try { sessionStorage.removeItem('snaike.adminKey'); } catch { /* ignoré */ } location.reload(); };
+  document.addEventListener('click', (e) => {
+    const o = e.target.closest('[data-open]');
+    if (o) { openPlayer(o.dataset.open); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const a = e.target.closest('[data-act]');
+    if (a) act(a.dataset.act, a.dataset.code);
+  });
+  if (key) enter();
+}
+</script>
+</body>
+</html>

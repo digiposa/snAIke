@@ -48,7 +48,33 @@ async function boardCall(env, path, body) {
   return res.json();
 }
 
+// Administration : réservée à qui connaît la clé ADMIN_KEY (secret Cloudflare)
+function isAdmin(request, env) {
+  const key = request.headers.get('X-Admin-Key') || '';
+  return !!env.ADMIN_KEY && key.length === env.ADMIN_KEY.length && key === env.ADMIN_KEY;
+}
+async function adminApi(request, env, url) {
+  if (!isAdmin(request, env)) return json({ error: 'Clé d’administration invalide' }, 401);
+  if (url.pathname === '/api/admin/board') return json(await boardCall(env, '/admin'));
+  if (url.pathname === '/api/admin/profile') {
+    const code = P.cleanCode(url.searchParams.get('code'));
+    if (!code) return json({ error: 'Code joueur invalide' }, 400);
+    const r = await profileCall(env, code, '/adminView');
+    return json(r.data, r.status);
+  }
+  if (url.pathname === '/api/admin/action' && request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const code = P.cleanCode(body.code);
+    if (!code || !['ban', 'unban', 'resetName'].includes(body.op)) return json({ error: 'Requête invalide' }, 400);
+    const r = await profileCall(env, code, '/admin', { op: body.op, reason: body.reason });
+    if (r.status === 200 && body.op === 'ban') await boardCall(env, '/remove', { c: code });
+    return json(r.data, r.status);
+  }
+  return json({ error: 'Introuvable' }, 404);
+}
+
 async function api(request, env, url) {
+  if (url.pathname.startsWith('/api/admin/')) return adminApi(request, env, url);
   if (url.pathname === '/api/config') {
     return json({ googleClientId: env.GOOGLE_CLIENT_ID || '' });
   }
@@ -70,9 +96,18 @@ async function api(request, env, url) {
       const r = await profileCall(env, linked.code, '/view');
       return json({ ...r.data, linked: 'existing' }, r.status);
     }
-    const code = P.cleanCode(body.code);
-    if (!code) return json({ error: 'Code joueur invalide' }, 400);
-    const r = await profileCall(env, code, '/action', { op: 'google' });
+    // Pas encore de profil sur cet appareil : on en crée un pour ce compte Google
+    let code = P.cleanCode(body.code);
+    if (!code) {
+      code = P.newCode();
+      await profileCall(env, code, '/init', { code });
+    }
+    let r = await profileCall(env, code, '/action', { op: 'google' });
+    if (r.status === 404) { // code local inconnu : nouveau profil
+      code = P.newCode();
+      await profileCall(env, code, '/init', { code });
+      r = await profileCall(env, code, '/action', { op: 'google' });
+    }
     if (r.status !== 200) return json(r.data, r.status);
     await acc.fetch('https://account/set', { method: 'POST', body: JSON.stringify({ code }) });
     return json({ ...r.data.profile, linked: 'new' });
@@ -148,6 +183,16 @@ export class Profile extends DurableObject {
       await this.ctx.storage.put('p', p);
       return json(view);
     }
+    if (url.pathname === '/adminView') return json({ ...P.publicView(p), code: p.code, banInfo: p.banned || null });
+    if (url.pathname === '/admin') { // appelé seulement par l'API d'administration
+      const r = body.op === 'ban' ? P.ban(p, body.reason) : body.op === 'unban' ? P.unban(p)
+        : body.op === 'resetName' ? P.resetName(p) : { ok: false, error: 'Action inconnue' };
+      if (r.ok) await this.ctx.storage.put('p', p);
+      return json({ ...r, profile: { ...P.publicView(p), code: p.code, banInfo: p.banned || null } });
+    }
+    if (p.banned && url.pathname !== '/init') {
+      return json({ error: 'Ce compte est suspendu.', banned: true, profile: P.publicView(p) }, 403);
+    }
     if (url.pathname === '/action') {
       const r = body.op === 'buy' ? P.buy(p, String(body.item || ''))
         : body.op === 'upgrade' ? P.upgrade(p, String(body.id || ''))
@@ -184,6 +229,13 @@ export class Leaderboard extends DurableObject {
       await this.ctx.storage.delete(`day:${yesterday}`); // ménage : ne garde qu'aujourd'hui et hier
       return json({ ok: true });
     }
+    if (url.pathname === '/remove') {
+      const { c } = await request.json();
+      await this.ctx.storage.put('all', LB.remove(all, c));
+      await this.ctx.storage.put(`day:${day}`, LB.remove(today, c));
+      return json({ ok: true });
+    }
+    if (url.pathname === '/admin') return json({ day: LB.adminView(today), all: LB.adminView(all) });
     const code = url.searchParams.get('code') || '';
     return json({ day: LB.view(today, code), all: LB.view(all, code) });
   }
@@ -236,6 +288,11 @@ export class Room extends DurableObject {
         if (pcode) {
           try {
             const r = await profileCall(this.env, pcode, '/view');
+            if (r.status === 200 && r.data.banned) {
+              server.send(JSON.stringify({ t: 'error', msg: 'Ce compte est suspendu pour non-respect des règles du jeu.' }));
+              server.close(1000, 'banned');
+              return;
+            }
             if (r.status === 200) { profile = r.data; conn.profile = pcode; }
           } catch { /* profil indisponible : on joue sans progression */ }
         }

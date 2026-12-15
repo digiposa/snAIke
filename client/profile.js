@@ -52,6 +52,12 @@ export const profile = {
     return '';
   },
 
+  // Oublie le profil sur cet appareil (il reste sauvegardé sur le serveur, relié au compte Google)
+  forget() {
+    try { localStorage.removeItem(KEY); } catch { /* stockage indisponible */ }
+    this.data = null;
+  },
+
   async action(op, args) {
     const r = await this.request('/api/profile/action', { code: this.code, op, ...args });
     if (r.data && r.data.profile) this.set(r.data.profile);

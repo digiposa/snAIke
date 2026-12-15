@@ -711,3 +711,13 @@ kbd {
     50% { box-shadow: 0 .07em 0 #05070f, inset 0 -.06em 0 rgba(140,80,0,.35), 0 0 .35em rgba(255,194,61,.55); }
   }
 }
+
+/* Bienvenue / connexion Google */
+.welcomePanel { text-align: center; align-items: center; gap: 16px; }
+.welcomePanel h2 { font-size: 40px; }
+.gBtn { min-height: 44px; display: flex; justify-content: center; }
+.gBtn.left { justify-content: flex-start; }
+.link.center { align-self: center; text-decoration: underline; }
+
+.legal { display: flex; gap: 18px; flex-wrap: wrap; }
+.welcomePanel .error:empty { display: none; }

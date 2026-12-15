@@ -40,6 +40,9 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 - **Classement** en ligne (du jour et depuis toujours) : meilleur score de chaque profil, avec son pseudo.
 - **Pseudo** modifiable dans les options ; **connexion Google** optionnelle (variable `GOOGLE_CLIENT_ID`,
   vide = désactivée) qui relie le compte au profil, sans garder l'e-mail.
+- **Modération** : page `/admin.html` protégée par la clé `ADMIN_KEY` (secret Cloudflare) : classement avec
+  codes joueur, fiche d'un joueur, bannir / débannir, réinitialiser le pseudo. Un profil banni ne peut plus
+  jouer avec sa progression ni entrer au classement. Règles publiques : `/cgu.html` et `/confidentialite.html`.
 - **Application installable** (manifest, icônes, service worker) : bouton « Installer » sur l'écran titre,
   aide pas à pas sur iPhone.
 - **Code joueur** (ex. `NAJA-D2D63A`), visible dans les options : il permet de retrouver sa

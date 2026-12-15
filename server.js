@@ -62,7 +62,35 @@ function readBody(req) {
     req.on('end', () => { try { resolve(JSON.parse(b)); } catch { resolve(null); } });
   });
 }
+// Administration : clé ADMIN_KEY (variable d'environnement)
+async function adminApi(req, res, url) {
+  const key = req.headers['x-admin-key'] || '';
+  if (!process.env.ADMIN_KEY || key !== process.env.ADMIN_KEY) return sendJson(res, 401, { error: 'Clé d’administration invalide' });
+  const day = P.dayKey();
+  if (url.pathname === '/api/admin/board') return sendJson(res, 200, { day: LB.adminView(board.days[day] || []), all: LB.adminView(board.all) });
+  if (url.pathname === '/api/admin/profile') {
+    const p = profiles[P.cleanCode(url.searchParams.get('code'))];
+    if (!p) return sendJson(res, 404, { error: 'Code joueur inconnu' });
+    return sendJson(res, 200, { ...P.publicView(p), code: p.code, banInfo: p.banned || null });
+  }
+  if (url.pathname === '/api/admin/action' && req.method === 'POST') {
+    const body = (await readBody(req)) || {};
+    const p = profiles[P.cleanCode(body.code)];
+    if (!p) return sendJson(res, 404, { error: 'Code joueur inconnu' });
+    const r = body.op === 'ban' ? P.ban(p, body.reason) : body.op === 'unban' ? P.unban(p)
+      : body.op === 'resetName' ? P.resetName(p) : { ok: false, error: 'Action inconnue' };
+    if (r.ok && body.op === 'ban') {
+      board.all = LB.remove(board.all, p.code);
+      if (board.days[day]) board.days[day] = LB.remove(board.days[day], p.code);
+    }
+    saveProfiles();
+    return sendJson(res, r.ok ? 200 : 400, { ...r, profile: { ...P.publicView(p), code: p.code, banInfo: p.banned || null } });
+  }
+  return sendJson(res, 404, { error: 'Introuvable' });
+}
+
 async function api(req, res, url) {
+  if (url.pathname.startsWith('/api/admin/')) return adminApi(req, res, url);
   if (url.pathname === '/api/config') return sendJson(res, 200, { googleClientId: process.env.GOOGLE_CLIENT_ID || '' });
   if (url.pathname === '/api/leaderboard' && req.method === 'GET') {
     const code = P.cleanCode(url.searchParams.get('code')) || '';
@@ -76,8 +104,12 @@ async function api(req, res, url) {
     }
     const linked = profiles[accounts[sub]];
     if (linked) return sendJson(res, 200, { ...P.publicView(linked), linked: 'existing' });
-    const p = profiles[P.cleanCode(body.code)];
-    if (!p) return sendJson(res, 404, { error: 'Code joueur inconnu' });
+    let p = profiles[P.cleanCode(body.code)];
+    if (!p) { // pas encore de profil sur cet appareil : on en crée un pour ce compte Google
+      let code;
+      do code = P.newCode(); while (profiles[code]);
+      p = profiles[code] = P.newProfile(code);
+    }
     p.google = true;
     accounts[sub] = p.code;
     saveProfiles();
@@ -101,6 +133,7 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const p = body && profiles[P.cleanCode(body.code)];
     if (!p) return sendJson(res, 404, { error: 'Code joueur inconnu' });
+    if (p.banned) return sendJson(res, 403, { error: 'Ce compte est suspendu.', banned: true, profile: P.publicView(p) });
     const r = body.op === 'buy' ? P.buy(p, String(body.item || ''))
       : body.op === 'upgrade' ? P.upgrade(p, String(body.id || ''))
         : body.op === 'equip' ? P.equip(p, String(body.skin || ''), String(body.variant || ''))
@@ -117,7 +150,7 @@ async function api(req, res, url) {
 function creditPlayer(ws) {
   const room = ws.room;
   const p = ws.profile && profiles[ws.profile];
-  if (!room || !p) return;
+  if (!room || !p || p.banned) return;
   const stats = room.game.takeStats(ws.pid);
   if (!stats || !stats.maxLen) return;
   const out = P.credit(p, stats);
@@ -191,6 +224,11 @@ wss.on('connection', (ws) => {
         return;
       }
       const prof = profiles[P.cleanCode(msg.code)] || null;
+      if (prof && prof.banned) {
+        ws.send(JSON.stringify({ t: 'error', msg: 'Ce compte est suspendu pour non-respect des règles du jeu.' }));
+        ws.close();
+        return;
+      }
       ws.profile = prof ? prof.code : null;
       const look = P.allowedSkin(prof, msg.skin, msg.variant);
       const pl = room.game.addPlayer(cleanName(msg.name), look.skin, {

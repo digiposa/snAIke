@@ -154,3 +154,19 @@ test('classement : meilleur score par profil, trié, sans exposer les codes', ()
   for (let i = 0; i < 80; i++) list = LB.submit(list, { c: `X${i}`, n: 'x', s: i, w: 0, k: 'classic' });
   assert.strictEqual(list.length, LB.MAX);
 });
+
+test('bannissement : profil marqué, retiré du classement, pseudo réinitialisable', () => {
+  const p = P.newProfile('BOA-BANN23');
+  P.rename(p, 'Insulte');
+  P.ban(p, 'triche');
+  assert.strictEqual(P.publicView(p).banned, true);
+  P.resetName(p);
+  assert.strictEqual(p.name, '');
+  P.unban(p);
+  assert.strictEqual(P.publicView(p).banned, false);
+  let list = LB.submit([], { c: 'BOA-BANN23', n: 'x', s: 10, w: 1, k: 'classic' });
+  list = LB.submit(list, { c: 'A', n: 'a', s: 5, w: 1, k: 'classic' });
+  list = LB.remove(list, 'BOA-BANN23');
+  assert.deepStrictEqual(list.map((x) => x.c), ['A']);
+  assert.strictEqual(LB.adminView(list)[0].c, 'A');
+});

@@ -41,4 +41,4 @@ new_sqlite_classes = ["Leaderboard", "Account"]
 
 [vars]
 # Identifiant client OAuth Google (public). Vide = bouton Google masqué.
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "773767762409-ek2lrcc0782une19l415q0po60e0ahrf.apps.googleusercontent.com"

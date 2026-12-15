@@ -245,6 +245,15 @@ function giftAmount(giftCodes, gift) {
   } catch { return 0; }
 }
 
+// ---------- Modération ----------
+// Un profil banni ne peut plus jouer avec sa progression, ni acheter, ni entrer au classement.
+function ban(p, reason) {
+  p.banned = { at: new Date().toISOString(), reason: String(reason || '').slice(0, 120) };
+  return { ok: true };
+}
+function unban(p) { delete p.banned; return { ok: true }; }
+function resetName(p) { p.name = ''; return { ok: true }; }
+
 // Ce que le serveur de jeu applique au serpent du joueur
 function perksOf(p) {
   const u = p.up || {};
@@ -278,6 +287,7 @@ function publicView(p, today = dayKey()) {
     owned: p.owned, equip: p.equip, up: p.up, stats: p.stats,
     missions: p.missions.map(missionInfo),
     name: p.name || '', displayName: displayName(p), daily: dailyInfo(p, today), google: !!p.google,
+    banned: !!p.banned,
   };
 }
 
@@ -297,5 +307,5 @@ function cleanCode(code) {
 module.exports = {
   CATALOG, UPGRADES, MISSIONS, SKIN_ORDER, LEVEL_COINS,
   newProfile, xpForLevel, rewardsFor, credit, refreshMissions, missionInfo, dayKey,
-  buy, upgrade, equip, redeem, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
+  buy, upgrade, equip, redeem, ban, unban, resetName, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
 };

@@ -27,4 +27,10 @@ function view(list, code, limit = 20) {
   };
 }
 
-module.exports = { submit, view, MAX };
+// Retire un profil (joueur banni)
+function remove(list, code) { return list.filter((x) => x.c !== code); }
+
+// Vue administrateur : avec les codes joueur
+function adminView(list) { return list.map((x, i) => ({ r: i + 1, ...x })); }
+
+module.exports = { submit, view, remove, adminView, MAX };

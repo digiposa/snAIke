@@ -205,14 +205,17 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         <div class="mbar"><i style="width:${Math.min(100, (m.progress / m.goal) * 100)}%"></i></div>
       </li>`).join('');
     $('myCode').textContent = d.code;
-    $('pNote').textContent = '';
+    $('pNote').textContent = d.banned ? 'Ce compte est suspendu pour non-respect des règles du jeu (voir les CGU).' : '';
     renderSkins();
     if (!$('shop').classList.contains('hidden')) renderShop();
   }
   profile.onChange(renderProfile);
-  profile.load().catch(() => {
-    $('pNote').textContent = 'Progression indisponible pour le moment : tu peux jouer avec le skin classique.';
-  });
+  function loadGuest() {
+    return profile.load().catch(() => {
+      $('pNote').textContent = 'Progression indisponible pour le moment : tu peux jouer avec le skin classique.';
+    });
+  }
+  if (profile.code) loadGuest(); // profil déjà sur cet appareil (compte Google ou invité)
 
   // ---------- Boutique ----------
 
@@ -312,7 +315,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   // ---------- Cadeau du jour ----------
   let dailyShown = false;
   function maybeShowDaily(d) {
-    if (dailyShown || !d.daily || !d.daily.available || myPid) return;
+    if (dailyShown || !d.daily || !d.daily.available || myPid || !$('welcome').classList.contains('hidden')) return;
     dailyShown = true;
     const { day, rewards, reward } = d.daily;
     $('dailyHint').textContent = day > 1 ? `Jour ${day} d'affilée : continue demain pour gagner encore plus !` : 'Reviens chaque jour : le cadeau grossit !';
@@ -372,37 +375,68 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   $('boardAll').onclick = () => { boardTab = 'all'; renderBoard(); };
   $('closeBoard').onclick = () => $('boardModal').classList.add('hidden');
 
-  // ---------- Connexion Google (si configurée sur le serveur) ----------
+  // ---------- Connexion Google ----------
+  // Le compte Google est l'identité du joueur. Sans compte, on joue en invité (code joueur caché
+  // dans le navigateur, qu'on peut relier à Google plus tard sans rien perdre).
+  let googleReady = false;
+  function signedInUi(d) {
+    const g = !!(d && d.google);
+    $('googleBtn').classList.toggle('hidden', g);
+    $('logout').classList.toggle('hidden', !g);
+    $('codeGroup').classList.toggle('hidden', g);
+    $('googleHint').textContent = g
+      ? 'Connecté avec Google : ta progression est sauvegardée sur ton compte.'
+      : 'Connecte-toi pour sauvegarder ta progression et la retrouver sur tous tes appareils.';
+  }
+  async function onGoogle({ credential }) {
+    const r = await profile.request('/api/google', { credential, code: profile.code });
+    if (!r.ok) {
+      const msg = r.data.error || 'Connexion impossible';
+      $('welcomeMsg').textContent = msg; $('googleMsg').textContent = msg;
+      return;
+    }
+    profile.set(r.data);
+    $('welcome').classList.add('hidden');
+    $('googleMsg').textContent = r.data.linked === 'existing' ? 'Progression de ton compte chargée.' : 'Compte Google relié.';
+    sound.play('select');
+  }
   async function setupGoogle() {
     let clientId = '';
     try { clientId = (await (await fetch('/api/config')).json()).googleClientId; } catch { /* hors ligne */ }
-    if (!clientId) return;
+    if (clientId) {
+      await new Promise((ok, ko) => {
+        const sc = document.createElement('script');
+        sc.src = 'https://accounts.google.com/gsi/client';
+        sc.async = true; sc.onload = ok; sc.onerror = ko;
+        document.head.appendChild(sc);
+      }).catch(() => {});
+    }
+    if (!clientId || !window.google || !google.accounts) { // Google indisponible : invité directement
+      if (!profile.code) loadGuest();
+      return;
+    }
+    googleReady = true;
     $('googleGroup').classList.remove('hidden');
-    await new Promise((ok, ko) => {
-      const sc = document.createElement('script');
-      sc.src = 'https://accounts.google.com/gsi/client';
-      sc.async = true; sc.onload = ok; sc.onerror = ko;
-      document.head.appendChild(sc);
-    }).catch(() => { $('googleHint').textContent = 'Connexion Google indisponible pour le moment.'; });
-    if (!window.google || !google.accounts) return;
-    google.accounts.id.initialize({
-      client_id: clientId,
-      callback: async ({ credential }) => {
-        const r = await profile.request('/api/google', { credential, code: profile.code });
-        if (!r.ok) { $('googleMsg').textContent = r.data.error || 'Connexion impossible'; return; }
-        profile.set(r.data);
-        $('googleMsg').textContent = r.data.linked === 'existing'
-          ? 'Progression de ton compte Google chargée.'
-          : 'Compte Google relié : ta progression est sauvegardée.';
-      },
-    });
-    google.accounts.id.renderButton($('googleBtn'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', locale: 'fr' });
+    google.accounts.id.initialize({ client_id: clientId, callback: onGoogle, auto_select: true });
+    const opts = { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', locale: 'fr', width: 280 };
+    google.accounts.id.renderButton($('googleBtn'), opts);
+    google.accounts.id.renderButton($('googleBtnWelcome'), opts);
+    signedInUi(profile.data);
+    if (!profile.code) $('welcome').classList.remove('hidden'); // premier lancement sur cet appareil
   }
   setupGoogle();
+  $('playGuest').onclick = () => { $('welcome').classList.add('hidden'); loadGuest(); };
+  $('logout').onclick = () => {
+    if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
+    profile.forget();
+    $('options').classList.add('hidden');
+    $('welcomeMsg').textContent = '';
+    $('welcome').classList.remove('hidden');
+  };
   profile.onChange((d) => {
     if (document.activeElement !== $('myName')) $('myName').value = d.name || '';
     if (!$('name').value && d.name) $('name').value = d.name;
-    if (d.google) $('googleHint').textContent = 'Compte Google relié. Sur un autre appareil, connecte-toi pour retrouver ta progression.';
+    if (googleReady) signedInUi(d);
   });
 
   // ---------- Application installable ----------

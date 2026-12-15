@@ -91,6 +91,17 @@
 
   <p id="menuError" class="menuError" role="alert"></p>
 
+  <!-- Bienvenue : connexion Google au premier lancement -->
+  <div id="welcome" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="panel welcomePanel">
+      <h2 id="welcomeTitle">Bienvenue !</h2>
+      <p class="hint">Connecte-toi avec Google pour sauvegarder ta progression et la retrouver sur tous tes appareils.</p>
+      <div id="googleBtnWelcome" class="gBtn"></div>
+      <p id="welcomeMsg" class="error" role="alert"></p>
+      <button id="playGuest" type="button" class="link center">Jouer sans compte</button>
+    </div>
+  </div>
+
   <!-- Jouer avec des amis -->
   <div id="multiModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="multiTitle">
     <div id="multiPane" class="panel">
@@ -285,7 +296,10 @@
           <li>Le plus long mange le plus petit. Fonce dans le corps d'un plus petit pour le couper.</li>
         </ul>
       </details>
-      <a class="link" href="/confidentialite.html" target="_blank" rel="noopener">Confidentialité</a>
+      <div class="legal">
+        <a class="link" href="/cgu.html" target="_blank" rel="noopener">Conditions d'utilisation</a>
+        <a class="link" href="/confidentialite.html" target="_blank" rel="noopener">Confidentialité</a>
+      </div>
       <button id="fullscreen" type="button" class="btn secondary">Plein écran</button>
             </div>
       <div id="optAccount" class="optPane hidden">
@@ -301,10 +315,11 @@
       <div id="googleGroup" class="optGroup hidden">
         <div class="optLabel">Compte Google</div>
         <p id="googleHint" class="hint left">Connecte-toi pour retrouver ta progression sur tous tes appareils.</p>
-        <div id="googleBtn"></div>
+        <div id="googleBtn" class="gBtn left"></div>
+        <button id="logout" type="button" class="btn secondary hidden">Se déconnecter</button>
         <p id="googleMsg" class="hint left"></p>
       </div>
-      <div class="optGroup">
+      <div id="codeGroup" class="optGroup">
         <div class="optLabel">Code joueur</div>
         <p class="hint left">Garde ce code : il permet de retrouver ta progression sur un autre appareil.</p>
         <div class="row">
@@ -316,6 +331,9 @@
           <button id="useCode" type="button" class="btn secondary">Charger</button>
         </div>
         <p id="codeMsg" class="hint left"></p>
+      </div>
+      <div class="optGroup">
+        <div class="optLabel">Code cadeau</div>
         <div class="row">
           <input id="giftCode" maxlength="24" placeholder="Code cadeau" autocomplete="off">
           <button id="useGift" type="button" class="btn secondary">Utiliser</button>

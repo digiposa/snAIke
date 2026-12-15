@@ -12,17 +12,17 @@ PWABuilder ou Bubblewrap, sans code Android à écrire.
 - [ ] Règles « jeux pour enfants » : politique de confidentialité, pas de pub ciblée, données minimales.
 - [ ] Vérifier la licence des modèles Tripo (usage commercial / publication selon la formule).
 - [ ] Garder un nom et un visuel bien distincts de Snake Clash.
-- [ ] Page de politique de confidentialité sur le site.
+- [x] Page de politique de confidentialité et CGU sur le site.
 - [ ] Fichier `/.well-known/assetlinks.json` (lien entre le site et l'appli).
 - [ ] Visuels et textes de la fiche Play Store (icône 512, bannière 1024×500, captures d'écran).
 - [ ] Optionnel avant le Store : générer l'APK de test à installer directement sur un téléphone.
 
 ## Connexion Google
 
-- [x] Code prêt : bouton dans les options, vérification du jeton côté serveur, compte relié au profil.
-- [ ] Créer l'ID client OAuth dans la console Google Cloud (origine autorisée :
-  `https://snaike.digiposa-pro.workers.dev`), puis le renseigner dans `GOOGLE_CLIENT_ID`
-  (`wrangler.toml`, section `[vars]`).
+- [x] Connexion Google active (projet Google Cloud `snaike-517812`, ID client dans `wrangler.toml`).
+- [x] Écran de bienvenue « Continuer avec Google » / « Jouer sans compte ».
+- [ ] Régénérer le code secret du client OAuth (il a été affiché dans une capture ; le jeu ne l'utilise pas).
+- [ ] Publier l'application OAuth (Audience → Publier) ou ajouter les joueurs comme utilisateurs tests.
 
 ## Skins
 
