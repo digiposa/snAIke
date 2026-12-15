@@ -680,7 +680,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       const prev = pred.last;
       if (input.mode === 'mouse' && input.hasPtr && prev) {
         const g = world.screenToGround(input.px, input.py);
-        if (g) input.angle = Math.atan2(g.y - prev.y, g.x - prev.x);
+        // Pointeur presque sur la tête : on garde la direction (sinon le serpent tremblerait)
+        if (g && Math.hypot(g.x - prev.x, g.y - prev.y) > 25) input.angle = Math.atan2(g.y - prev.y, g.x - prev.x);
       }
       const me = predictMine(now, dt);
       if (me) {

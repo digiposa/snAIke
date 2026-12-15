@@ -10,7 +10,8 @@ const C = Object.freeze({
   FOOD_MAX: 2200,
   BASE_SPEED: 185,
   BOOST_SPEED: 340,
-  TURN_RATE: 6.0, // rad/s pour un petit serpent (voir turnRateFor)
+  TURN_RATE: 20, // rad/s pour les joueurs : demi-tour en ~0,15 s, quelle que soit la taille
+  BOT_TURN_RATE: 6.0, // rad/s pour un petit bot (voir turnRateFor) : moins agiles que les joueurs
   START_MASS: 18,
   EAT_GAIN: 0.6, // part de la longueur d'un serpent mangé récupérée par celui qui le mange
   HEAD_ZONE: 0.12, // contact sur les premiers 12 % du corps = contact « tête » (le plus long mange)
@@ -64,9 +65,11 @@ const TAU = Math.PI * 2;
 function radiusFor(mass) { return 9 + Math.min(C.MAX_R - 9, Math.sqrt(mass) * 1.05); }
 function lengthFor(mass) { return Math.min(C.MAX_PARTS, Math.floor(12 + mass * 0.45)); }
 function spacingFor(r) { return r * 0.42; }
-// Vitesse de virage : nerveuse, et les gros serpents ne tournent qu'un peu moins vite.
-// Partagée avec la prédiction du client pour qu'ils tournent pareil.
-function turnRateFor(r) { return C.TURN_RATE / (1 + (r - 9) / 55); }
+// Vitesse de virage. Joueurs : quasi instantanée, comme dans Snake Clash. Bots : plus lente, et
+// un peu moins vive quand ils sont gros. Partagée avec la prédiction du client.
+function turnRateFor(r, isBot = false) {
+  return isBot ? C.BOT_TURN_RATE / (1 + (r - 9) / 55) : C.TURN_RATE;
+}
 function normAngle(a) { return ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI; }
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -399,7 +402,7 @@ class Game {
   moveSnake(s, dt) {
     const r = s.r;
     const diff = normAngle(s.targetAngle - s.angle);
-    const turn = turnRateFor(r) * dt;
+    const turn = turnRateFor(r, s.isBot) * dt;
     s.angle = normAngle(s.angle + clamp(diff, -turn, turn));
 
     const turbo = s.has(0, this.time);

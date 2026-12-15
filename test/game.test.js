@@ -333,3 +333,19 @@ test('les bots ne grossissent pas au-delà du plafond de leur vague (sauf le Lé
   assert.strictEqual(bot.mass, C.BOT_CAP + g.wave * C.BOT_CAP_WAVE);
   assert.ok(boss.mass >= 499);
 });
+
+test('un joueur fait demi-tour quasi instantanément, même gros ; les bots tournent moins vite', () => {
+  const { g, pl, s } = soloGame(22);
+  g.nextPowerup = Infinity;
+  s.mass = 300; // gros serpent
+  s.angle = s.targetAngle = 0;
+  g.setInput(pl.id, Math.PI - 0.01, false);
+  for (let i = 0; i < Math.ceil(C.TICK_HZ * 0.2); i++) g.step(DT);
+  assert.ok(Math.abs(Math.abs(s.angle) - Math.PI) < 0.05, `demi-tour en 0,2 s (angle ${s.angle.toFixed(2)})`);
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 20, x: 0, y: 600, angle: 0 });
+  g.snakes.set(bot.id, bot);
+  bot.targetAngle = Math.PI - 0.01;
+  g.think = () => {};
+  for (let i = 0; i < Math.ceil(C.TICK_HZ * 0.2); i++) g.step(DT);
+  assert.ok(Math.abs(bot.angle) < Math.PI * 0.6, 'le bot met plus longtemps');
+});

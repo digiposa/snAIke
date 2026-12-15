@@ -62,6 +62,8 @@ npm test
   simulation à 30 Hz, envoi d'instantanés à 15 Hz limités à la zone visible de chaque joueur.
 - `src/game.js` : simulation autoritaire (déplacements, collisions via grille spatiale,
   nourriture, vagues, vies d'équipe, IA des bots qui chassent, mangent et évitent les obstacles).
+- Virage des joueurs **quasi instantané** (demi-tour en ~0,15 s, quelle que soit la taille) ; les
+  bots tournent plus lentement.
 - Fluidité : le client **prédit son propre serpent** (il avance et tourne tout de suite selon les
   commandes, en tenant compte du temps d'aller-retour mesuré) ; le serveur reste l'arbitre et les
   petites corrections sont lissées. Les autres serpents sont interpolés.
