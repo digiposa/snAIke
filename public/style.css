@@ -669,3 +669,13 @@ kbd {
 }
 
 .optPane { display: flex; flex-direction: column; gap: 14px; }
+
+/* Pastille du skin : largeur fixe (les flèches ne bougent plus quand le nom change) */
+.skinPill { width: 300px; justify-content: flex-start; }
+.skinPill .swatch { flex: none; }
+.skinPill .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.skinPill .ct { flex: none; }
+@media (max-width: 760px), (max-height: 520px) and (orientation: landscape) {
+  .home .skinPick { width: 100%; max-width: 420px; }
+  .skinPill { width: auto; flex: 1; }
+}
