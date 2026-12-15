@@ -35,6 +35,11 @@ const C = Object.freeze({
   BOT_CAP: 55, // taille « visée » d'un bot (hors Léviathan) en vague 0…
   BOT_CAP_WAVE: 18, // … + tant par vague. Au-delà, chaque bouchée le fait de moins en moins grandir
   // (évite que les bots s'emballent en se mangeant), sans jamais le bloquer net.
+  // Équilibrage : les bots se calent sur le plus gros joueur (référence) pour rester dangereux
+  HUNTER_SHARE: 0.15, // part de chasseurs (plus gros que l'équipe) en vague 1…
+  HUNTER_SHARE_WAVE: 0.04, // … + tant par vague (45 % au plus)
+  RIVAL_SHARE: 0.35, // part de rivaux (à peu près de la taille de l'équipe), le reste : des proies
+  RESPAWN_SHARE: 0.35, // on réapparaît avec 35 % de la taille du plus gros de l'équipe (ou de la sienne)
   MAX_PLAYERS: 8,
   VIEW_R: 1500,
   // Bonus à ramasser (joueurs seulement)
@@ -185,6 +190,7 @@ class Game {
     for (const pl of this.players.values()) {
       pl.snakeId = 0;
       pl.kills = 0;
+      pl.lastMass = 0; // nouvelle partie : on repart de la taille de départ
       this.spawnPlayer(pl);
     }
     this.rebuildGrid();
@@ -252,6 +258,14 @@ class Game {
     return best;
   }
 
+  // Réapparition : une part de la taille du plus gros coéquipier vivant, ou de la sienne avant de mourir,
+  // pour ne pas revenir minuscule au milieu de bots calés sur l'équipe. Nouvelle partie : taille de départ.
+  respawnMass(pl) {
+    let m = pl.lastMass || 0;
+    for (const s of this.snakes.values()) if (!s.isBot && s.mass > m) m = s.mass;
+    return m * C.RESPAWN_SHARE;
+  }
+
   spawnPlayer(pl) {
     let pos = null;
     const allies = [...this.snakes.values()].filter((s) => !s.isBot);
@@ -271,7 +285,7 @@ class Game {
     const angle = Math.atan2(-pos.y, -pos.x) + (this.rng() - 0.5);
     const s = new Snake(this.nextId++, {
       name: pl.name, hue: pl.hue, skin: pl.skin, variant: pl.variant, playerId: pl.id,
-      mass: C.START_MASS + pl.perks.startMass, magnetR: pl.perks.magnetR, bonusDur: pl.perks.bonusDur,
+      mass: Math.max(C.START_MASS + pl.perks.startMass, this.respawnMass(pl)), magnetR: pl.perks.magnetR, bonusDur: pl.perks.bonusDur,
       x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST,
     });
     pl.inputAngle = angle;
@@ -294,15 +308,33 @@ class Game {
     return s;
   }
 
+  // Taille de référence de l'équipe : le plus gros joueur vivant (au moins une taille de départ)
+  teamRef() {
+    let m = 0;
+    for (const s of this.snakes.values()) if (!s.isBot && s.mass > m) m = s.mass;
+    for (const pl of this.players.values()) if (!pl.snakeId && (pl.lastMass || 0) * 0.6 > m) m = pl.lastMass * 0.6;
+    return Math.max(C.START_MASS * 1.5, m);
+  }
+
+  // Une vague : des proies (plus petites), des rivaux (même taille) et des chasseurs (plus gros),
+  // tous calés sur la taille de l'équipe. Plus les vagues avancent, plus il y a de chasseurs.
   spawnWave() {
     const n = Math.max(1, this.players.size);
     const w = this.wave;
     const count = Math.min(C.MAX_BOTS, Math.round((3 + w * 2.5) * (1 + 0.35 * (n - 1))));
     const aggr = Math.min(0.85, 0.1 + w * 0.07);
+    const ref = this.teamRef();
+    const hunters = Math.max(1, Math.round(count * Math.min(0.45, C.HUNTER_SHARE + (w - 1) * C.HUNTER_SHARE_WAVE)));
+    const rivals = Math.round(count * C.RIVAL_SHARE);
+    const r = () => this.rng();
     for (let i = 0; i < count; i++) {
-      this.spawnBot(10 + this.rng() * (8 + w * 10), aggr);
+      let mass, a = aggr;
+      if (i < hunters) { mass = ref * (1.15 + r() * 0.35 + Math.min(0.3, w * 0.02)); a = Math.max(0.75, aggr); }
+      else if (i < hunters + rivals) mass = ref * (0.8 + r() * 0.35);
+      else mass = Math.max(10, ref * (0.25 + r() * 0.35));
+      this.spawnBot(mass, a).spawnMass = mass;
     }
-    if (w % 5 === 0) this.spawnBot(120 + w * 25, 0.9, 'Léviathan').boss = true;
+    if (w % 5 === 0) this.spawnBot(Math.max(120 + w * 25, ref * 2.2), 0.9, 'Léviathan').boss = true;
     for (const pl of this.players.values()) pl.stats.bestWave = Math.max(pl.stats.bestWave, w);
     this.events.push({ k: 'wave', w });
   }
@@ -343,9 +375,13 @@ class Game {
     this.updatePowerups();
     this.updateAmbient();
     // Plafond de taille des bots (le Léviathan est un boss : pas de plafond)
-    const cap = C.BOT_CAP + this.wave * C.BOT_CAP_WAVE;
+    const baseCap = C.BOT_CAP + this.wave * C.BOT_CAP_WAVE;
     for (const s of this.snakes.values()) {
-      if (s.isBot) { if (!s.boss && s.mass > cap * 2) s.mass = cap * 2; continue; } // filet de sécurité
+      if (s.isBot) { // filet de sécurité
+        const cap = Math.max(baseCap, (s.spawnMass || 0) * 1.3);
+        if (!s.boss && s.mass > cap * 2) s.mass = cap * 2;
+        continue;
+      }
       const pl = this.players.get(s.playerId);
       if (pl && s.mass > pl.stats.maxLen) pl.stats.maxLen = Math.floor(s.mass);
     }
@@ -365,14 +401,20 @@ class Game {
     const w = this.wave;
     // Une fois sur deux, le rôdeur porte un skin au hasard : la carte est plus variée
     const skin = this.rng() < 0.5 ? SKINS[1 + Math.floor(this.rng() * (SKINS.length - 1))] : 'classic';
-    this.spawnBot(8 + this.rng() * (22 + w * 6), Math.min(0.5, 0.05 + w * 0.03), null, true, skin);
+    // Un rôdeur sur trois est un « costaud » de la taille de l'équipe : entre les vagues aussi, il y a du danger
+    if (this.rng() < 0.33) {
+      const mass = this.teamRef() * (0.5 + this.rng() * 0.8);
+      this.spawnBot(mass, 0.6, null, true, skin).spawnMass = mass;
+    } else {
+      this.spawnBot(8 + this.rng() * (22 + w * 6), Math.min(0.5, 0.05 + w * 0.03), null, true, skin);
+    }
   }
 
   // Croissance d'un bot : normale jusqu'à 60 % de sa taille visée, puis de plus en plus lente
   // (35 % à la taille visée, 10 % au-delà de 1,5 fois). Joueurs et Léviathan : toujours normale.
   growth(s) {
     if (!s.isBot || s.boss) return 1;
-    const cap = C.BOT_CAP + this.wave * C.BOT_CAP_WAVE;
+    const cap = Math.max(C.BOT_CAP + this.wave * C.BOT_CAP_WAVE, (s.spawnMass || 0) * 1.3);
     const x = s.mass / cap;
     if (x <= 0.6) return 1;
     return Math.max(0.1, 1 - (x - 0.6) * 1.65);
@@ -639,6 +681,7 @@ class Game {
       const pl = this.players.get(s.playerId);
       if (pl) {
         pl.snakeId = 0;
+        pl.lastMass = s.mass;
         pl.respawnAt = this.time + C.RESPAWN_DELAY;
         pl.lastX = h.x; pl.lastY = h.y;
         pl.killedBy = killer ? killer.name : 'la bordure';
