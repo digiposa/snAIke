@@ -228,6 +228,7 @@ wss.on('connection', (ws) => {
       let room = rooms.get(code);
       if (!room) {
         room = { code, game: new Game(), clients: new Set() };
+        if (msg.lobby) room.game.toLobby(); // multijoueur : on se retrouve d'abord dans le salon
         rooms.set(code, room);
       }
       if (room.game.players.size >= C.MAX_PLAYERS) {
@@ -256,6 +257,8 @@ wss.on('connection', (ws) => {
       ws.room.game.setInput(ws.pid, msg.a, msg.b);
     } else if (msg.t === 'pick' && ws.room) {
       ws.room.game.pickBoon(ws.pid, msg.i); // rogue-like : choix d'un pouvoir
+    } else if (msg.t === 'start' && ws.room) {
+      ws.room.game.startGame(ws.pid); // l'hôte lance la partie depuis le salon
     } else if (msg.t === 'reroll' && ws.room) {
       ws.room.game.rerollBoon(ws.pid);
     } else if (msg.t === 'leave' && ws.room) {

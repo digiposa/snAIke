@@ -679,3 +679,30 @@ test("la taille ne s'emballe plus : croissance freinée au-delà de la taille at
   for (let i = 0; i < 200; i++) sa.mass += sa.mass * 1.5 * C.EAT_GAIN * g.growth(sa);
   assert.ok(sa.mass < E * 3.5, `taille contenue (${Math.round(sa.mass / E * 10) / 10} × la taille attendue)`);
 });
+
+test("salon multijoueur : on attend l'hôte, il lance la partie, on y revient à la fin", () => {
+  const g = new Game(seeded(80));
+  g.toLobby();
+  const a = g.addPlayer('Papa');
+  const b = g.addPlayer('Fiston');
+  for (let i = 0; i < C.TICK_HZ * 10; i++) g.step(DT);
+  assert.strictEqual(g.phase, 'lobby', 'on reste dans le salon');
+  assert.strictEqual(g.snakes.size, 0, 'ni serpents ni bots dans le salon');
+  assert.ok(!a.offer, 'pas encore de pouvoir à choisir');
+  assert.deepStrictEqual(g.serialized().team.pl.map((p) => p[1]), ['Papa', 'Fiston']);
+  assert.strictEqual(g.hostId(), a.id);
+  assert.ok(!g.startGame(b.id), "seul l'hôte lance la partie");
+  assert.ok(g.startGame(a.id));
+  assert.strictEqual(g.phase, 'break');
+  assert.ok(a.snakeId && b.snakeId, 'les deux joueurs apparaissent');
+  g.step(DT);
+  assert.ok(a.offer && b.offer, 'premier pouvoir proposé');
+  // Fin de partie : retour au salon
+  g.phase = 'over'; g.phaseEnd = g.time;
+  g.step(DT);
+  assert.strictEqual(g.phase, 'lobby');
+  assert.strictEqual(g.snakes.size, 0);
+  // L'hôte part : le suivant devient l'hôte
+  g.removePlayer(a.id);
+  assert.strictEqual(g.hostId(), b.id);
+});

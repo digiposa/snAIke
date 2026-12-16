@@ -258,6 +258,35 @@ class Game {
     this.rebuildGrid();
   }
 
+  // ---------- Salon (multijoueur) ----------
+  // On s'y retrouve avant de lancer la partie, et on y revient à la fin. L'hôte (le premier arrivé
+  // encore présent) lance la partie.
+
+  toLobby() {
+    this.lobbyMode = true;
+    for (const s of [...this.snakes.values()]) this.snakes.delete(s.id);
+    this.powerups = [];
+    this.event = null;
+    for (const pl of this.players.values()) { pl.snakeId = 0; pl.offer = null; pl.boons = {}; }
+    this.phase = 'lobby';
+    this.wave = 0;
+    this.score = 0;
+  }
+
+  hostId() {
+    let id = 0;
+    for (const pl of this.players.values()) if (!id || pl.id < id) id = pl.id;
+    return id;
+  }
+
+  // L'hôte lance la partie depuis le salon
+  startGame(pid) {
+    if (this.phase !== 'lobby' || pid !== this.hostId()) return false;
+    this.reset();
+    this.events.push({ k: 'start' });
+    return true;
+  }
+
   // opts : { variant, perks } fournis par le profil du joueur (méta-progression)
   addPlayer(name, skin, opts = {}) {
     const id = this.nextId++;
@@ -276,7 +305,7 @@ class Game {
     };
     this.players.set(id, pl);
     if (this.phase !== 'over') this.peak = Math.max(this.peak || 0, this.players.size);
-    if (this.phase !== 'over') this.spawnPlayer(pl); // rejoindre est gratuit
+    if (this.phase !== 'over' && this.phase !== 'lobby') this.spawnPlayer(pl); // rejoindre est gratuit
     pl.rerolls = pl.perks.rerolls; // Relance (amélioration)
     if (this.phase === 'break' && this.wave === 0) { // partie pas encore commencée : Vie en plus
       this.lives = Math.max(this.lives, C.START_LIVES + pl.perks.lives);
@@ -485,7 +514,7 @@ class Game {
   // Rôdeurs : la carte n'est jamais vide. Tailles variées, peu agressifs, ils grossissent un peu
   // avec les vagues. Ils réapparaissent quand ils meurent.
   updateAmbient() {
-    if (this.phase === 'over' || this.time < this.nextAmbient) return;
+    if (this.phase === 'over' || this.phase === 'lobby' || this.time < this.nextAmbient) return;
     let n = 0;
     for (const s of this.snakes.values()) if (s.ambient) n++;
     if (n >= this.ambientTarget) return;
@@ -560,7 +589,7 @@ class Game {
 
   updateEvent(dt) {
     const t = this.time;
-    if (this.phase === 'over' || !this.players.size) { this.event = null; return; }
+    if (this.phase === 'over' || this.phase === 'lobby' || !this.players.size) { this.event = null; return; }
     if (this.event && t >= this.event.until) {
       this.events.push({ k: 'evEnd', t: this.event.k });
       this.event = null;
@@ -707,6 +736,7 @@ class Game {
 
   updatePowerups() {
     const t = this.time;
+    if (this.phase === 'lobby') { this.powerups = []; return; }
     this.powerups = this.powerups.filter((p) => p.until > t);
     const target = C.POWERUP_BASE + this.players.size;
     if (this.powerups.length < target && t >= this.nextPowerup) {
@@ -1002,8 +1032,9 @@ class Game {
     }
     this.botsAlive = botsAlive;
 
+    if (this.phase === 'lobby') return; // salon : on attend que l'hôte lance la partie
     if (this.phase === 'over') {
-      if (this.time >= this.phaseEnd) this.reset();
+      if (this.time >= this.phaseEnd) { if (this.lobbyMode) this.toLobby(); else this.reset(); } // multi : retour au salon
       return;
     }
     if (this.phase === 'break' && this.wave === 0 && !this.startOffered && this.players.size) {
@@ -1184,6 +1215,8 @@ class Game {
         l: this.lives, sc: Math.floor(this.score), bl: this.botsAlive || 0,
         np: this.players.size, al: allies, bh: botHeads,
         ch: [...this.players.values()].filter((p) => p.offer).map((p) => p.name), // qui choisit encore son pouvoir
+        ho: this.hostId(), // hôte (lance la partie depuis le salon)
+        pl: this.phase === 'lobby' ? [...this.players.values()].map((p) => [p.id, p.name, p.skin, p.hue]) : null,
         pw: this.powerups.flatMap((p) => [Math.round(p.x), Math.round(p.y), p.k]),
         // Événement en cours : genre, secondes restantes, centre (pluie de pièces)
         ev: this.event ? [this.event.k, Math.ceil(this.event.until - this.time), Math.round(this.event.x), Math.round(this.event.y)] : null,

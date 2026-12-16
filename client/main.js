@@ -824,9 +824,10 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
   for (const id of ['name', 'room']) {
     $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
   }
-  $('copyLink').onclick = async () => {
+  // Inviter : partage natif sur téléphone, sinon lien copié (bouton du HUD ou du salon)
+  async function inviteLink(btn) {
     const url = `${location.origin}${location.pathname}?invite=${roomCode}`;
-    const btn = $('copyLink'), label = btn.querySelector('span');
+    const label = btn.querySelector('span');
     if (isTouch && navigator.share) {
       try { await navigator.share({ title: 'snAIke', text: 'Viens jouer avec moi à snAIke !', url }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
@@ -834,7 +835,8 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
       prompt('Lien à partager :', url);
     }
     setTimeout(() => { label.textContent = 'Inviter'; btn.classList.remove('copied'); }, 1500);
-  };
+  }
+  $('copyLink').onclick = () => inviteLink($('copyLink'));
 
   function randomCode() {
     const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -870,7 +872,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
   function connect(name, room) {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/ws?room=${encodeURIComponent(room)}`);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room, skin, variant, code: profile.code }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room, skin, variant, code: profile.code, lobby: !solo }));
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = () => {
       setBusy(false);
@@ -883,6 +885,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
   function showMenu() {
     comboEnd = 0; $('comboBadge').classList.add('hidden'); pops = [];
     updateEventHud(null); rainCoins = 0;
+    $('lobby').classList.add('hidden'); document.body.classList.remove('inLobby'); lobbyKey = '';
     $('boonPick').classList.add('hidden'); $('boonBar').innerHTML = ''; $('boonBar').dataset.h = ''; boonKey = '';
     // Le serveur crédite la partie quand on la quitte : on recharge le profil juste après
     setTimeout(() => profile.load().catch(() => {}), 900);
@@ -1196,6 +1199,9 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
         burst(e.x, e.y, info.hue, 24);
         if (e.p === myPid) toast(info);
         else if (!solo) feed(`${e.n} a pris ${info.name}`, 'good');
+      } else if (e.k === 'start') {
+        banner("C'EST PARTI !<small>Restez groupés !</small>");
+        sound.play('wave');
       } else if (e.k === 'boon') {
         const b = BOON[e.id];
         if (!b) continue;
@@ -1325,8 +1331,40 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
     else if (e.key === 'r' || e.key === 'R') rerollBoons();
   });
 
+  // ---------- Salon multijoueur ----------
+  let lobbyKey = '';
+  function updateLobby(t) {
+    const inLobby = t.ph === 'lobby';
+    document.body.classList.toggle('inLobby', inLobby);
+    $('lobby').classList.toggle('hidden', !inLobby);
+    if (!inLobby) { lobbyKey = ''; return; }
+    const host = t.ho === myPid;
+    const players = t.pl || [];
+    const key = `${roomCode}|${t.ho}|${players.map((p) => p.join(':')).join(',')}`;
+    if (key === lobbyKey) return;
+    lobbyKey = key;
+    $('lobbyCode').textContent = roomCode;
+    $('lobbyPlayers').innerHTML = players.map(([id, name, sk, hue]) => {
+      const sl = SKIN_LIST.find((x) => x.id === sk);
+      return `<li class="${id === myPid ? 'me' : ''}"><i style="background:hsl(${hue},75%,58%)"></i>
+        <span class="pn">${esc(name)}</span><span class="ps">${sl ? esc(sl.label) : ''}</span>
+        ${id === t.ho ? '<span class="tag host">Hôte</span>' : ''}${id === myPid ? '<span class="tag">Toi</span>' : ''}</li>`;
+    }).join('');
+    const hostName = (players.find((p) => p[0] === t.ho) || [])[1] || "l'hôte";
+    $('lobbyStart').classList.toggle('hidden', !host);
+    $('lobbyWait').textContent = host
+      ? (players.length > 1 ? `${players.length} joueurs prêts. Lance quand tout le monde est là !` : 'Attends tes amis, ou lance la partie seul.')
+      : `En attente que ${hostName} lance la partie…`;
+  }
+  $('lobbyStart').onclick = () => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'start' }));
+  };
+  $('lobbyQuit').onclick = () => quitGame();
+  $('lobbyInvite').onclick = () => inviteLink($('lobbyInvite'));
+
   function updateHud(s) {
     const t = s.team;
+    updateLobby(t);
     updateEventHud(t.ev);
     updateBoons(s.me);
     $('waveLine').textContent = t.w === 0 ? 'Préparation' : `Vague ${t.w}`;
@@ -1358,7 +1396,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
 
     const c = $('center');
     if (t.ph === 'over') {
-      c.innerHTML = `<div class="big red">${solo ? "PARTIE TERMINÉE" : "ÉQUIPE VAINCUE"}</div>Vague ${t.w} atteinte · score ${fmt(t.sc)}<br>Nouvelle partie dans ${t.pe}s`;
+      c.innerHTML = `<div class="big red">${solo ? "PARTIE TERMINÉE" : "ÉQUIPE VAINCUE"}</div>Vague ${t.w} atteinte · score ${fmt(t.sc)}<br>${solo ? 'Nouvelle partie' : 'Retour au salon'} dans ${t.pe}s`;
     } else if (!s.me.s) {
       const who = !s.me.kb || s.me.kb === 'la bordure' ? 'Éliminé par la bordure' : `Mangé par ${esc(s.me.kb)}`;
       c.innerHTML = `<div class="big">${who}</div>` + (t.l > 0

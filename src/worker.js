@@ -319,7 +319,10 @@ export class Room extends DurableObject {
         }
         if (!this.game) {
           await this.flushPending(); // parties d'une instance précédente (coupée par une mise à jour) : on les crédite
-          if (!this.game) this.game = new Game();
+          if (!this.game) {
+            this.game = new Game();
+            if (msg.lobby) this.game.toLobby(); // multijoueur : on se retrouve d'abord dans le salon
+          }
         }
         if (this.game.players.size >= C.MAX_PLAYERS) {
           server.send(JSON.stringify({ t: 'error', msg: `La salle ${this.code} est pleine (${C.MAX_PLAYERS} joueurs max).` }));
@@ -339,6 +342,8 @@ export class Room extends DurableObject {
         this.game.setInput(conn.pid, msg.a, msg.b);
       } else if (msg.t === 'pick' && conn.pid) {
         this.game.pickBoon(conn.pid, msg.i); // rogue-like : choix d'un pouvoir
+      } else if (msg.t === 'start' && conn.pid) {
+        this.game.startGame(conn.pid); // l'hôte lance la partie depuis le salon
       } else if (msg.t === 'reroll' && conn.pid) {
         this.game.rerollBoon(conn.pid);
       } else if (msg.t === 'leave' && conn.pid) {

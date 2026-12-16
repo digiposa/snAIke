@@ -216,6 +216,22 @@
   </div>
 
   <!-- Menu en jeu -->
+  <!-- Salon multijoueur : on se retrouve avant de lancer la partie -->
+  <div id="lobby" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="lobbyTitle">
+    <div class="panel lobbyPanel">
+      <h2 id="lobbyTitle">Salon</h2>
+      <div class="lobbyRoom">
+        <span>Salle</span><b id="lobbyCode"></b>
+        <button id="lobbyInvite" type="button" class="btn secondary"><svg><use href="#i-link"/></svg><span>Inviter</span></button>
+      </div>
+      <p class="hint">Donne ce code à tes amis, ou envoie-leur le lien.</p>
+      <ul id="lobbyPlayers" class="lobbyPlayers"></ul>
+      <p id="lobbyWait" class="hint lobbyWait"></p>
+      <button id="lobbyStart" type="button" class="btn primary xl"><svg><use href="#i-play"/></svg>Lancer la partie</button>
+      <button id="lobbyQuit" type="button" class="btn secondary">Quitter le salon</button>
+    </div>
+  </div>
+
   <div id="pause" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
     <div class="panel">
       <h2 id="pauseTitle">Pause</h2>

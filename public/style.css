@@ -1059,3 +1059,26 @@ body.picking #touchHint, body.picking #banner, body.picking #toast { visibility:
 /* Écran de choix : bouton Relancer */
 .boonReroll { min-height: 40px; padding: 6px 16px; font-size: 15px; gap: 8px; }
 .boonReroll svg { width: 20px; height: 20px; }
+
+/* ---------- Salon multijoueur ---------- */
+body.inLobby #teamPanel, body.inLobby #lbPanel, body.inLobby #mePanel, body.inLobby #minimap,
+body.inLobby #boonBar, body.inLobby #fxBar, body.inLobby #eventChip, body.inLobby #zoomBtns,
+body.inLobby #menuBtn, body.inLobby #touchHint, body.inLobby #center { display: none; }
+#lobby { background: rgba(5,7,15,.45); }
+.lobbyPanel { width: min(440px, 100%); gap: 12px; }
+.lobbyRoom { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.lobbyRoom > span { color: var(--mute); font-weight: 800; }
+.lobbyRoom b { font: 400 34px var(--display); letter-spacing: 4px; color: var(--gold); }
+.lobbyRoom .btn { min-height: 40px; padding: 6px 14px; font-size: 15px; }
+.lobbyPlayers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; }
+.lobbyPlayers li {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px;
+  background: #0f1628; border: 2px solid var(--line);
+}
+.lobbyPlayers li.me { border-color: var(--gold); }
+.lobbyPlayers li i { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px #05070f; }
+.lobbyPlayers .pn { font: 400 18px var(--display); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobbyPlayers .ps { font-size: 13px; color: var(--mute); }
+.lobbyPlayers .tag { padding: 2px 8px; border-radius: 99px; background: #26304a; font: 800 11px var(--text); text-transform: uppercase; }
+.lobbyPlayers .tag.host { background: var(--gold); color: #05070f; }
+.lobbyWait { text-align: center; margin: 0; }
