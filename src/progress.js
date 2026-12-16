@@ -39,10 +39,43 @@ const CATALOG = {
   },
 };
 
+// Coûts croissants : base × 1,4 par niveau, arrondis à la dizaine
+function costCurve(base, max, growth = 1.4) {
+  return Array.from({ length: max }, (_, i) => Math.round((base * growth ** i) / 10) * 10);
+}
+
+// Améliorations permanentes (boutique). per : effet par niveau ; fmt(total) : effet affiché.
 const UPGRADES = [
-  { id: 'start', name: 'Longueur de départ', desc: '+3 de longueur au départ', per: 3, max: 5, cost: [100, 200, 350, 550, 800] },
-  { id: 'bonus', name: 'Durée des bonus', desc: 'Turbo, Aimant et Bouclier durent 10 % de plus', per: 0.1, max: 5, cost: [120, 240, 400, 600, 850] },
-  { id: 'magnet', name: "Rayon de l'aimant", desc: "L'aimant attire de 10 % plus loin", per: 0.1, max: 5, cost: [100, 200, 350, 550, 800] },
+  // Serpent
+  { id: 'start', cat: 'Serpent', icon: 'i-snake', name: 'Longueur de départ', per: 3, max: 10, cost: costCurve(100, 10),
+    desc: 'Tu commences plus long', fmt: (v) => `+${v} de longueur` },
+  { id: 'speed', cat: 'Serpent', icon: 'i-bolt', name: 'Vitesse', per: 0.02, max: 10, cost: costCurve(150, 10),
+    desc: 'Ton serpent va plus vite', fmt: (v) => `+${Math.round(v * 100)} % de vitesse` },
+  { id: 'respawn', cat: 'Serpent', icon: 'i-play', name: 'Retour rapide', per: 0.25, max: 4, cost: costCurve(250, 4, 1.6),
+    desc: 'Tu réapparais plus vite après t’être fait manger', fmt: (v) => `−${String(v).replace('.', ',')} s d’attente` },
+  { id: 'ghost', cat: 'Serpent', icon: 'i-shield', name: 'Protection d’apparition', per: 0.5, max: 4, cost: costCurve(200, 4, 1.6),
+    desc: 'Intouchable plus longtemps quand tu apparais', fmt: (v) => `+${String(v).replace('.', ',')} s` },
+  { id: 'lives', cat: 'Serpent', icon: 'i-heart', name: 'Vie en plus', per: 1, max: 2, cost: [1500, 4000],
+    desc: 'Une vie d’équipe de plus au début de chaque partie', fmt: (v) => `+${v} vie${v > 1 ? 's' : ''}` },
+  // Bonus
+  { id: 'bonus', cat: 'Bonus', icon: 'i-star', name: 'Durée des bonus', per: 0.1, max: 10, cost: costCurve(120, 10),
+    desc: 'Tous les bonus durent plus longtemps', fmt: (v) => `+${Math.round(v * 100)} % de durée` },
+  { id: 'magnet', cat: 'Bonus', icon: 'i-magnet', name: "Rayon de l'aimant", per: 0.1, max: 10, cost: costCurve(100, 10),
+    desc: "L'aimant attire de plus loin", fmt: (v) => `+${Math.round(v * 100)} % de rayon` },
+  { id: 'turbo', cat: 'Bonus', icon: 'i-dash', name: 'Turbo surpuissant', per: 0.05, max: 6, cost: costCurve(150, 6, 1.5),
+    desc: 'Le Turbo va encore plus vite', fmt: (v) => `+${Math.round(v * 100)} % de vitesse en Turbo` },
+  // Récompenses
+  { id: 'coins', cat: 'Récompenses', icon: 'i-coin', name: 'Pièces en plus', per: 0.05, max: 10, cost: costCurve(200, 10),
+    desc: 'Plus de pièces à la fin de chaque partie', fmt: (v) => `+${Math.round(v * 100)} % de pièces` },
+  { id: 'xp', cat: 'Récompenses', icon: 'i-spark', name: 'XP en plus', per: 0.05, max: 10, cost: costCurve(150, 10),
+    desc: "Plus d'XP à la fin de chaque partie", fmt: (v) => `+${Math.round(v * 100)} % d'XP` },
+  // Rogue-like
+  { id: 'luck', cat: 'Pouvoirs', icon: 'i-gift', name: 'Chance', per: 1, max: 5, cost: costCurve(300, 5, 1.6),
+    desc: 'Les pouvoirs rares et légendaires sortent plus souvent', fmt: (v) => `Chance niveau ${v}` },
+  { id: 'reroll', cat: 'Pouvoirs', icon: 'i-dice', name: 'Relance', per: 1, max: 3, cost: [400, 900, 1800],
+    desc: 'Relancer les pouvoirs proposés si aucun ne te plaît', fmt: (v) => `${v} relance${v > 1 ? 's' : ''} par partie` },
+  { id: 'choice', cat: 'Pouvoirs', icon: 'i-plus', name: 'Choix supplémentaire', per: 1, max: 1, cost: [3000],
+    desc: 'Choisis parmi 4 pouvoirs au lieu de 3', fmt: () => '4 pouvoirs proposés' },
 ];
 
 // Missions du jour : 3 tirées chaque jour dans cette liste (objectif cumulé sur la journée)
@@ -153,6 +186,8 @@ function rewardsFor(st) {
 function credit(p, st, today = dayKey()) {
   refreshMissions(p, today);
   const r = rewardsFor(st);
+  r.coins = Math.floor(r.coins * (1 + upTotal(p, 'coins'))); // Pièces en plus
+  r.xp = Math.floor(r.xp * (1 + upTotal(p, 'xp'))); // XP en plus
   const prev = p.stats;
   // Records battus (pour l'écran de fin de partie) ; une première partie ne compte pas comme record
   const records = prev.games ? [
@@ -267,12 +302,19 @@ function unban(p) { delete p.banned; return { ok: true }; }
 function resetName(p) { p.name = ''; return { ok: true }; }
 
 // Ce que le serveur de jeu applique au serpent du joueur
+// Total d'une amélioration (niveau × effet par niveau)
+function upTotal(p, id) {
+  const def = UPGRADES.find((u) => u.id === id);
+  return Math.round(((p.up || {})[id] || 0) * def.per * 1000) / 1000;
+}
+
+// Effets en jeu des améliorations
 function perksOf(p) {
-  const u = p.up || {};
+  const t = (id) => upTotal(p, id);
   return {
-    startMass: (u.start || 0) * UPGRADES[0].per,
-    bonusDur: 1 + (u.bonus || 0) * UPGRADES[1].per,
-    magnetR: 1 + (u.magnet || 0) * UPGRADES[2].per,
+    startMass: t('start'), bonusDur: 1 + t('bonus'), magnetR: 1 + t('magnet'),
+    speed: t('speed'), turbo: t('turbo'), respawn: t('respawn'), ghost: t('ghost'), lives: t('lives'),
+    luck: t('luck'), rerolls: t('reroll'), choices: t('choice'),
   };
 }
 
@@ -319,5 +361,5 @@ function cleanCode(code) {
 module.exports = {
   CATALOG, UPGRADES, MISSIONS, SKIN_ORDER, LEVEL_COINS,
   newProfile, xpForLevel, rewardsFor, credit, refreshMissions, missionInfo, dayKey,
-  buy, upgrade, equip, redeem, ban, unban, resetName, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
+  buy, upgrade, equip, redeem, upTotal, ban, unban, resetName, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
 };

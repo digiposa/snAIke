@@ -44,8 +44,11 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
   longueur max), calculés par le serveur. Chaque niveau donne 50 pièces.
 - **Boutique** : skins Dragon et Robot (400 pièces, modèles Tripo), 10 skins construits par le code
   (Abeille, Bonbon, Jungle, Magma, Givre, Tigre, Requin, Squelette, Licorne, Galaxie ; 150 à 400),
-  variantes de couleur (dragon de glace / des ombres, robot doré / néon), et 3 améliorations à 5 niveaux (longueur de départ, durée des
-  bonus, rayon de l'aimant).
+  variantes de couleur (dragon de glace / des ombres, robot doré / néon).
+- **13 améliorations permanentes** (jusqu'à 10 niveaux, coûts croissants), en 4 catégories :
+  Serpent (longueur de départ, vitesse, retour rapide, protection d'apparition, vie en plus),
+  Bonus (durée, rayon de l'aimant, Turbo surpuissant), Récompenses (pièces et XP en plus),
+  Pouvoirs du rogue-like (chance, relance, choix supplémentaire).
 - **Missions du jour** : 3 objectifs par jour, récompensés en pièces.
 - **Cadeau du jour** : 50 à 250 pièces, de plus en plus quand on joue des jours d'affilée (cycle de 7 jours).
 - **Classement** en ligne (du jour et depuis toujours) : meilleur score de chaque profil, avec son pseudo.

@@ -336,6 +336,8 @@ export class Room extends DurableObject {
         this.game.setInput(conn.pid, msg.a, msg.b);
       } else if (msg.t === 'pick' && conn.pid) {
         this.game.pickBoon(conn.pid, msg.i); // rogue-like : choix d'un pouvoir
+      } else if (msg.t === 'reroll' && conn.pid) {
+        this.game.rerollBoon(conn.pid);
       } else if (msg.t === 'leave' && conn.pid) {
         // Le joueur quitte : on crédite d'abord (le récapitulatif arrive avec « reward »), puis « bye »
         await this.credit(conn);

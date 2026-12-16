@@ -11,7 +11,8 @@ test('un nouveau profil a le skin classique, rien d’autre', () => {
   assert.deepStrictEqual(p.owned, { classic: true });
   assert.strictEqual(p.coins, 0);
   assert.strictEqual(p.level, 1);
-  assert.deepStrictEqual(P.perksOf(p), { startMass: 0, bonusDur: 1, magnetR: 1 });
+  const perks = P.perksOf(p);
+  assert.deepStrictEqual([perks.startMass, perks.bonusDur, perks.magnetR, perks.speed, perks.lives, perks.rerolls], [0, 1, 1, 0, 0, 0]);
 });
 
 test('une partie moyenne rapporte de quoi débloquer un skin en 5 à 8 parties', () => {
@@ -73,11 +74,17 @@ test('boutique : acheter un skin, une variante, et refuser sans assez de pièces
 test('améliorations : coût croissant, plafond, effets appliqués', () => {
   const p = P.newProfile('NAJA-ABC234');
   p.coins = 10000;
-  for (let i = 0; i < 5; i++) assert.strictEqual(P.upgrade(p, 'start').ok, true);
+  p.coins = 100000;
+  for (let i = 0; i < 10; i++) assert.strictEqual(P.upgrade(p, 'start').ok, true);
   assert.strictEqual(P.upgrade(p, 'start').ok, false, 'niveau max');
+  for (const u of P.UPGRADES) for (let i = 1; i < u.cost.length; i++) assert.ok(u.cost[i] > u.cost[i - 1], `${u.id} : coût croissant`);
   P.upgrade(p, 'bonus'); P.upgrade(p, 'magnet'); P.upgrade(p, 'magnet');
+  P.upgrade(p, 'speed'); P.upgrade(p, 'speed'); P.upgrade(p, 'reroll'); P.upgrade(p, 'lives');
   const perks = P.perksOf(p);
-  assert.strictEqual(perks.startMass, 15);
+  assert.strictEqual(perks.startMass, 30);
+  assert.strictEqual(perks.speed, 0.04);
+  assert.strictEqual(perks.rerolls, 1);
+  assert.strictEqual(perks.lives, 1);
   assert.ok(Math.abs(perks.bonusDur - 1.1) < 1e-9);
   assert.ok(Math.abs(perks.magnetR - 1.2) < 1e-9);
 });
@@ -185,4 +192,18 @@ test('Pluie de pièces : chaque pièce ramassée rapporte une vraie pièce', () 
   const base = { eats: 0, cuts: 0, pickups: 0, bestWave: 1, maxLen: 50, maxCombo: 0 };
   const a = P.rewardsFor(base).coins;
   assert.strictEqual(P.rewardsFor({ ...base, coins: 12 }).coins, a + 12);
+});
+
+test('améliorations Pièces en plus et XP en plus', () => {
+  const st = { eats: 5, cuts: 3, pickups: 2, bestWave: 4, maxLen: 120, maxCombo: 3, score: 900 };
+  const a = P.newProfile('BOA-AAA234');
+  const b = P.newProfile('BOA-BBB234');
+  b.up.coins = 4; b.up.xp = 2; // +20 % de pièces, +10 % d'XP
+  const base = P.rewardsFor(st);
+  // (on retire les bonus de niveau et des missions du jour, tirées au hasard selon le profil)
+  const net = (r) => r.coins - r.levels * 50 - r.missions.reduce((x, m) => x + m.reward, 0);
+  const ra = P.credit(a, st), rb = P.credit(b, st);
+  assert.strictEqual(net(ra), base.coins);
+  assert.strictEqual(net(rb), Math.floor(base.coins * 1.2));
+  assert.strictEqual(rb.xp, Math.floor(base.xp * 1.1));
 });

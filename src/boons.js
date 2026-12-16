@@ -44,7 +44,9 @@ const BOONS = [
 const BY_ID = Object.fromEntries(BOONS.map((b) => [b.id, b]));
 
 // Tire 3 pouvoirs différents (pas ceux déjà au maximum). legendary : au moins un légendaire si possible.
-function drawOffer(owned, rng, { multi = false, legendary = false, count = 3 } = {}) {
+// luck (amélioration Chance, 0 à 5) : rares et légendaires plus fréquents
+function drawOffer(owned, rng, { multi = false, legendary = false, count = 3, luck = 0 } = {}) {
+  const weight = (b) => RARITY[b.rarity].weight * (b.rarity === 'rare' ? 1 + 0.25 * luck : b.rarity === 'legendary' ? 1 + 0.5 * luck : 1);
   const pool = BOONS.filter((b) => (owned[b.id] || 0) < b.max && (multi || !b.multi));
   const out = [];
   if (legendary) {
@@ -54,10 +56,10 @@ function drawOffer(owned, rng, { multi = false, legendary = false, count = 3 } =
   while (out.length < count) {
     const left = pool.filter((b) => !out.includes(b));
     if (!left.length) break;
-    const total = left.reduce((s, b) => s + RARITY[b.rarity].weight, 0);
+    const total = left.reduce((s, b) => s + weight(b), 0);
     let x = rng() * total;
     let pick = left[left.length - 1];
-    for (const b of left) { x -= RARITY[b.rarity].weight; if (x <= 0) { pick = b; break; } }
+    for (const b of left) { x -= weight(b); if (x <= 0) { pick = b; break; } }
     out.push(pick);
   }
   return out.map((b) => b.id);

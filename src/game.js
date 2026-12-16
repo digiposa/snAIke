@@ -144,6 +144,8 @@ class Snake {
     this.variant = opts.variant || '';
     this.magnetR = C.MAGNET_R * (opts.magnetR || 1); // améliorations du joueur
     this.bonusDur = opts.bonusDur || 1;
+    this.speedUp = opts.speedUp || 0; // améliorations Vitesse et Turbo surpuissant
+    this.turboUp = opts.turboUp || 0;
     this.isBot = !!opts.isBot;
     this.playerId = opts.playerId || 0;
     this.mass = opts.mass;
@@ -246,6 +248,8 @@ class Game {
       pl.kills = 0;
       pl.lastMass = 0; // nouvelle partie : on repart de la taille de départ
       pl.boons = {}; pl.offer = null; // rogue-like : on repart sans pouvoirs
+      pl.rerolls = pl.perks.rerolls;
+      this.lives = Math.max(this.lives, C.START_LIVES + pl.perks.lives); // Vie en plus
       this.spawnPlayer(pl);
     }
     this.rebuildGrid();
@@ -258,7 +262,10 @@ class Game {
     const hue = PLAYER_HUES.find((h) => !used.has(h)) ?? Math.floor(this.rng() * 360);
     const pl = {
       id, name, hue, skin: SKINS.includes(skin) ? skin : 'classic', variant: opts.variant || '',
-      perks: { startMass: 0, bonusDur: 1, magnetR: 1, ...(opts.perks || {}) },
+      perks: {
+        startMass: 0, bonusDur: 1, magnetR: 1, speed: 0, turbo: 0, respawn: 0, ghost: 0, lives: 0,
+        luck: 0, rerolls: 0, choices: 0, ...(opts.perks || {}),
+      },
       stats: { eats: 0, cuts: 0, pickups: 0, coins: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 }, combo: 0,
       comboUntil: 0, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
       boons: {}, offer: null, // rogue-like : pouvoirs de la partie, choix proposé
@@ -267,7 +274,11 @@ class Game {
     this.players.set(id, pl);
     if (this.phase !== 'over') this.peak = Math.max(this.peak || 0, this.players.size);
     if (this.phase !== 'over') this.spawnPlayer(pl); // rejoindre est gratuit
-    if (this.startOffered && this.phase === 'break' && this.wave === 0) this.offerTo(pl, false); // premier pouvoir
+    pl.rerolls = pl.perks.rerolls; // Relance (amélioration)
+    if (this.phase === 'break' && this.wave === 0) { // partie pas encore commencée : Vie en plus
+      this.lives = Math.max(this.lives, C.START_LIVES + pl.perks.lives);
+      if (this.startOffered) this.offerTo(pl, false); // premier pouvoir
+    }
     return pl;
   }
 
@@ -344,7 +355,8 @@ class Game {
     const s = new Snake(this.nextId++, {
       name: pl.name, hue: pl.hue, skin: pl.skin, variant: pl.variant, playerId: pl.id,
       mass: Math.max(C.START_MASS + pl.perks.startMass, this.respawnMass(pl)), magnetR: pl.perks.magnetR, bonusDur: pl.perks.bonusDur,
-      x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST, compact: true,
+      x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST + pl.perks.ghost, compact: true,
+      speedUp: pl.perks.speed, turboUp: pl.perks.turbo,
     });
     s.boons = pl.boons; // pouvoirs du joueur (même objet : un nouveau choix s'applique tout de suite)
     pl.inputAngle = angle;
@@ -581,8 +593,19 @@ class Game {
 
   offerTo(pl, legendary) {
     if (!this.boonsOn) return;
-    const ids = drawOffer(pl.boons, this.rng, { multi: this.players.size > 1, legendary });
-    pl.offer = ids.length ? { ids, until: this.time + C.OFFER_TIME } : null;
+    const ids = drawOffer(pl.boons, this.rng, {
+      multi: this.players.size > 1, legendary, count: 3 + pl.perks.choices, luck: pl.perks.luck,
+    });
+    pl.offer = ids.length ? { ids, until: this.time + C.OFFER_TIME, leg: legendary } : null;
+  }
+
+  // Relance (amélioration) : nouveaux pouvoirs proposés
+  rerollBoon(pid) {
+    const pl = this.players.get(pid);
+    if (!pl || !pl.offer || !(pl.rerolls > 0)) return false;
+    pl.rerolls--;
+    this.offerTo(pl, pl.offer.leg);
+    return true;
   }
 
   // Choix d'un pouvoir parmi les 3 proposés (index 0, 1 ou 2)
@@ -718,8 +741,8 @@ class Game {
 
   // Vitesse : Dash > accélération (Turbo, bots) > normale ; la Frénésie accélère tout le monde
   speedOf(s) {
-    let v = s.has(FX.DASH, this.time) ? C.DASH_SPEED : s.boosting ? C.BOOST_SPEED : C.BASE_SPEED;
-    v *= 1 + 0.08 * lv(s, 'speed'); // Écailles lisses
+    let v = s.has(FX.DASH, this.time) ? C.DASH_SPEED : s.boosting ? C.BOOST_SPEED * (1 + s.turboUp) : C.BASE_SPEED;
+    v *= 1 + 0.08 * lv(s, 'speed') + s.speedUp; // Écailles lisses (pouvoir) et Vitesse (amélioration)
     return this.event && this.event.k === 'frenzy' ? v * C.FRENZY_SPEED : v;
   }
 
@@ -933,7 +956,7 @@ class Game {
       if (pl) {
         pl.snakeId = 0;
         pl.lastMass = s.mass;
-        pl.respawnAt = this.time + C.RESPAWN_DELAY;
+        pl.respawnAt = this.time + C.RESPAWN_DELAY - pl.perks.respawn; // Retour rapide
         pl.lastX = h.x; pl.lastY = h.y;
         pl.killedBy = killer ? killer.name : 'la bordure';
       }
@@ -1188,7 +1211,7 @@ class Game {
         rs: me ? 0 : Math.max(0, Math.ceil(pl.respawnAt - this.time)),
         kb: pl.killedBy, cam: [Math.round(cx), Math.round(cy)], fx,
         bo: pl.boons, // pouvoirs (rogue-like)
-        of: pl.offer ? [pl.offer.ids, Math.max(0, Math.ceil(pl.offer.until - this.time))] : null, // choix en cours
+        of: pl.offer ? [pl.offer.ids, Math.max(0, Math.ceil(pl.offer.until - this.time)), pl.rerolls || 0] : null, // choix en cours
       },
       snakes, food, pu, team: ser.team, lb: ser.lb, ev: events,
     };

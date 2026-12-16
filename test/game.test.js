@@ -639,3 +639,25 @@ test("rogue-like : l'Hydre se divise quand on la coupe", () => {
   const child = [...g.snakes.values()].find((s) => s !== hy && s.hydra);
   assert.ok(child.mass > 80 && child.hydra);
 });
+
+test('améliorations en jeu : vitesse, Turbo, vie en plus, retour rapide, relance, 4 choix', () => {
+  const g = new Game(seeded(60));
+  g.ambientTarget = 0;
+  const a = g.addPlayer('A', 'classic', { perks: { speed: 0.1, turbo: 0.2, lives: 2, respawn: 1, rerolls: 1, choices: 1 } });
+  const sa = g.snakes.get(a.snakeId);
+  assert.ok(Math.abs(g.speedOf(sa) - C.BASE_SPEED * 1.1) < 1e-9, '+10 % de vitesse');
+  sa.fx[FX.SPEED] = g.time + 5; sa.boosting = true;
+  assert.ok(Math.abs(g.speedOf(sa) - C.BOOST_SPEED * 1.2 * 1.1) < 1e-9, 'Turbo surpuissant');
+  assert.strictEqual(g.lives, C.START_LIVES + 2, 'deux vies en plus');
+  g.step(DT);
+  assert.strictEqual(a.offer.ids.length, 4, '4 pouvoirs proposés');
+  const first = a.offer.ids.join();
+  assert.ok(g.rerollBoon(a.id));
+  assert.ok(a.offer && a.offer.ids.length === 4);
+  assert.ok(!g.rerollBoon(a.id), 'une seule relance');
+  void first;
+  g.pickBoon(a.id, 0);
+  sa.ghostUntil = 0;
+  g.killSnake(sa, null, false);
+  assert.ok(Math.abs(a.respawnAt - (g.time + C.RESPAWN_DELAY - 1)) < 1e-9, 'retour rapide');
+});

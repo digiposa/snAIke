@@ -1032,3 +1032,30 @@ body.frenzy::after {
 .rcBoons:empty { display: none; }
 .rcBoons > span:first-child { color: var(--mute); font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; margin-right: 4px; }
 body.picking #touchHint, body.picking #banner, body.picking #toast { visibility: hidden; }
+
+/* ---------- Boutique : améliorations par catégorie ---------- */
+.upCat { margin: 8px 2px 0; font: 400 15px var(--display); color: var(--mute); letter-spacing: 1px; text-transform: uppercase; }
+.upCat:first-child { margin-top: 0; }
+.up { grid-template-columns: 40px 1fr auto; gap: 4px 12px; padding: 12px 14px; }
+.up .upIcon { width: 32px; height: 32px; color: var(--gold); align-self: center; }
+.up .upText { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.up .name .upLvl { font: 800 12px var(--text); color: var(--mute); margin-left: 4px; }
+.up .eff { font-size: 13px; font-weight: 800; color: #d6dde8; }
+.up .eff .next { color: var(--ally); }
+.up .pips { gap: 3px; }
+.up .pips i { width: auto; flex: 1; max-width: 22px; height: 7px; }
+.up .btn { grid-column: 3; grid-row: 1; align-self: center; min-width: 92px; }
+.up.maxed { border-color: rgba(255,194,61,.4); }
+.up.maxed .upIcon { filter: drop-shadow(0 0 6px rgba(255,194,61,.6)); }
+@media (max-width: 600px) {
+  .up { grid-template-columns: 30px 1fr auto; padding: 10px 12px; }
+  .up .upIcon { width: 26px; height: 26px; }
+  .up .btn { min-width: 74px; font-size: 14px; padding: 4px 8px; }
+  .up .name { font-size: 16px; }
+  .up .desc { font-size: 12px; }
+  .up .eff { font-size: 12px; }
+}
+
+/* Écran de choix : bouton Relancer */
+.boonReroll { min-height: 40px; padding: 6px 16px; font-size: 15px; gap: 8px; }
+.boonReroll svg { width: 20px; height: 20px; }

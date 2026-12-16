@@ -256,6 +256,8 @@ wss.on('connection', (ws) => {
       ws.room.game.setInput(ws.pid, msg.a, msg.b);
     } else if (msg.t === 'pick' && ws.room) {
       ws.room.game.pickBoon(ws.pid, msg.i); // rogue-like : choix d'un pouvoir
+    } else if (msg.t === 'reroll' && ws.room) {
+      ws.room.game.rerollBoon(ws.pid);
     } else if (msg.t === 'leave' && ws.room) {
       creditPlayer(ws);
       ws.send(JSON.stringify({ t: 'bye' }));

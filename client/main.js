@@ -318,14 +318,25 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
       return `<div class="item${equipped ? ' equipped' : ''}${it.item === pvItem ? ' previewing' : ''}" data-item="${it.item}">${swatch(it.skin, it.tint)}
         <div class="name">${it.name}</div><div class="sub">${it.needs ? 'Couleur' : 'Skin'}</div>${btn}</div>`;
     }).join('');
+    // Améliorations, rangées par catégorie : effet actuel → effet au niveau suivant
+    let cat = '';
     $('shopUps').innerHTML = UPGRADES.map((u) => {
       const lvl = d ? d.up[u.id] || 0 : 0;
       const cost = u.cost[lvl];
+      const total = (n) => Math.round(n * u.per * 1000) / 1000;
       const btn = lvl >= u.max
         ? '<button type="button" class="btn secondary" disabled>Max</button>'
         : `<button type="button" class="btn primary" data-up="${u.id}"${coins < cost ? ' disabled' : ''}>${coinIcon}${cost}</button>`;
-      return `<div class="up"><div class="name">${u.name}</div>${btn}<div class="desc">${u.desc}</div>
-        <div class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div></div>`;
+      const now = lvl ? u.fmt(total(lvl)) : 'Pas encore';
+      const next = lvl < u.max ? ` <span class="next">→ ${u.fmt(total(lvl + 1))}</span>` : '';
+      const head = u.cat !== cat ? `<h3 class="upCat">${(cat = u.cat)}</h3>` : '';
+      return `${head}<div class="up${lvl >= u.max ? ' maxed' : ''}">
+        <svg class="upIcon"><use href="#${u.icon}"/></svg>
+        <div class="upText"><div class="name">${u.name} <span class="upLvl">${lvl}/${u.max}</span></div>
+          <div class="desc">${u.desc}</div>
+          <div class="eff">${now}${next}</div>
+          <div class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div></div>
+        ${btn}</div>`;
     }).join('');
   }
   $('shop').onclick = async (e) => {
@@ -1262,6 +1273,11 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
       sound.play(anyLeg ? 'record' : 'select');
     }
     $('boonSub').textContent = boonSent ? 'Choix envoyé…' : `Choix au hasard dans ${left} s`;
+    const rr = of[2] || 0;
+    const rb = $('boonReroll');
+    rb.classList.toggle('hidden', !rr);
+    const rl = `<svg><use href="#i-dice"/></svg>Relancer (${rr})`;
+    if (rb.dataset.h !== rl) { rb.dataset.h = rl; rb.innerHTML = rl; }
     $('boonTimer').style.transform = `scaleX(${Math.max(0, Math.min(1, left / SIM.OFFER_TIME))})`;
   }
   function chooseBoon(i) {
@@ -1271,13 +1287,20 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
     $('boonPick').classList.add('hidden');
     document.body.classList.remove('picking');
   }
+  function rerollBoons() {
+    if (boonSent || !ws || ws.readyState !== 1 || $('boonReroll').classList.contains('hidden')) return;
+    ws.send(JSON.stringify({ t: 'reroll' }));
+    sound.play('click');
+  }
+  $('boonReroll').onclick = rerollBoons;
   $('boonCards').addEventListener('click', (e) => {
     const c = e.target.closest('.boonCard');
     if (c) chooseBoon(Number(c.dataset.i));
   });
   addEventListener('keydown', (e) => {
-    if ($('boonPick').classList.contains('hidden') || !['1', '2', '3'].includes(e.key)) return;
-    chooseBoon(Number(e.key) - 1);
+    if ($('boonPick').classList.contains('hidden')) return;
+    if (['1', '2', '3', '4'].includes(e.key) && $('boonCards').children[Number(e.key) - 1]) chooseBoon(Number(e.key) - 1);
+    else if (e.key === 'r' || e.key === 'R') rerollBoons();
   });
 
   function updateHud(s) {
