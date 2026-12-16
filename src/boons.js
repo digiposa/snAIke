@@ -13,7 +13,7 @@ const RARITY = {
 // max : niveau maximal ; desc(n) : effet au niveau n ; multi : seulement à plusieurs
 const BOONS = [
   { id: 'jaw', name: "Mâchoire d'acier", icon: 'i-fang', rarity: 'common', max: 3,
-    desc: (n) => `Tu coupes les serpents jusqu'à ${20 * n} % plus gros que toi` },
+    desc: (n) => `Tu coupes les serpents jusqu'à ${15 * n} % plus gros que toi` },
   { id: 'magnet', name: 'Aimant permanent', icon: 'i-magnet', rarity: 'common', max: 3,
     desc: (n) => `Attire la nourriture autour de toi en permanence (rayon ${110 * n})` },
   { id: 'speed', name: 'Écailles lisses', icon: 'i-bolt', rarity: 'common', max: 3,
@@ -39,7 +39,7 @@ const BOONS = [
   { id: 'explode', name: 'Explosion', icon: 'i-bomb', rarity: 'legendary', max: 1,
     desc: () => 'Quand tu meurs, tu exploses et tu coupes tout autour de toi' },
   { id: 'titan', name: 'Titan', icon: 'i-giant', rarity: 'legendary', max: 2,
-    desc: (n) => `Ta taille compte ${n > 1 ? '1,6' : '1,3'} fois pour savoir qui mange qui` },
+    desc: (n) => `Ta taille compte ${n > 1 ? '1,3' : '1,15'} fois pour savoir qui mange qui` },
 ];
 const BY_ID = Object.fromEntries(BOONS.map((b) => [b.id, b]));
 

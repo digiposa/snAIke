@@ -585,14 +585,14 @@ test("rogue-like : Mâchoire d'acier coupe plus gros que soi, Titan compte plus 
   const sa = g.snakes.get(a.snakeId);
   sa.ghostUntil = 0; sa.mass = 100;
   line(sa, 0, 0, 0);
-  a.boons.jaw = 2; // +40 %
-  const big = new Snake(g.nextId++, { name: 'Gros', hue: 0, isBot: true, mass: 130, x: 80, y: -300, angle: Math.PI / 2 });
+  a.boons.jaw = 2; // +30 %
+  const big = new Snake(g.nextId++, { name: 'Gros', hue: 0, isBot: true, mass: 125, x: 80, y: -300, angle: Math.PI / 2 });
   line(big, 80, 300, Math.PI / 2);
   g.snakes.set(big.id, big);
   for (let i = 0; i < 20; i++) g.step(DT);
-  assert.ok(sa.alive && big.mass < 130, 'le serpent de 130 est coupé par celui de 100');
+  assert.ok(sa.alive && big.mass < 125, 'le serpent de 125 est coupé par celui de 100');
   a.boons.titan = 1;
-  assert.strictEqual(Math.round(sa.eff(g.time)), Math.round(sa.mass * 1.3));
+  assert.strictEqual(Math.round(sa.eff(g.time)), Math.round(sa.mass * 1.15));
 });
 
 test('rogue-like : Réflexe esquive une fois, puis il faut attendre la recharge', () => {
@@ -660,4 +660,22 @@ test('améliorations en jeu : vitesse, Turbo, vie en plus, retour rapide, relanc
   sa.ghostUntil = 0;
   g.killSnake(sa, null, false);
   assert.ok(Math.abs(a.respawnAt - (g.time + C.RESPAWN_DELAY - 1)) < 1e-9, 'retour rapide');
+});
+
+test("la taille ne s'emballe plus : croissance freinée au-delà de la taille attendue, vagues plafonnées", () => {
+  const g = calm(70);
+  const a = g.addPlayer('A');
+  const sa = g.snakes.get(a.snakeId);
+  g.wave = 10;
+  const E = g.expected();
+  sa.mass = E;
+  assert.strictEqual(g.growth(sa), 1, 'pleine croissance à la taille attendue');
+  sa.mass = E * 3;
+  assert.ok(g.growth(sa) < 0.2, 'presque plus de croissance à 3 fois la taille attendue');
+  sa.mass = E * 1000;
+  assert.ok(g.teamRef() <= E * 4 + 1e-6, 'les bots de la vague suivante ne suivent pas une taille absurde');
+  // Partie simulée : un joueur qui mange un chasseur 1,5 fois plus gros à chaque fois ne s'emballe pas
+  sa.mass = E;
+  for (let i = 0; i < 200; i++) sa.mass += sa.mass * 1.5 * C.EAT_GAIN * g.growth(sa);
+  assert.ok(sa.mass < E * 3.5, `taille contenue (${Math.round(sa.mass / E * 10) / 10} × la taille attendue)`);
 });

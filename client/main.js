@@ -11,6 +11,17 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
 
 (() => {
   const $ = (id) => document.getElementById(id);
+  // Grands nombres en format court : 98 765, 123 k, 4,56 M, 7,8 Md, puis notation scientifique
+  function fmt(n) {
+    n = Math.floor(n || 0);
+    const a = Math.abs(n);
+    const d = (v, k) => (v / k).toLocaleString('fr-FR', { maximumFractionDigits: v / k < 10 ? 2 : v / k < 100 ? 1 : 0 });
+    if (a < 100000) return n.toLocaleString('fr-FR');
+    if (a < 1e6) return `${d(n, 1e3)} k`;
+    if (a < 1e9) return `${d(n, 1e6)} M`;
+    if (a < 1e12) return `${d(n, 1e9)} Md`;
+    return n.toExponential(2).replace('.', ',').replace('e+', 'e');
+  }
   const canvas = $('game'); // calque 2D par-dessus la 3D : noms, particules, flèches
   const ctx = canvas.getContext('2d');
   const mini = $('minimap');
@@ -443,10 +454,10 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
     const b = boardData[boardTab];
     const team = (x) => (boardMode === 'multi' && x.p > 1 ? ` · à ${x.p}` : '');
     $('boardList').innerHTML = b.top.length ? b.top.map((x) => `<li class="${x.me ? 'me' : ''}">
-        <span class="r">${x.r}</span><span class="n">${esc(x.n)}</span><span class="w">vague ${x.w}${team(x)}</span><span class="s">${x.s.toLocaleString('fr-FR')}</span>
+        <span class="r">${x.r}</span><span class="n">${esc(x.n)}</span><span class="w">vague ${x.w}${team(x)}</span><span class="s">${fmt(x.s)}</span>
       </li>`).join('') : `<li class="empty">${boardMode === 'multi' ? 'Aucune partie à plusieurs encore : invite tes amis !' : 'Personne encore : sois le premier !'}</li>`;
     $('boardMe').textContent = b.me
-      ? (b.me.r > b.top.length ? `Toi : ${b.me.r}e avec ${b.me.s.toLocaleString('fr-FR')} points` : '')
+      ? (b.me.r > b.top.length ? `Toi : ${b.me.r}e avec ${fmt(b.me.s)} points` : '')
       : 'Termine une partie pour entrer dans le classement.';
   }
   async function loadBoard() {
@@ -567,10 +578,10 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
     const rec = new Set(r.records || []);
     recapInGame = !!myPid; // fin de partie pendant le jeu (sinon : on vient de quitter)
     $('recapTitle').textContent = rec.size ? 'Nouveau record !' : 'Partie terminée';
-    $('rcScore').textContent = (g.score || 0).toLocaleString('fr-FR');
+    $('rcScore').textContent = fmt(g.score);
     $('rcScoreRec').classList.toggle('hidden', !rec.has('score'));
     const tiles = [
-      ['wave', g.bestWave || 0, 'Vague'], ['length', g.maxLen || 0, 'Longueur'],
+      ['wave', g.bestWave || 0, 'Vague'], ['length', fmt(g.maxLen), 'Longueur'],
       ['', g.eats || 0, 'Mangés'], ['', g.cuts || 0, 'Coupés'], ['combo', `×${g.maxCombo || 1}`, 'Meilleur combo'],
     ];
     if (g.coins) tiles.push(['', g.coins, 'Pièces trouvées']);
@@ -930,7 +941,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
         if (meS.i === lastMeId && msg.me.m > lastMass) {
           const gain = msg.me.m - lastMass;
           sound.play(gain >= 4 ? 'gulp' : 'pop');
-          if (gain >= 4) addPop(meS.p[0], meS.p[1], `+${gain}`, '#5ff0b5', 24);
+          if (gain >= 4) addPop(meS.p[0], meS.p[1], `+${fmt(gain)}`, '#5ff0b5', 24);
         }
         lastMeId = meS.i; lastMass = msg.me.m;
       } else { lastMeId = 0; lastMass = 0; }
@@ -1064,15 +1075,26 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
 
   // ---------- Événements et HUD ----------
 
+  // Fil d'actus : un message identique au précédent s'empile (« ×3 ») au lieu de prendre une ligne
   function feed(text, cls) {
+    const f = $('feed');
+    const last = f.lastElementChild;
+    if (last && last.dataset.t === text && last.style.opacity !== '0') {
+      last.dataset.n = String(Number(last.dataset.n || 1) + 1);
+      last.textContent = `${text} ×${last.dataset.n}`;
+      clearTimeout(last._fade); clearTimeout(last._rm);
+      last._fade = setTimeout(() => { last.style.opacity = '0'; }, 4000);
+      last._rm = setTimeout(() => last.remove(), 5000);
+      return;
+    }
     const el = document.createElement('div');
     el.textContent = text;
+    el.dataset.t = text;
     if (cls) el.className = cls;
-    const f = $('feed');
     f.appendChild(el);
-    while (f.children.length > 5) f.firstChild.remove();
-    setTimeout(() => { el.style.opacity = '0'; }, 4000);
-    setTimeout(() => el.remove(), 5000);
+    while (f.children.length > (innerWidth < 600 ? 3 : 5)) f.firstChild.remove();
+    el._fade = setTimeout(() => { el.style.opacity = '0'; }, 4000);
+    el._rm = setTimeout(() => el.remove(), 5000);
   }
 
   let bannerTimer = 0;
@@ -1144,7 +1166,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
       if (e.k === 'hit' && e.p === myPid) {
         const eat = e.t === 'eat';
         addPop(e.x, e.y, eat ? 'MIAM !' : 'COUPÉ !', eat ? '#ffc23d' : '#5ff0b5', eat ? 40 : 34);
-        addPop(e.x, e.y, `+${e.g}`, '#ffffff', 24, 140);
+        addPop(e.x, e.y, `+${fmt(e.g)}`, '#ffffff', 24, 140);
         impact(eat ? 16 : 9, eat ? 0.07 : 0.035);
         if (e.c >= 2) { showCombo(e.c); sound.play('combo', { level: e.c }); }
       }
@@ -1325,18 +1347,18 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
         ? '<svg><use href="#i-heart"/></svg>'.repeat(Math.min(t.l, 5)) + (t.l > 5 ? `<b>×${t.l}</b>` : '')
         : `Plus de vies${team}`;
     }
-    $('scoreLine').textContent = `${t.sc.toLocaleString('fr-FR')} pts` + (solo ? '' : ` · ${t.np} joueur${t.np > 1 ? 's' : ''}`);
+    $('scoreLine').textContent = `${fmt(t.sc)} pts` + (solo ? '' : ` · ${t.np} joueur${t.np > 1 ? 's' : ''}`);
 
     const lb = $('lb');
     lb.innerHTML = s.lb.map(([n, m, bot, pid]) =>
-      `<li class="${bot ? 'bot' : pid === myPid ? 'me' : 'ally'}"><span>${esc(n)}</span><span>${m}</span></li>`).join('');
+      `<li class="${bot ? 'bot' : pid === myPid ? 'me' : 'ally'}"><span>${esc(n)}</span><span>${fmt(m)}</span></li>`).join('');
 
     const kills = `<b>${s.me.k}</b>élimination${s.me.k > 1 ? 's' : ''}`;
-    $('mePanel').innerHTML = s.me.s ? `<b>${s.me.m}</b>de long · ${kills}` : kills;
+    $('mePanel').innerHTML = s.me.s ? `<b>${fmt(s.me.m)}</b>de long · ${kills}` : kills;
 
     const c = $('center');
     if (t.ph === 'over') {
-      c.innerHTML = `<div class="big red">${solo ? "PARTIE TERMINÉE" : "ÉQUIPE VAINCUE"}</div>Vague ${t.w} atteinte · score ${t.sc.toLocaleString('fr-FR')}<br>Nouvelle partie dans ${t.pe}s`;
+      c.innerHTML = `<div class="big red">${solo ? "PARTIE TERMINÉE" : "ÉQUIPE VAINCUE"}</div>Vague ${t.w} atteinte · score ${fmt(t.sc)}<br>Nouvelle partie dans ${t.pe}s`;
     } else if (!s.me.s) {
       const who = !s.me.kb || s.me.kb === 'la bordure' ? 'Éliminé par la bordure' : `Mangé par ${esc(s.me.kb)}`;
       c.innerHTML = `<div class="big">${who}</div>` + (t.l > 0
@@ -1572,7 +1594,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
       // Au-dessus de chaque serpent : sa longueur (le plus long mange le plus petit), puis son nom.
       // Ennemis : vert = plus petit que moi (mangeable), rouge = aussi long ou plus (danger).
       const titan = ((st.me && st.me.bo) || {}).titan || 0; // Titan : ma taille compte 1,3 ou 1,6 fois
-      const myLen = mine ? mine.m * (mine.f & 8 ? 2 : 1) * (titan > 1 ? 1.6 : titan ? 1.3 : 1) : 0; // Géant : double
+      const myLen = mine ? mine.m * (mine.f & 8 ? 2 : 1) * (titan > 1 ? 1.3 : titan ? 1.15 : 1) : 0; // Géant : double
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(5,7,15,0.9)';
@@ -1584,7 +1606,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
         if (s.t) col = myLen && s.m < myLen ? '#5ff0b5' : '#ff4d5e';
         ctx.font = '400 19px "Lilita One", system-ui, sans-serif';
         ctx.fillStyle = s.t || isMe ? col : '#f2f4fa';
-        const num = s.f & 8 ? `${s.m} ×2` : String(s.m);
+        const num = s.f & 8 ? `${fmt(s.m)} ×2` : fmt(s.m);
         ctx.strokeText(num, pr.x, pr.y);
         ctx.fillText(num, pr.x, pr.y);
         if (!settings.names) continue;

@@ -42,6 +42,9 @@ const C = Object.freeze({
   HUNTER_SHARE: 0.15, // part de chasseurs (plus gros que l'équipe) en vague 1…
   HUNTER_SHARE_WAVE: 0.04, // … + tant par vague (45 % au plus)
   RIVAL_SHARE: 0.35, // part de rivaux (à peu près de la taille de l'équipe), le reste : des proies
+  EXPECT_BASE: 120, // taille « attendue » d'un joueur en vague 1…
+  EXPECT_GROWTH: 1.35, // … × 1,35 par vague. Au-delà de 1,5 fois, on grandit de moins en moins
+  MAX_MASS: 1e8, // filet de sécurité
   RESPAWN_SHARE: 0.35, // on réapparaît avec 35 % de la taille du plus gros de l'équipe (ou de la sienne)
   MAX_PLAYERS: 8,
   VIEW_R: 1500,
@@ -200,7 +203,7 @@ class Snake {
   // Taille qui compte pour savoir qui mange qui : double sous Géant
   eff(time) {
     const titan = lv(this, 'titan');
-    return this.mass * (this.has(FX.GIANT, time) ? 2 : 1) * (titan > 1 ? 1.6 : titan ? 1.3 : 1);
+    return this.mass * (this.has(FX.GIANT, time) ? 2 : 1) * (titan > 1 ? 1.3 : titan ? 1.15 : 1);
   }
 }
 
@@ -393,7 +396,8 @@ class Game {
     let m = 0;
     for (const s of this.snakes.values()) if (!s.isBot && s.mass > m) m = s.mass;
     for (const pl of this.players.values()) if (!pl.snakeId && (pl.lastMass || 0) * 0.6 > m) m = pl.lastMass * 0.6;
-    return Math.max(C.START_MASS * 1.5, m);
+    // (plafonnée à 4 fois la taille attendue : la vague suivante ne s'emballe pas)
+    return Math.max(C.START_MASS * 1.5, Math.min(m, this.expected() * 4));
   }
 
   // Une vague : des proies (plus petites), des rivaux (même taille) et des chasseurs (plus gros),
@@ -404,12 +408,12 @@ class Game {
     const count = Math.min(C.MAX_BOTS, Math.round((3 + w * 2.5) * (1 + 0.35 * (n - 1))));
     const aggr = Math.min(0.85, 0.1 + w * 0.07);
     const ref = this.teamRef();
-    const hunters = Math.max(1, Math.round(count * Math.min(0.45, C.HUNTER_SHARE + (w - 1) * C.HUNTER_SHARE_WAVE)));
+    const hunters = Math.max(1, Math.round(count * Math.min(0.5, C.HUNTER_SHARE + (w - 1) * C.HUNTER_SHARE_WAVE)));
     const rivals = Math.round(count * C.RIVAL_SHARE);
     const r = () => this.rng();
     for (let i = 0; i < count; i++) {
       let mass, a = aggr;
-      if (i < hunters) { mass = ref * (1.15 + r() * 0.35 + Math.min(0.3, w * 0.02)); a = Math.max(0.75, aggr); }
+      if (i < hunters) { mass = ref * (1.2 + r() * 0.4 + Math.min(0.6, w * 0.03)); a = Math.max(0.75, aggr); }
       else if (i < hunters + rivals) mass = ref * (0.8 + r() * 0.35);
       else mass = Math.max(10, ref * (0.25 + r() * 0.35));
       this.spawnBot(mass, a).spawnMass = mass;
@@ -469,7 +473,8 @@ class Game {
         continue;
       }
       const pl = this.players.get(s.playerId);
-      if (lv(s, 'regen')) s.mass += 2 * lv(s, 'regen') * dt; // Régénération
+      if (lv(s, 'regen')) s.mass += 2 * lv(s, 'regen') * dt * this.growth(s); // Régénération
+      if (s.mass > C.MAX_MASS) s.mass = C.MAX_MASS;
       if (pl && s.mass > pl.stats.maxLen) pl.stats.maxLen = Math.floor(s.mass);
     }
     this.updatePhase();
@@ -499,8 +504,15 @@ class Game {
 
   // Croissance d'un bot : normale jusqu'à 60 % de sa taille visée, puis de plus en plus lente
   // (35 % à la taille visée, 10 % au-delà de 1,5 fois). Joueurs et Léviathan : toujours normale.
+  // Taille attendue d'un joueur à cette vague : la croissance reste exponentielle mais douce
+  expected() { return C.EXPECT_BASE * C.EXPECT_GROWTH ** Math.max(1, this.wave); }
+
   growth(s) {
-    if (!s.isBot || s.boss) return 1;
+    if (!s.isBot) { // joueur : pleine croissance jusqu'à 1,5 fois la taille attendue, puis de moins en moins
+      const x = s.mass / this.expected(); // (plus rien au-delà de 3,2 fois : sinon ça repart en exponentielle)
+      return x <= 1.5 ? 1 : Math.max(0, 1 - (x - 1.5) * 0.6);
+    }
+    if (s.boss) return 1;
     const cap = Math.max(C.BOT_CAP + this.wave * C.BOT_CAP_WAVE, (s.spawnMass || 0) * 1.3);
     const x = s.mass / cap;
     if (x <= 0.6) return 1;
@@ -868,7 +880,7 @@ class Game {
       const idx = other.parts.indexOf(part);
       const headZone = idx < Math.max(4, other.parts.length * C.HEAD_ZONE);
       const dashing = a.has(FX.DASH, t);
-      const jaw = 1 + 0.2 * lv(a, 'jaw'); // Mâchoire d'acier : coupe plus gros que soi
+      const jaw = 1 + 0.15 * lv(a, 'jaw'); // Mâchoire d'acier : coupe plus gros que soi
       if (!headZone && (a.eff(t) * jaw > other.eff(t) || dashing)) {
         // Ma tête dans le corps d'un plus petit (ou n'importe qui pendant un Dash) : je le coupe là
         if (!other.isSafe(t)) this.cutSnake(other, idx, a);
