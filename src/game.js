@@ -26,7 +26,9 @@ const C = Object.freeze({
   START_LIVES: 3,
   MAX_LIVES: 9,
   RESPAWN_DELAY: 3,
-  SPAWN_GHOST: 2, // secondes d'invulnérabilité à l'apparition
+  SPAWN_GHOST: 2, // secondes d'invulnérabilité à l'apparition (joueurs)
+  BOT_SPAWN_GHOST: 3, // bots : ils clignotent, intouchables, le temps de se dérouler
+  BOT_SPAWN_DIST: 1100, // distance minimale aux joueurs pour faire apparaître un bot (si possible)
   FIRST_WAVE_DELAY: 4,
   WAVE_BREAK: 6,
   GAMEOVER_DELAY: 8,
@@ -162,8 +164,22 @@ class Snake {
     this.parts = [];
     const sp = spacingFor(this.r);
     const n = lengthFor(this.mass);
-    for (let i = 0; i < n; i++) {
-      this.parts.push({ x: opts.x - Math.cos(opts.angle) * sp * i, y: opts.y - Math.sin(opts.angle) * sp * i, s: this });
+    if (opts.compact) {
+      // Enroulé en spirale autour de (x, y), tête à l'extérieur : il se déroule en avançant
+      // au lieu d'apparaître avec un long corps en ligne droite.
+      const gap = Math.max(30, this.r * 2.2); // écart entre deux tours
+      const a = gap / TAU; // spirale r = a·θ
+      const L = n * sp;
+      const tMax = Math.sqrt((2 * L) / a);
+      const phi = opts.angle - Math.PI / 2 - tMax; // la tête part dans la direction voulue
+      for (let i = 0; i < n; i++) {
+        const t = Math.sqrt((2 * Math.max(0, L - i * sp)) / a);
+        this.parts.push({ x: opts.x + a * t * Math.cos(t + phi), y: opts.y + a * t * Math.sin(t + phi), s: this });
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        this.parts.push({ x: opts.x - Math.cos(opts.angle) * sp * i, y: opts.y - Math.sin(opts.angle) * sp * i, s: this });
+      }
     }
   }
   get r() { return radiusFor(this.mass); }
@@ -312,7 +328,7 @@ class Game {
     const s = new Snake(this.nextId++, {
       name: pl.name, hue: pl.hue, skin: pl.skin, variant: pl.variant, playerId: pl.id,
       mass: Math.max(C.START_MASS + pl.perks.startMass, this.respawnMass(pl)), magnetR: pl.perks.magnetR, bonusDur: pl.perks.bonusDur,
-      x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST,
+      x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST, compact: true,
     });
     pl.inputAngle = angle;
     pl.inputBoost = false;
@@ -322,13 +338,22 @@ class Game {
     return s;
   }
 
+  // Un bot apparaît loin des joueurs, enroulé sur un point et tourné à l'opposé du joueur le plus proche,
+  // puis clignote quelques secondes (intouchable) le temps de se dérouler : jamais de corps géant
+  // qui surgit en travers de la route d'un joueur.
   spawnBot(mass, aggr, name, ambient = false, skin = 'classic') {
-    const pos = this.findSpot(C.WORLD_R * 0.88, 800, (s) => !s.isBot);
-    const angle = this.rng() * TAU;
+    const pos = this.findSpot(C.WORLD_R * 0.88, C.BOT_SPAWN_DIST, (s) => !s.isBot);
+    let angle = this.rng() * TAU, near = Infinity;
+    for (const o of this.snakes.values()) {
+      if (o.isBot) continue;
+      const d = Math.hypot(o.head.x - pos.x, o.head.y - pos.y);
+      if (d < near) { near = d; angle = Math.atan2(pos.y - o.head.y, pos.x - o.head.x) + (this.rng() - 0.5) * 1.2; }
+    }
     const hue = this.rng() < 0.5 ? Math.floor(this.rng() * 35) : 335 + Math.floor(this.rng() * 25);
     const s = new Snake(this.nextId++, {
       name: name || BOT_NAMES[Math.floor(this.rng() * BOT_NAMES.length)],
       hue, isBot: true, mass, x: pos.x, y: pos.y, angle, aggr, ambient, skin,
+      compact: true, ghostUntil: this.time + C.BOT_SPAWN_GHOST,
     });
     this.snakes.set(s.id, s);
     return s;

@@ -512,3 +512,20 @@ test('Pluie de pièces : des pièces tombent dans la zone, les ramasser compte',
   g.updateEvent(DT);
   assert.strictEqual(g.food.filter((f) => f.coin).length, 0);
 });
+
+test("les bots d'une vague apparaissent loin, enroulés, et intouchables le temps de se dérouler", () => {
+  const g = calm(40);
+  const a = g.addPlayer('A');
+  const sa = g.snakes.get(a.snakeId);
+  sa.mass = 1500; // les chasseurs seront très longs
+  g.wave = 3;
+  g.spawnWave();
+  const bots = [...g.snakes.values()].filter((s) => s.isBot && !s.ambient);
+  assert.ok(bots.length > 0);
+  for (const b of bots) {
+    assert.ok(b.isGhost(g.time), 'intouchable à l’apparition');
+    let d = Infinity;
+    for (const p of b.parts) for (const q of sa.parts) d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y));
+    assert.ok(d > 500, `aucun morceau de ${b.name} (${Math.round(b.mass)}) près du joueur (${Math.round(d)})`);
+  }
+});
