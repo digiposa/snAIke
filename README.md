@@ -30,7 +30,12 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 - **Événements** toutes les 1 à 1,5 min environ, en alternance : **Pluie de pièces** (10 s, des
   pièces tombent à un endroit indiqué par une flèche dorée ; chacune est une vraie pièce de la
   boutique) et **Frénésie** (15 s, tout le monde va plus vite, la nourriture compte double).
-- **Finir une vague rend une vie** (max 9) et donne un bonus. Toutes les 5 vagues, un *Léviathan* apparaît.
+- **Finir une vague rend une vie** (max 9) et donne un bonus. Toutes les 5 vagues, un boss : le
+  *Léviathan*, ou l'*Hydre* (vagues 10, 20…) qui se divise quand on la coupe.
+- **Rogue-like** : au début de la partie et après chaque vague, chaque joueur choisit **1 pouvoir
+  parmi 3** (communs, rares, légendaires ; un légendaire garanti après un boss). Les pouvoirs
+  s'additionnent jusqu'à la fin de la partie (catalogue dans `src/boons.js`). Pendant le choix
+  (20 s au plus, sinon au hasard), le joueur est intouchable et la vague suivante attend.
 - Plus de vies et plus personne en vie : l'équipe a perdu, une nouvelle partie démarre automatiquement.
 
 ## Progression

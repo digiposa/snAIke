@@ -60,6 +60,7 @@ test('les coéquipiers se traversent sans mourir', () => {
 test('au contact, le plus long mange le plus petit (plus petit que le bot : on se fait manger)', () => {
   const g = new Game(seeded(3));
   g.phaseEnd = Infinity;
+  g.boonsOn = false;
   g.ambientTarget = 0; // pas de vague automatique pendant le test
   g.think = () => {}; // bots inertes
   const a = g.addPlayer('A');
@@ -84,6 +85,7 @@ test('au contact, le plus long mange le plus petit (plus petit que le bot : on s
 test("au contact, le plus long mange le plus petit (plus grand que le bot : on le mange, même s'il fonce sur nous)", () => {
   const g = new Game(seeded(16));
   g.phaseEnd = Infinity;
+  g.boonsOn = false;
   g.ambientTarget = 0;
   g.think = () => {};
   const before = g.score;
@@ -425,6 +427,7 @@ function calm(seed) {
   g.phaseEnd = Infinity;
   g.ambientTarget = 0;
   g.nextEvent = Infinity;
+  g.boonsOn = false; // pas de choix de pouvoir (le joueur serait intouchable pendant qu'il choisit)
   g.think = () => {};
   return g;
 }
@@ -528,4 +531,111 @@ test("les bots d'une vague apparaissent loin, enroulés, et intouchables le temp
     for (const p of b.parts) for (const q of sa.parts) d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y));
     assert.ok(d > 500, `aucun morceau de ${b.name} (${Math.round(b.mass)}) près du joueur (${Math.round(d)})`);
   }
+});
+
+// ---------- Rogue-like ----------
+const { BOONS, drawOffer } = require('../src/boons');
+
+test('rogue-like : un choix de 3 pouvoirs au début et à chaque fin de vague ; la pause attend le choix', () => {
+  const g = new Game(seeded(50));
+  g.ambientTarget = 0;
+  const a = g.addPlayer('A');
+  g.step(DT);
+  assert.ok(a.offer && a.offer.ids.length === 3, 'premier choix en début de partie');
+  assert.strictEqual(new Set(a.offer.ids).size, 3, 'trois pouvoirs différents');
+  const sa = g.snakes.get(a.snakeId);
+  assert.ok(sa.isGhost(g.time), 'protégé pendant qu’il choisit');
+  for (let i = 0; i < C.TICK_HZ * (C.FIRST_WAVE_DELAY + 2); i++) g.step(DT);
+  assert.strictEqual(g.wave, 0, 'la vague 1 attend le choix');
+  const id = a.offer.ids[1];
+  assert.ok(g.pickBoon(a.id, 1));
+  assert.strictEqual(a.boons[id], 1);
+  assert.strictEqual(a.offer, null);
+  assert.ok(!g.pickBoon(a.id, 0), 'pas de deuxième choix');
+  assert.ok(g.takeEvents().some((e) => e.k === 'boon' && e.id === id));
+  for (let i = 0; i < C.TICK_HZ * 4; i++) g.step(DT);
+  assert.strictEqual(g.wave, 1, 'la vague démarre peu après le choix');
+  // Fin de vague : nouveau choix
+  for (const s of [...g.snakes.values()]) if (s.isBot) g.killSnake(s, null, true);
+  g.step(DT);
+  assert.ok(a.offer, 'nouveau choix après la vague');
+  // Sans réponse, un pouvoir est choisi au hasard au bout du temps imparti
+  g.time = a.offer.until + 0.01;
+  g.step(DT);
+  assert.strictEqual(a.offer, null);
+  assert.strictEqual(Object.values(a.boons).reduce((x, y) => x + y, 0), 2);
+  assert.deepStrictEqual(g.takeStats(a.id).boons, a.boons, 'pouvoirs envoyés au récapitulatif');
+});
+
+test('rogue-like : les tirages respectent les maximums, le solo et le légendaire garanti', () => {
+  const rng = seeded(51);
+  const owned = Object.fromEntries(BOONS.map((b) => [b.id, b.max]));
+  owned.jaw = 0;
+  assert.deepStrictEqual(drawOffer(owned, rng), ['jaw'], 'seul le pouvoir pas encore au maximum');
+  for (let i = 0; i < 50; i++) {
+    assert.ok(!drawOffer({}, rng).includes('guard'), 'Garde du corps : seulement à plusieurs');
+    const leg = drawOffer({}, rng, { legendary: true });
+    assert.ok(leg.some((id) => BOONS.find((b) => b.id === id).rarity === 'legendary'));
+  }
+});
+
+test("rogue-like : Mâchoire d'acier coupe plus gros que soi, Titan compte plus gros", () => {
+  const g = calm(52);
+  const a = g.addPlayer('A');
+  const sa = g.snakes.get(a.snakeId);
+  sa.ghostUntil = 0; sa.mass = 100;
+  line(sa, 0, 0, 0);
+  a.boons.jaw = 2; // +40 %
+  const big = new Snake(g.nextId++, { name: 'Gros', hue: 0, isBot: true, mass: 130, x: 80, y: -300, angle: Math.PI / 2 });
+  line(big, 80, 300, Math.PI / 2);
+  g.snakes.set(big.id, big);
+  for (let i = 0; i < 20; i++) g.step(DT);
+  assert.ok(sa.alive && big.mass < 130, 'le serpent de 130 est coupé par celui de 100');
+  a.boons.titan = 1;
+  assert.strictEqual(Math.round(sa.eff(g.time)), Math.round(sa.mass * 1.3));
+});
+
+test('rogue-like : Réflexe esquive une fois, puis il faut attendre la recharge', () => {
+  const g = calm(53);
+  const a = g.addPlayer('A');
+  const sa = g.snakes.get(a.snakeId);
+  sa.ghostUntil = 0; sa.mass = 30;
+  line(sa, 0, 0, 0);
+  a.boons.reflex = 1;
+  const big = new Snake(g.nextId++, { name: 'Gros', hue: 0, isBot: true, mass: 300, x: 60, y: 0, angle: Math.PI });
+  line(big, 60, 0, Math.PI); // tête contre tête
+  g.snakes.set(big.id, big);
+  let ev = [];
+  for (let i = 0; i < 15 && !ev.some((e) => e.k === 'reflex'); i++) { g.step(DT); ev = g.takeEvents(); }
+  assert.ok(ev.some((e) => e.k === 'reflex'), 'le Réflexe se déclenche');
+  assert.ok(sa.alive && sa.has(FX.DASH, g.time), 'esquive par un Dash');
+  assert.ok(sa.reflexReady > g.time + 19);
+});
+
+test('rogue-like : Explosion coupe les bots autour quand on meurt', () => {
+  const g = calm(54);
+  const a = g.addPlayer('A');
+  const sa = g.snakes.get(a.snakeId);
+  a.boons.explode = 1;
+  const near = new Snake(g.nextId++, { name: 'Près', hue: 0, isBot: true, mass: 200, x: 0, y: -100, angle: Math.PI / 2 });
+  line(near, sa.head.x + 100, sa.head.y + 200, -Math.PI / 2); // corps qui passe près de la tête
+  g.snakes.set(near.id, near);
+  const before = near.mass;
+  g.killSnake(sa, null, false);
+  assert.ok(!near.alive || near.mass < before, 'le bot proche est touché');
+  assert.ok(g.takeEvents().some((e) => e.k === 'boom'));
+});
+
+test("rogue-like : l'Hydre se divise quand on la coupe", () => {
+  const g = calm(55);
+  const a = g.addPlayer('A');
+  const sa = g.snakes.get(a.snakeId);
+  const hy = new Snake(g.nextId++, { name: 'Hydre', hue: 0, isBot: true, mass: 400, x: 0, y: 0, angle: 0 });
+  hy.hydra = true; hy.boss = true;
+  g.snakes.set(hy.id, hy);
+  const n = g.snakes.size;
+  g.cutSnake(hy, 40, sa);
+  assert.strictEqual(g.snakes.size, n + 1, 'une nouvelle tête est née');
+  const child = [...g.snakes.values()].find((s) => s !== hy && s.hydra);
+  assert.ok(child.mass > 80 && child.hydra);
 });

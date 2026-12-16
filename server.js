@@ -254,6 +254,8 @@ wss.on('connection', (ws) => {
       console.log(`[${code}] ${pl.name} a rejoint (${room.clients.size} joueur(s))`);
     } else if (msg.t === 'in' && ws.room) {
       ws.room.game.setInput(ws.pid, msg.a, msg.b);
+    } else if (msg.t === 'pick' && ws.room) {
+      ws.room.game.pickBoon(ws.pid, msg.i); // rogue-like : choix d'un pouvoir
     } else if (msg.t === 'leave' && ws.room) {
       creditPlayer(ws);
       ws.send(JSON.stringify({ t: 'bye' }));

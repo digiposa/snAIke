@@ -7,6 +7,7 @@ import { SkinPreview } from './preview.js';
 import { profile } from './profile.js';
 import { CATALOG, UPGRADES, xpForLevel } from '../src/progress.js';
 import { C as SIM, turnRateFor } from '../src/game.js';
+import { BY_ID as BOON, RARITY } from '../src/boons.js';
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -562,6 +563,10 @@ import { C as SIM, turnRateFor } from '../src/game.js';
       ['', g.eats || 0, 'Mangés'], ['', g.cuts || 0, 'Coupés'], ['combo', `×${g.maxCombo || 1}`, 'Meilleur combo'],
     ];
     if (g.coins) tiles.push(['', g.coins, 'Pièces trouvées']);
+    const boons = Object.entries(g.boons || {}).filter(([id]) => BOON[id]);
+    $('rcBoons').innerHTML = boons.length
+      ? `<span>Pouvoirs</span>${boons.map(([id, n]) => `<span class="boonChip ${BOON[id].rarity}" title="${esc(BOON[id].name)}">${boonIcon(BOON[id])}${n > 1 ? `<b>${n}</b>` : ''}</span>`).join('')}`
+      : '';
     $('rcStats').innerHTML = tiles.map(([k, v, l]) => `<div class="rcStat${k && rec.has(k) ? ' isRec' : ''}"><b>${v}</b><span>${l}</span></div>`).join('');
     $('rcMissions').innerHTML = (r.missions || []).map((m) => `<li><svg><use href="#i-check"/></svg>Mission : ${esc(m.text)} (+${m.reward})</li>`).join('');
     $('rcLevelUp').classList.add('hidden');
@@ -856,6 +861,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
   function showMenu() {
     comboEnd = 0; $('comboBadge').classList.add('hidden'); pops = [];
     updateEventHud(null); rainCoins = 0;
+    $('boonPick').classList.add('hidden'); $('boonBar').innerHTML = ''; $('boonBar').dataset.h = ''; boonKey = '';
     // Le serveur crédite la partie quand on la quitte : on recharge le profil juste après
     setTimeout(() => profile.load().catch(() => {}), 900);
     sound.music('menu');
@@ -1069,14 +1075,15 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 
   // Petit bandeau quand on ramasse un bonus
   let toastTimer = 0;
-  function toast(info) {
+  function toast(info, ms = info.hint ? 2400 : 1400) {
     const t = $('toast');
     t.innerHTML = `<svg style="color:${info.css}"><use href="#${info.icon}"/></svg>${info.name} !${info.hint ? `<small>${info.hint}</small>` : ''}`;
     t.classList.remove('show');
     void t.offsetWidth; // relance l'animation
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+    toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+    t.style.animationDuration = `${ms}ms`;
   }
 
   // Bonus actifs et temps restant, en bas de l'écran
@@ -1146,7 +1153,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         if (!e.vb) feed(e.by ? `${e.by} a mangé ${e.v}` : `${e.v} s'est écrasé contre la bordure`, 'bad');
         else if (e.by && !e.bb) feed(`${e.by} a mangé ${e.v} !`, 'good');
       } else if (e.k === 'wave') {
-        banner(`VAGUE ${e.w}<small>${e.w % 5 === 0 ? 'Un Léviathan approche…' : solo ? 'Bonne chance !' : 'Restez groupés !'}</small>`);
+        banner(`VAGUE ${e.w}<small>${e.w % 10 === 0 ? "Une Hydre approche… coupe-la, elle se divise !" : e.w % 5 === 0 ? 'Un Léviathan approche…' : solo ? 'Bonne chance !' : 'Restez groupés !'}</small>`);
       } else if (e.k === 'cut') {
         burst(e.x, e.y, e.h, 30);
         feed(`${e.by} a coupé ${e.v} !`, e.vb ? 'good' : 'bad');
@@ -1156,6 +1163,27 @@ import { C as SIM, turnRateFor } from '../src/game.js';
         burst(e.x, e.y, info.hue, 24);
         if (e.p === myPid) toast(info);
         else if (!solo) feed(`${e.n} a pris ${info.name}`, 'good');
+      } else if (e.k === 'boon') {
+        const b = BOON[e.id];
+        if (!b) continue;
+        if (e.p === myPid) {
+          toast({ name: `${b.name}${e.n > 1 ? ` niv. ${e.n}` : ''}`, icon: b.icon, css: RARITY[b.rarity].color, hint: b.desc(e.n) });
+          sound.play(b.rarity === 'legendary' ? 'record' : 'combo', { level: 3 });
+        } else if (!solo) feed(`${e.who} a pris ${b.name}`, 'good');
+      } else if (e.k === 'reflex') {
+        if (e.p === myPid) { addPop(e.x, e.y, 'RÉFLEXE !', '#5ff0b5', 34); sound.play('dash'); }
+      } else if (e.k === 'life') {
+        feed(`Vampire : ${e.who} rend une vie à l'équipe !`, 'good');
+        if (e.p === myPid) sound.play('shield');
+      } else if (e.k === 'boom') {
+        burst(e.x, e.y, 30, 90);
+        burst(e.x, e.y, 0, 60);
+        sound.play('boom');
+        impact(e.p === myPid ? 26 : 12, 0.1);
+        feed('BOUM ! Explosion', 'good');
+      } else if (e.k === 'split') {
+        burst(e.x, e.y, 120, 40);
+        feed("L'Hydre se divise !", 'bad');
       } else if (e.k === 'event') {
         if (e.t === 'rain') {
           rainCoins = 0;
@@ -1188,11 +1216,79 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     el.className = rain ? 'rain' : 'frenzy';
   }
 
+  // ---------- Rogue-like : choix d'un pouvoir et pouvoirs actifs ----------
+  let boonKey = '', boonSent = false;
+  function boonIcon(b, cls = '') {
+    return `<svg class="${cls}" style="color:${RARITY[b.rarity].color}"><use href="#${b.icon}"/></svg>`;
+  }
+  function updateBoons(me) {
+    // Barre des pouvoirs actifs (icône + niveau)
+    const bo = me.bo || {};
+    const bar = Object.entries(bo).map(([id, n]) => {
+      const b = BOON[id];
+      return b ? `<span class="boonChip ${b.rarity}" title="${esc(b.name)} : ${esc(b.desc(n))}">${boonIcon(b)}${n > 1 ? `<b>${n}</b>` : ''}</span>` : '';
+    }).join('');
+    const el = $('boonBar');
+    if (el.dataset.h !== bar) { el.dataset.h = bar; el.innerHTML = bar; }
+
+    // Écran de choix
+    const of = me.of;
+    const pick = $('boonPick');
+    document.body.classList.toggle('picking', !!of && !boonSent);
+    if (!of) {
+      boonKey = ''; boonSent = false;
+      if (!pick.classList.contains('hidden')) pick.classList.add('hidden');
+      return;
+    }
+    const [ids, left] = of;
+    const key = ids.join(',');
+    if (key !== boonKey) {
+      boonKey = key; boonSent = false;
+      const anyLeg = ids.some((id) => BOON[id] && BOON[id].rarity === 'legendary');
+      $('boonTitle').textContent = anyLeg ? 'Pouvoir légendaire !' : 'Choisis un pouvoir';
+      $('boonCards').innerHTML = ids.map((id, i) => {
+        const b = BOON[id];
+        if (!b) return '';
+        const n = (bo[id] || 0) + 1;
+        return `<button type="button" class="boonCard ${b.rarity}" data-i="${i}" style="--rc:${RARITY[b.rarity].color}">
+          <span class="bkey">${i + 1}</span>
+          ${boonIcon(b, 'bicon')}
+          <span class="bname">${esc(b.name)}</span>
+          <span class="brar">${RARITY[b.rarity].name}${b.max > 1 ? ` · niv. ${n}/${b.max}` : ''}</span>
+          <span class="bdesc">${esc(b.desc(n))}</span>
+        </button>`;
+      }).join('');
+      pick.classList.remove('hidden');
+      sound.play(anyLeg ? 'record' : 'select');
+    }
+    $('boonSub').textContent = boonSent ? 'Choix envoyé…' : `Choix au hasard dans ${left} s`;
+    $('boonTimer').style.transform = `scaleX(${Math.max(0, Math.min(1, left / SIM.OFFER_TIME))})`;
+  }
+  function chooseBoon(i) {
+    if (boonSent || !ws || ws.readyState !== 1) return;
+    boonSent = true;
+    ws.send(JSON.stringify({ t: 'pick', i }));
+    $('boonPick').classList.add('hidden');
+    document.body.classList.remove('picking');
+  }
+  $('boonCards').addEventListener('click', (e) => {
+    const c = e.target.closest('.boonCard');
+    if (c) chooseBoon(Number(c.dataset.i));
+  });
+  addEventListener('keydown', (e) => {
+    if ($('boonPick').classList.contains('hidden') || !['1', '2', '3'].includes(e.key)) return;
+    chooseBoon(Number(e.key) - 1);
+  });
+
   function updateHud(s) {
     const t = s.team;
     updateEventHud(t.ev);
+    updateBoons(s.me);
     $('waveLine').textContent = t.w === 0 ? 'Préparation' : `Vague ${t.w}`;
-    $('phaseLine').textContent = t.ph === 'break'
+    const choosing = (t.ch || []).filter((n) => n !== myName);
+    $('phaseLine').textContent = t.ph === 'break' && choosing.length && !s.me.of
+      ? `${choosing.join(', ')} choisi${choosing.length > 1 ? 'ssent' : 't'} un pouvoir…`
+      : t.ph === 'break'
       ? `Prochaine vague dans ${t.pe}s`
       : t.ph === 'wave' ? `${t.bl} ennemi${t.bl > 1 ? 's' : ''} restant${t.bl > 1 ? 's' : ''}` : 'Partie terminée';
     const team = solo ? '' : " d'équipe";
@@ -1452,7 +1548,8 @@ import { C as SIM, turnRateFor } from '../src/game.js';
     if (st) {
       // Au-dessus de chaque serpent : sa longueur (le plus long mange le plus petit), puis son nom.
       // Ennemis : vert = plus petit que moi (mangeable), rouge = aussi long ou plus (danger).
-      const myLen = mine ? mine.m * (mine.f & 8 ? 2 : 1) : 0; // Géant : ma taille compte double
+      const titan = ((st.me && st.me.bo) || {}).titan || 0; // Titan : ma taille compte 1,3 ou 1,6 fois
+      const myLen = mine ? mine.m * (mine.f & 8 ? 2 : 1) * (titan > 1 ? 1.6 : titan ? 1.3 : 1) : 0; // Géant : double
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(5,7,15,0.9)';

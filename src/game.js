@@ -62,6 +62,9 @@ const C = Object.freeze({
   COIN_SCORE: 10,
   FRENZY_DUR: 15, // Frénésie : durée
   FRENZY_SPEED: 1.25, // tout le monde va plus vite
+  OFFER_TIME: 20, // secondes pour choisir un pouvoir (ensuite : au hasard)
+  EXPLODE_R: 380, // rayon de l'Explosion
+  GUARD_R: 400, // portée du Garde du corps
 });
 
 // Bonus : durée de l'effet en secondes
@@ -79,6 +82,10 @@ const BOT_NAMES = [
   'Naja', 'Couleuvre', 'Basilic', 'Python', 'Héloderme', 'Sidewinder', 'Krait',
 ];
 const { variantIndex, SKIN_ORDER } = require('./progress');
+const { drawOffer } = require('./boons');
+
+// Niveau d'un pouvoir (mode rogue-like) sur un serpent : 0 pour les bots
+function lv(s, id) { return s && s.boons ? s.boons[id] || 0 : 0; }
 const SKINS = SKIN_ORDER;
 // Longueur (masse) qui correspond à un nombre de segments : inverse de lengthFor
 function massForLength(n) { return Math.max(0, (n - 12) / 0.45); }
@@ -189,7 +196,10 @@ class Snake {
   // Protégé : invulnérabilité d'apparition, bouclier ou dash
   isSafe(time) { return this.isGhost(time) || this.has(FX.SHIELD, time) || this.has(FX.DASH, time); }
   // Taille qui compte pour savoir qui mange qui : double sous Géant
-  eff(time) { return this.has(FX.GIANT, time) ? this.mass * 2 : this.mass; }
+  eff(time) {
+    const titan = lv(this, 'titan');
+    return this.mass * (this.has(FX.GIANT, time) ? 2 : 1) * (titan > 1 ? 1.6 : titan ? 1.3 : 1);
+  }
 }
 
 class Game {
@@ -204,6 +214,7 @@ class Game {
     this.tick = 0;
     this.events = [];
     this.ambientTarget = C.AMBIENT_BOTS;
+    this.boonsOn = true; // rogue-like : pouvoirs à choisir (désactivable, pour les tests)
     this._ser = null;
     this._serTick = -1;
     this.reset();
@@ -223,6 +234,7 @@ class Game {
     this.lives = C.START_LIVES;
     this.score = 0;
     this.bestWave = 0;
+    this.startOffered = false; // premier pouvoir proposé en début de partie
     this.event = null; // événement en cours : { k: 'rain' | 'frenzy', until, x, y }
     this.lastEvent = '';
     this.rainAcc = 0;
@@ -233,6 +245,7 @@ class Game {
       pl.snakeId = 0;
       pl.kills = 0;
       pl.lastMass = 0; // nouvelle partie : on repart de la taille de départ
+      pl.boons = {}; pl.offer = null; // rogue-like : on repart sans pouvoirs
       this.spawnPlayer(pl);
     }
     this.rebuildGrid();
@@ -246,12 +259,15 @@ class Game {
     const pl = {
       id, name, hue, skin: SKINS.includes(skin) ? skin : 'classic', variant: opts.variant || '',
       perks: { startMass: 0, bonusDur: 1, magnetR: 1, ...(opts.perks || {}) },
-      stats: { eats: 0, cuts: 0, pickups: 0, coins: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 }, combo: 0, comboUntil: 0, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
+      stats: { eats: 0, cuts: 0, pickups: 0, coins: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 }, combo: 0,
+      comboUntil: 0, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
+      boons: {}, offer: null, // rogue-like : pouvoirs de la partie, choix proposé
       lastX: 0, lastY: 0, inputAngle: 0, inputBoost: false,
     };
     this.players.set(id, pl);
     if (this.phase !== 'over') this.peak = Math.max(this.peak || 0, this.players.size);
     if (this.phase !== 'over') this.spawnPlayer(pl); // rejoindre est gratuit
+    if (this.startOffered && this.phase === 'break' && this.wave === 0) this.offerTo(pl, false); // premier pouvoir
     return pl;
   }
 
@@ -330,6 +346,7 @@ class Game {
       mass: Math.max(C.START_MASS + pl.perks.startMass, this.respawnMass(pl)), magnetR: pl.perks.magnetR, bonusDur: pl.perks.bonusDur,
       x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST, compact: true,
     });
+    s.boons = pl.boons; // pouvoirs du joueur (même objet : un nouveau choix s'applique tout de suite)
     pl.inputAngle = angle;
     pl.inputBoost = false;
     pl.snakeId = s.id;
@@ -385,7 +402,11 @@ class Game {
       else mass = Math.max(10, ref * (0.25 + r() * 0.35));
       this.spawnBot(mass, a).spawnMass = mass;
     }
-    if (w % 5 === 0) this.spawnBot(Math.max(120 + w * 25, ref * 2.2), 0.9, 'Léviathan').boss = true;
+    if (w % 10 === 0) { // l'Hydre : se divise quand on la coupe
+      const m = Math.max(120 + w * 25, ref * 2.2);
+      const hy = this.spawnBot(m, 0.9, 'Hydre', false, 'jungle');
+      hy.boss = true; hy.hydra = true; hy.spawnMass = m;
+    } else if (w % 5 === 0) this.spawnBot(Math.max(120 + w * 25, ref * 2.2), 0.9, 'Léviathan').boss = true;
     for (const pl of this.players.values()) pl.stats.bestWave = Math.max(pl.stats.bestWave, w);
     this.events.push({ k: 'wave', w });
   }
@@ -426,6 +447,7 @@ class Game {
     this.updatePowerups();
     this.updateAmbient();
     this.updateEvent(dt);
+    this.updateOffers(dt);
     // Plafond de taille des bots (le Léviathan est un boss : pas de plafond)
     const baseCap = C.BOT_CAP + this.wave * C.BOT_CAP_WAVE;
     for (const s of this.snakes.values()) {
@@ -435,6 +457,7 @@ class Game {
         continue;
       }
       const pl = this.players.get(s.playerId);
+      if (lv(s, 'regen')) s.mass += 2 * lv(s, 'regen') * dt; // Régénération
       if (pl && s.mass > pl.stats.maxLen) pl.stats.maxLen = Math.floor(s.mass);
     }
     this.updatePhase();
@@ -485,7 +508,7 @@ class Game {
     const pl = snake.playerId && this.players.get(snake.playerId);
     if (!pl) return;
     pl.combo = this.time < pl.comboUntil ? pl.combo + 1 : 1;
-    pl.comboUntil = this.time + C.COMBO_WINDOW;
+    pl.comboUntil = this.time + C.COMBO_WINDOW + 1.5 * lv(snake, 'combo'); // Combo infini
     pl.stats.maxCombo = Math.max(pl.stats.maxCombo, pl.combo);
     const gain = Math.floor(base * pl.combo);
     this.score += gain;
@@ -497,7 +520,7 @@ class Game {
     const pl = this.players.get(pid);
     if (!pl) return null;
     // score de l'équipe (classement) ; team = nombre de joueurs de la partie (classement solo ou multi)
-    const st = { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0) };
+    const st = { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0), boons: { ...pl.boons } };
     pl.stats = { eats: 0, cuts: 0, pickups: 0, coins: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 };
     return st;
   }
@@ -550,6 +573,96 @@ class Game {
     this.food.push({ id: this.nextFoodId = (this.nextFoodId || 0) + 1, x, y, v: 2, r: 13, h: 45, coin: true, eaten: false });
   }
 
+  // ---------- Rogue-like : pouvoirs ----------
+
+  offerAll(legendary) {
+    for (const pl of this.players.values()) this.offerTo(pl, legendary);
+  }
+
+  offerTo(pl, legendary) {
+    if (!this.boonsOn) return;
+    const ids = drawOffer(pl.boons, this.rng, { multi: this.players.size > 1, legendary });
+    pl.offer = ids.length ? { ids, until: this.time + C.OFFER_TIME } : null;
+  }
+
+  // Choix d'un pouvoir parmi les 3 proposés (index 0, 1 ou 2)
+  pickBoon(pid, i) {
+    const pl = this.players.get(pid);
+    if (!pl || !pl.offer || !Number.isInteger(i)) return false;
+    const id = pl.offer.ids[i];
+    if (!id) return false;
+    pl.boons[id] = (pl.boons[id] || 0) + 1;
+    pl.offer = null;
+    this.events.push({ k: 'boon', p: pid, id, n: pl.boons[id], who: pl.name });
+    return true;
+  }
+
+  updateOffers() {
+    for (const pl of this.players.values()) {
+      if (!pl.offer) continue;
+      if (this.time >= pl.offer.until) { this.pickBoon(pl.id, Math.floor(this.rng() * pl.offer.ids.length)); continue; }
+      const s = pl.snakeId && this.snakes.get(pl.snakeId);
+      if (s) s.ghostUntil = Math.max(s.ghostUntil, this.time + 0.4); // protégé pendant qu'il choisit
+    }
+  }
+
+  // Récompenses d'un joueur qui mange un serpent : Chercheur d'or, Vampire
+  eatRewards(big, small) {
+    const gold = lv(big, 'treasure');
+    if (gold) {
+      for (let i = 0; i < 3 * gold; i++) {
+        const a = this.rng() * TAU, d = 20 + this.rng() * 70;
+        this.spawnCoin(small.head.x + Math.cos(a) * d, small.head.y + Math.sin(a) * d);
+      }
+      this.coinExpire = Math.max(this.coinExpire || 0, this.time + 25);
+    }
+    const vamp = lv(big, 'vampire');
+    if (vamp && this.rng() < 0.08 * vamp && this.lives < C.MAX_LIVES) {
+      this.lives++;
+      this.events.push({ k: 'life', p: big.playerId, who: big.name });
+    }
+  }
+
+  // Garde du corps : un coéquipier qui a ce pouvoir est tout près
+  guarded(s) {
+    for (const o of this.snakes.values()) {
+      if (o === s || o.isBot || !lv(o, 'guard')) continue;
+      if (Math.hypot(o.head.x - s.head.x, o.head.y - s.head.y) < C.GUARD_R) return true;
+    }
+    return false;
+  }
+
+  // Explosion : tout ce qui est à portée est coupé (ou détruit si la tête est prise)
+  explode(s) {
+    const h = s.head, R2 = C.EXPLODE_R * C.EXPLODE_R;
+    const hits = [];
+    for (const b of this.snakes.values()) {
+      if (!b.isBot || !b.alive || b.isSafe(this.time)) continue;
+      const idx = b.parts.findIndex((p) => (p.x - h.x) ** 2 + (p.y - h.y) ** 2 < R2);
+      if (idx >= 0) hits.push([b, idx]);
+    }
+    for (const [b, idx] of hits) {
+      if (idx < 4) this.killSnake(b, s, false, false);
+      else this.cutSnake(b, idx, s);
+    }
+    this.events.push({ k: 'boom', p: s.playerId, x: Math.round(h.x), y: Math.round(h.y), r: C.EXPLODE_R });
+  }
+
+  // Hydre : le morceau coupé repart comme un nouveau serpent (tête au bout de l'ancienne queue)
+  splitHydra(s, lostParts, lost) {
+    const m = lost * 0.85;
+    const tail = lostParts.slice().reverse();
+    const a = Math.atan2(tail[0].y - tail[1].y, tail[0].x - tail[1].x);
+    const nh = new Snake(this.nextId++, {
+      name: 'Hydre', hue: s.hue, isBot: true, mass: m, x: tail[0].x, y: tail[0].y, angle: a,
+      aggr: s.aggr, skin: s.skin, ghostUntil: this.time + 1,
+    });
+    nh.parts = tail.slice(0, lengthFor(m)).map((p) => ({ x: p.x, y: p.y, s: nh }));
+    nh.hydra = true; nh.boss = true; nh.spawnMass = m;
+    this.snakes.set(nh.id, nh);
+    this.events.push({ k: 'split', x: Math.round(tail[0].x), y: Math.round(tail[0].y) });
+  }
+
   updatePowerups() {
     const t = this.time;
     this.powerups = this.powerups.filter((p) => p.until > t);
@@ -575,7 +688,8 @@ class Game {
         const dx = p.x - h.x, dy = p.y - h.y;
         if (dx * dx + dy * dy > rr * rr) continue;
         const def = POWERUPS[p.k];
-        s.fx[p.k] = Math.max(s.fx[p.k], this.time) + def.dur * s.bonusDur; // reprendre le même bonus prolonge l'effet
+        const dur = def.dur * s.bonusDur * (1 + 0.4 * lv(s, 'collector')); // Collectionneur
+        s.fx[p.k] = Math.max(s.fx[p.k], this.time) + dur; // reprendre le même bonus prolonge l'effet
         this.stat(s, 'pickups');
         this.powerups.splice(i, 1);
         this.events.push({ k: 'pu', t: p.k, n: s.name, p: s.playerId, x: Math.round(p.x), y: Math.round(p.y) });
@@ -587,8 +701,9 @@ class Game {
   magnets(dt) {
     const t = this.time;
     for (const s of this.snakes.values()) {
-      if (!s.has(1, t)) continue;
-      const R2 = s.magnetR * s.magnetR;
+      const R = Math.max(s.has(1, t) ? s.magnetR : 0, 110 * lv(s, 'magnet')); // bonus ou Aimant permanent
+      if (!R) continue;
+      const R2 = R * R;
       const h = s.parts[0];
       for (const f of this.food) {
         const dx = h.x - f.x, dy = h.y - f.y;
@@ -603,7 +718,8 @@ class Game {
 
   // Vitesse : Dash > accélération (Turbo, bots) > normale ; la Frénésie accélère tout le monde
   speedOf(s) {
-    const v = s.has(FX.DASH, this.time) ? C.DASH_SPEED : s.boosting ? C.BOOST_SPEED : C.BASE_SPEED;
+    let v = s.has(FX.DASH, this.time) ? C.DASH_SPEED : s.boosting ? C.BOOST_SPEED : C.BASE_SPEED;
+    v *= 1 + 0.08 * lv(s, 'speed'); // Écailles lisses
     return this.event && this.event.k === 'frenzy' ? v * C.FRENZY_SPEED : v;
   }
 
@@ -678,7 +794,7 @@ class Game {
         const rr = s.r + f.r + 8;
         if (dx * dx + dy * dy < rr * rr) {
           const v = this.event && this.event.k === 'frenzy' ? f.v * 2 : f.v; // Frénésie : nourriture double
-          s.mass += v * this.growth(s);
+          s.mass += v * this.growth(s) * (1 + 0.25 * lv(s, 'glutton')); // Gourmand
           if (!s.isBot) this.score += v;
           if (f.coin && !s.isBot) {
             this.score += C.COIN_SCORE;
@@ -729,7 +845,8 @@ class Game {
       const idx = other.parts.indexOf(part);
       const headZone = idx < Math.max(4, other.parts.length * C.HEAD_ZONE);
       const dashing = a.has(FX.DASH, t);
-      if (!headZone && (a.eff(t) > other.eff(t) || dashing)) {
+      const jaw = 1 + 0.2 * lv(a, 'jaw'); // Mâchoire d'acier : coupe plus gros que soi
+      if (!headZone && (a.eff(t) * jaw > other.eff(t) || dashing)) {
         // Ma tête dans le corps d'un plus petit (ou n'importe qui pendant un Dash) : je le coupe là
         if (!other.isSafe(t)) this.cutSnake(other, idx, a);
         continue;
@@ -738,7 +855,15 @@ class Game {
       // (Géant : la taille compte double)
       const [big, small] = a.eff(t) > other.eff(t) ? [a, other] : [other, a];
       if (small.isSafe(t)) continue; // protégé : il ne se passe rien
+      const reflex = lv(small, 'reflex');
+      if (reflex && t >= (small.reflexReady || 0)) { // Réflexe : on esquive par un Dash
+        small.fx[FX.DASH] = t + 1;
+        small.reflexReady = t + (reflex > 1 ? 12 : 20);
+        this.events.push({ k: 'reflex', p: small.playerId, x: Math.round(small.head.x), y: Math.round(small.head.y) });
+        continue;
+      }
       dead.set(small, { killer: big, eaten: true });
+      if (big.playerId) this.eatRewards(big, small);
       big.mass += small.mass * C.EAT_GAIN * this.growth(big);
       this.stat(big, 'eats');
       this.hit(big, 'eat', 20 + Math.floor(small.mass / 2), small.head.x, small.head.y);
@@ -750,17 +875,24 @@ class Game {
   // on ne meurt que si sa tête se fait manger), le reste devient de grosses boules à manger,
   // aux couleurs du serpent.
   cutSnake(s, idx, by) {
+    if (!s.isBot && this.guarded(s)) return; // Garde du corps : un coéquipier veille
     const keepMass = Math.max(4, massForLength(idx));
     const lostParts = s.parts.slice(idx);
     const lost = Math.max(0, s.mass - keepMass);
     s.mass = keepMass;
     s.parts.length = idx;
-    const n = Math.max(1, Math.round(lostParts.length / C.CHUNK_EVERY));
-    const v = (lost * C.CHUNK_KEEP) / n;
-    const r = Math.max(14, s.r * 0.95);
-    for (let i = 0; i < n; i++) {
-      const p = lostParts[Math.min(lostParts.length - 1, Math.floor((i + 0.5) * lostParts.length / n))];
-      this.spawnChunk(p.x, p.y, v, r, s);
+    const thorns = lv(s, 'thorns');
+    if (thorns && by.isBot) by.mass = Math.max(10, by.mass * (1 - 0.15 * thorns)); // Queue épineuse
+    if (s.hydra && lost >= 80 && lostParts.length >= 12) {
+      this.splitHydra(s, lostParts, lost); // l'Hydre : le morceau coupé devient une nouvelle tête
+    } else {
+      const n = Math.max(1, Math.round(lostParts.length / C.CHUNK_EVERY));
+      const v = (lost * C.CHUNK_KEEP) / n;
+      const r = Math.max(14, s.r * 0.95);
+      for (let i = 0; i < n; i++) {
+        const p = lostParts[Math.min(lostParts.length - 1, Math.floor((i + 0.5) * lostParts.length / n))];
+        this.spawnChunk(p.x, p.y, v, r, s);
+      }
     }
     if (by.playerId) this.score += 10 + Math.floor(lost);
     this.stat(by, 'cuts');
@@ -793,6 +925,8 @@ class Game {
       const j = s.r * 0.8;
       this.spawnFood(p.x + (this.rng() - 0.5) * j, p.y + (this.rng() - 0.5) * j, v);
     }
+
+    if (s.playerId && lv(s, 'explode')) this.explode(s); // Explosion : on part avec panache
 
     if (s.playerId) {
       const pl = this.players.get(s.playerId);
@@ -830,6 +964,14 @@ class Game {
       if (this.time >= this.phaseEnd) this.reset();
       return;
     }
+    if (this.phase === 'break' && this.wave === 0 && !this.startOffered && this.players.size) {
+      this.startOffered = true;
+      this.offerAll(false); // premier pouvoir avant la vague 1
+    }
+    // Tant qu'un joueur choisit son pouvoir, la pause entre deux vagues attend (20 s au plus)
+    if (this.phase === 'break' && [...this.players.values()].some((p) => p.offer)) {
+      this.phaseEnd = Math.max(this.phaseEnd, this.time + 3); // le temps de lire son nouveau pouvoir
+    }
     if (this.phase === 'break' && this.time >= this.phaseEnd) {
       this.wave++;
       this.phase = 'wave';
@@ -841,6 +983,7 @@ class Game {
       this.lives = Math.min(C.MAX_LIVES, this.lives + 1);
       this.score += 250 * this.wave;
       this.events.push({ k: 'clear', w: this.wave });
+      this.offerAll(this.wave % 5 === 0); // rogue-like : un pouvoir à choisir ; après un boss, un légendaire
     }
 
     for (const pl of this.players.values()) {
@@ -998,6 +1141,7 @@ class Game {
         w: this.wave, ph: this.phase, pe: Math.max(0, Math.ceil(this.phaseEnd - this.time)),
         l: this.lives, sc: Math.floor(this.score), bl: this.botsAlive || 0,
         np: this.players.size, al: allies, bh: botHeads,
+        ch: [...this.players.values()].filter((p) => p.offer).map((p) => p.name), // qui choisit encore son pouvoir
         pw: this.powerups.flatMap((p) => [Math.round(p.x), Math.round(p.y), p.k]),
         // Événement en cours : genre, secondes restantes, centre (pluie de pièces)
         ev: this.event ? [this.event.k, Math.ceil(this.event.until - this.time), Math.round(this.event.x), Math.round(this.event.y)] : null,
@@ -1043,6 +1187,8 @@ class Game {
         s: me ? me.id : 0, m: me ? Math.floor(me.mass) : 0, k: pl.kills,
         rs: me ? 0 : Math.max(0, Math.ceil(pl.respawnAt - this.time)),
         kb: pl.killedBy, cam: [Math.round(cx), Math.round(cy)], fx,
+        bo: pl.boons, // pouvoirs (rogue-like)
+        of: pl.offer ? [pl.offer.ids, Math.max(0, Math.ceil(pl.offer.until - this.time))] : null, // choix en cours
       },
       snakes, food, pu, team: ser.team, lb: ser.lb, ev: events,
     };

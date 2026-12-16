@@ -159,6 +159,10 @@ export class Sound {
         for (let i = 0; i < 6; i++) this.tone(NOTE(i % 2 ? 67 : 72), 0.1, { type: 'sawtooth', gain: 0.09, at: i * (0.14 - i * 0.012), filter: { freq: 2500 } });
         this.noise(0.5, { gain: 0.12, type: 'lowpass', freq: 250, at: 0.1 });
         break;
+      case 'boom': // Explosion
+        this.noise(0.9, { gain: 0.45, type: 'lowpass', freq: 900, sweep: 0.15 });
+        this.tone(90, 0.7, { type: 'sine', gain: 0.35, slide: 0.4 });
+        break;
       case 'wave': // clairon de début de vague
         this.tone(NOTE(57), 0.28, { type: 'sawtooth', gain: 0.13, filter: { freq: 1800 } });
         this.tone(NOTE(62), 0.5, { type: 'sawtooth', gain: 0.15, at: 0.25, filter: { freq: 1800 } });
