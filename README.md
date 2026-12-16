@@ -32,6 +32,8 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
   boutique) et **Frénésie** (15 s, tout le monde va plus vite, la nourriture compte double).
 - **Finir une vague rend une vie** (max 9) et donne un bonus. Toutes les 5 vagues, un boss : le
   *Léviathan*, ou l'*Hydre* (vagues 10, 20…) qui se divise quand on la coupe.
+- **Salon multijoueur** : on s'y retrouve avant la partie (code, invitation, liste des joueurs) ;
+  l'hôte la lance, et tout le monde y revient à la fin. Le solo démarre directement.
 - **Rogue-like** : au début de la partie et après chaque vague, chaque joueur choisit **1 pouvoir
   parmi 3** (communs, rares, légendaires ; un légendaire garanti après un boss). Les pouvoirs
   s'additionnent jusqu'à la fin de la partie (catalogue dans `src/boons.js`). Pendant le choix
@@ -52,7 +54,7 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 - **Missions du jour** : 3 objectifs par jour, récompensés en pièces.
 - **Cadeau du jour** : 50 à 250 pièces, de plus en plus quand on joue des jours d'affilée (cycle de 7 jours).
 - **Classement** en ligne (du jour et depuis toujours) : meilleur score de chaque profil, avec son pseudo.
-- **Pseudo** modifiable dans les options ; **connexion Google** optionnelle (variable `GOOGLE_CLIENT_ID`,
+- **Pseudo** modifiable dans les options ; **connexion Google obligatoire** dès que `GOOGLE_CLIENT_ID` est défini (le serveur refuse les profils invités et les parties sans compte relié ; un ancien profil invité est relié au compte à la connexion) (variable `GOOGLE_CLIENT_ID`,
   vide = désactivée) qui relie le compte au profil, sans garder l'e-mail.
 - **Modération** : page `/admin.html` protégée par la clé `ADMIN_KEY` (secret Cloudflare) : classement avec
   codes joueur, fiche d'un joueur, bannir / débannir, réinitialiser le pseudo. Un profil banni ne peut plus

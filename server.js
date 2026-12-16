@@ -128,6 +128,8 @@ async function api(req, res, url) {
     return sendJson(res, 200, { ...P.publicView(p), linked: 'new' });
   }
   if (url.pathname === '/api/profile/new' && req.method === 'POST') {
+    // Connexion Google obligatoire : pas de profil invité (le profil se crée à la connexion)
+    if (process.env.GOOGLE_CLIENT_ID) return sendJson(res, 403, { error: 'Connecte-toi avec ton compte Google pour jouer.' });
     let code;
     do code = P.newCode(); while (profiles[code]);
     profiles[code] = P.newProfile(code);
@@ -239,6 +241,11 @@ wss.on('connection', (ws) => {
       const prof = profiles[P.cleanCode(msg.code)] || null;
       if (prof && prof.banned) {
         ws.send(JSON.stringify({ t: 'error', msg: 'Ce compte est suspendu pour non-respect des règles du jeu.' }));
+        ws.close();
+        return;
+      }
+      if (process.env.GOOGLE_CLIENT_ID && !(prof && prof.google)) { // connexion Google obligatoire
+        ws.send(JSON.stringify({ t: 'error', msg: 'Connecte-toi avec ton compte Google pour jouer.', login: true }));
         ws.close();
         return;
       }

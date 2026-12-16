@@ -114,6 +114,8 @@ async function api(request, env, url) {
     return json({ ...r.data.profile, linked: 'new' });
   }
   if (url.pathname === '/api/profile/new' && request.method === 'POST') {
+    // Connexion Google obligatoire : pas de profil invité (le profil se crée à la connexion)
+    if (env.GOOGLE_CLIENT_ID) return json({ error: 'Connecte-toi avec ton compte Google pour jouer.' }, 403);
     const code = P.newCode();
     const r = await profileCall(env, code, '/init', { code });
     return json(r.data, r.status);
@@ -316,6 +318,12 @@ export class Room extends DurableObject {
             }
             if (r.status === 200) { profile = r.data; conn.profile = pcode; }
           } catch { /* profil indisponible : on joue sans progression */ }
+        }
+        // Connexion Google obligatoire (quand elle est configurée)
+        if (this.env.GOOGLE_CLIENT_ID && !(profile && profile.google)) {
+          server.send(JSON.stringify({ t: 'error', msg: 'Connecte-toi avec ton compte Google pour jouer.', login: true }));
+          server.close(1000, 'login');
+          return;
         }
         if (!this.game) {
           await this.flushPending(); // parties d'une instance précédente (coupée par une mise à jour) : on les crédite

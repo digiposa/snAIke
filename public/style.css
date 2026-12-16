@@ -1082,3 +1082,5 @@ body.inLobby #menuBtn, body.inLobby #touchHint, body.inLobby #center { display: 
 .lobbyPlayers .tag { padding: 2px 8px; border-radius: 99px; background: #26304a; font: 800 11px var(--text); text-transform: uppercase; }
 .lobbyPlayers .tag.host { background: var(--gold); color: #05070f; }
 .lobbyWait { text-align: center; margin: 0; }
+.welcomePanel .hint.small { font-size: 12px; margin: 0; }
+.welcomePanel .hint.small a { color: var(--mute); }

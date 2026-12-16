@@ -113,10 +113,12 @@
   <div id="welcome" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
     <div class="panel welcomePanel">
       <h2 id="welcomeTitle">Bienvenue !</h2>
-      <p class="hint">Connecte-toi avec Google pour sauvegarder ta progression et la retrouver sur tous tes appareils.</p>
+      <p id="welcomeHint" class="hint">Connecte-toi avec ton compte Google pour jouer. Ta progression est sauvegardée sur ton compte.</p>
       <div id="googleBtnWelcome" class="gBtn"></div>
       <p id="welcomeMsg" class="error" role="alert"></p>
-      <button id="playGuest" type="button" class="link center">Jouer sans compte</button>
+      <button id="welcomeRetry" type="button" class="btn secondary hidden">Réessayer</button>
+      <p class="hint small">En te connectant, tu acceptes les <a href="/cgu.html" target="_blank">conditions d'utilisation</a>
+        et la <a href="/confidentialite.html" target="_blank">politique de confidentialité</a>.</p>
     </div>
   </div>
 

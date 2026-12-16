@@ -487,9 +487,22 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
   $('closeBoard').onclick = () => $('boardModal').classList.add('hidden');
 
   // ---------- Connexion Google ----------
-  // Le compte Google est l'identité du joueur. Sans compte, on joue en invité (code joueur caché
-  // dans le navigateur, qu'on peut relier à Google plus tard sans rien perdre).
-  let googleReady = false;
+  // Le compte Google est l'identité du joueur, et il est obligatoire quand le serveur le demande
+  // (identifiant client configuré). Un profil invité déjà sur l'appareil est relié au compte à la
+  // connexion, sans rien perdre. Sans identifiant (développement local), on joue en invité.
+  let googleReady = false, loginRequired = false;
+  const signedIn = () => !!(profile.data && profile.data.google);
+  // Écran de connexion bloquant (pas de « Jouer sans compte »)
+  function askLogin(msg = '') {
+    if (!loginRequired) return;
+    const d = profile.data;
+    $('welcomeTitle').textContent = d && !d.google ? 'Relie ton compte Google' : 'Bienvenue !';
+    $('welcomeHint').textContent = d && !d.google
+      ? `Pour continuer à jouer, connecte-toi avec Google : ta progression (niveau ${d.level}, ${d.coins} pièces) est conservée.`
+      : 'Connecte-toi avec ton compte Google pour jouer. Ta progression est sauvegardée sur ton compte.';
+    $('welcomeMsg').textContent = msg;
+    $('welcome').classList.remove('hidden');
+  }
   function signedInUi(d) {
     const g = !!(d && d.google);
     $('googleBtn').classList.toggle('hidden', g);
@@ -522,8 +535,15 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
         document.head.appendChild(sc);
       }).catch(() => {});
     }
-    if (!clientId || !window.google || !google.accounts) { // Google indisponible : invité directement
+    if (!clientId) { // pas de connexion Google configurée (développement local) : invité
       if (!profile.code) loadGuest();
+      return;
+    }
+    loginRequired = true;
+    $('codeGroup').classList.add('hidden'); // le compte Google remplace le transfert par code joueur
+    if (!window.google || !google.accounts) { // script Google bloqué ou hors ligne
+      askLogin('La connexion Google ne répond pas. Vérifie ta connexion Internet.');
+      $('welcomeRetry').classList.remove('hidden');
       return;
     }
     googleReady = true;
@@ -533,21 +553,23 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
     google.accounts.id.renderButton($('googleBtn'), opts);
     google.accounts.id.renderButton($('googleBtnWelcome'), opts);
     signedInUi(profile.data);
-    if (!profile.code) $('welcome').classList.remove('hidden'); // premier lancement sur cet appareil
+    if (!profile.code) askLogin(); // premier lancement sur cet appareil
+    else if (profile.data && !profile.data.google) askLogin(); // ancien profil invité : à relier
   }
   setupGoogle();
-  $('playGuest').onclick = () => { $('welcome').classList.add('hidden'); loadGuest(); };
+  $('welcomeRetry').onclick = () => location.reload();
   $('logout').onclick = () => {
     if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
     profile.forget();
     $('options').classList.add('hidden');
-    $('welcomeMsg').textContent = '';
-    $('welcome').classList.remove('hidden');
+    if (loginRequired) askLogin();
+    else { $('welcomeMsg').textContent = ''; $('welcome').classList.remove('hidden'); }
   };
   profile.onChange((d) => {
     if (document.activeElement !== $('myName')) $('myName').value = d.name || '';
     if (!$('name').value && d.name) $('name').value = d.name;
     if (googleReady) signedInUi(d);
+    if (loginRequired && d && !d.google && !myPid) askLogin(); // profil invité chargé : à relier
   });
 
   // ---------- Application installable ----------
@@ -846,6 +868,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
   }
 
   function start() {
+    if (loginRequired && !signedIn()) { askLogin(); return; }
     const name = $('name').value.trim();
     if (profile.data && name && name !== profile.data.name) profile.action('rename', { name });
     localStorage.setItem('snakecoop.name', name);
@@ -858,6 +881,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
 
   // Solo : salle privée au code long et aléatoire, jamais affiché ni partagé.
   function startSolo() {
+    if (loginRequired && !signedIn()) { askLogin(); return; }
     menuMsg('');
     setBusy(true);
     solo = true; lastMode = 'solo';
@@ -915,7 +939,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
       lastMass = 0; lastMeId = 0;
       setBusy(false);
     } else if (msg.t === 'error') {
-      menuMsg(msg.msg, 7000);
+      if (msg.login) askLogin(msg.msg); else menuMsg(msg.msg, 7000);
       setBusy(false);
       myPid = 0;
       ws.close();
