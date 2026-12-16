@@ -706,3 +706,123 @@ test("salon multijoueur : on attend l'hôte, il lance la partie, on y revient à
   g.removePlayer(a.id);
   assert.strictEqual(g.hostId(), b.id);
 });
+
+// ---------- Modes coopératifs ----------
+function coop(seed, mode, names = ['Papa', 'Fiston']) {
+  const g = new Game(seeded(seed));
+  g.boonsOn = false;
+  g.toLobby();
+  const pls = names.map((n) => g.addPlayer(n));
+  assert.ok(g.setMode(pls[0].id, mode));
+  g.startGame(pls[0].id);
+  for (const pl of pls) { const s = g.snakes.get(pl.snakeId); s.ghostUntil = 0; }
+  return { g, pls, snake: (pl) => g.snakes.get(pl.snakeId) };
+}
+
+test("modes : seul l'hôte choisit, et seulement dans le salon", () => {
+  const g = new Game(seeded(90));
+  g.toLobby();
+  const a = g.addPlayer('A'), b = g.addPlayer('B');
+  assert.ok(!g.setMode(b.id, 'egg'));
+  assert.ok(!g.setMode(a.id, 'nimporte'));
+  assert.ok(g.setMode(a.id, 'egg'));
+  g.startGame(a.id);
+  assert.ok(!g.setMode(a.id, 'raid'), 'pas en pleine partie');
+  assert.strictEqual(g.serialized().team.mo, 'egg');
+});
+
+test('Attelage : un ennemi qui traverse le rayon entre les deux têtes est coupé', () => {
+  const { g, pls, snake } = coop(91, 'tether');
+  const A = snake(pls[0]), B = snake(pls[1]);
+  line(A, -200, 0, Math.PI / 2); line(B, 200, 0, Math.PI / 2);
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 300, x: 0, y: 0, angle: 0 });
+  line(bot, 0, -600, -Math.PI / 2); // tête loin, le corps croise le rayon (y = 0)
+  g.snakes.set(bot.id, bot);
+  g.rebuildGrid();
+  const before = bot.mass;
+  g.updateTether();
+  assert.ok(bot.mass < before, 'le bot est coupé');
+  assert.deepStrictEqual(g.links[0], [A.id, B.id, 1]);
+  line(B, 2000, 0, 0); // trop loin : le lien casse
+  g.updateTether();
+  assert.strictEqual(g.links[0][2], 0);
+});
+
+test("Défends l'œuf : un ennemi qui l'atteint l'abîme, l'œuf détruit fait perdre", () => {
+  const { g } = coop(92, 'egg');
+  assert.strictEqual(g.egg.hp, C.EGG_HP);
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 100, x: 0, y: 0, angle: 0 });
+  g.snakes.set(bot.id, bot);
+  g.updateEgg();
+  assert.ok(g.egg.hp < C.EGG_HP && !bot.alive);
+  g.egg.hp = 1;
+  const b2 = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 100, x: 10, y: 0, angle: 0 });
+  g.snakes.set(b2.id, b2);
+  g.updateEgg();
+  assert.strictEqual(g.phase, 'over');
+  assert.ok(g.takeEvents().some((e) => e.k === 'over' && !e.win));
+});
+
+test('Raid : le Titan ne se coupe pas, ses points faibles le blessent, il tombe', () => {
+  const { g, pls, snake } = coop(93, 'raid');
+  g.spawnTitan();
+  const ti = g.titan();
+  assert.ok(ti && ti.titan);
+  const m = ti.mass;
+  g.cutSnake(ti, 50, snake(pls[0]));
+  assert.strictEqual(ti.mass, m, 'impossible à couper');
+  const A = snake(pls[0]);
+  for (let i = 0; i < g.raid.max; i++) {
+    const w = g.raid.weak.find((x) => g.time >= x.down);
+    if (!w) { g.time += 3.1; i--; continue; }
+    A.ghostUntil = 0;
+    assert.ok(g.hitWeakPoint(A, ti, Math.floor(w.f * ti.parts.length)));
+  }
+  assert.ok(!ti.alive && g.phase === 'over');
+  assert.ok(g.takeEvents().some((e) => e.k === 'over' && e.win));
+  assert.strictEqual(g.takeStats(pls[0].id).win, 1);
+});
+
+test("Gardien et Éclaireur : l'Éclaireur porte les pièces, elles comptent près du Gardien", () => {
+  const { g, pls, snake } = coop(94, 'roles');
+  const G = snake(pls[0]), S = snake(pls[1]);
+  assert.strictEqual(G.role, 'guard'); assert.strictEqual(S.role, 'scout');
+  assert.ok(g.speedOf(S) > g.speedOf(G), "l'Éclaireur est plus rapide");
+  const m = G.mass;
+  g.cutSnake(G, 10, S);
+  assert.strictEqual(G.mass, m, 'le Gardien ne se coupe pas');
+  line(S, 1500, 1500, 0); line(G, -1500, -1500, 0);
+  g.food.length = 0;
+  g.spawnCoin(S.head.x, S.head.y);
+  g.eatFood();
+  assert.strictEqual(S.cargo, 1);
+  assert.strictEqual(pls[1].stats.coins, 0, 'pas encore comptée');
+  g.updateRoles(0);
+  assert.strictEqual(S.cargo, 1, 'trop loin du Gardien');
+  line(S, G.head.x + 60, G.head.y + 60, 0);
+  g.updateRoles(0);
+  assert.strictEqual(S.cargo, 0);
+  assert.strictEqual(pls[1].stats.coins, 1, 'rapportée au Gardien : elle compte');
+});
+
+test('Sauvetage : 3 coups de tête libèrent deux bébés, ramenés à la base ils comptent', () => {
+  const { g, pls, snake } = coop(95, 'rescue');
+  const A = snake(pls[0]);
+  g.rescue.cages.push({ id: 1, x: 1500, y: 0, hits: 0, cd: 0 });
+  line(A, 1500, 0, 0);
+  for (let i = 0; i < 3; i++) { g.time += 0.6; g.updateRescue(); }
+  const babies = [...g.snakes.values()].filter((s) => s.ally);
+  assert.strictEqual(babies.length, 2, 'deux bébés libérés');
+  assert.ok(!g.rescue.cages.some((c) => c.id === 1));
+  // Ils ne comptent pas pour finir une vague, et on les traverse
+  g.updatePhase();
+  assert.strictEqual(g.botsAlive, 0);
+  for (const b of babies) line(b, 10, 10, 0);
+  g.updateRescue();
+  assert.strictEqual(g.rescue.saved, 2);
+  g.rescue.saved = C.RESCUE_GOAL - 1;
+  const b3 = new Snake(g.nextId++, { name: 'Bébé', hue: 0, isBot: true, mass: 14, x: 0, y: 0, angle: 0 });
+  b3.ally = pls[0].id; g.snakes.set(b3.id, b3);
+  g.updateRescue();
+  assert.strictEqual(g.phase, 'over', 'objectif atteint : victoire');
+});

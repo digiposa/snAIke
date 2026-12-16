@@ -45,6 +45,7 @@
     <symbol id="i-fang" viewBox="0 0 24 24"><path d="M3 5h18v3.5c0 1.2-1 2-2.2 2H5.2C4 10.5 3 9.7 3 8.5V5z" fill="currentColor" opacity=".55"/><path d="M5.5 10.5h5L8 20.5 5.5 10.5zM13.5 10.5h5L16 20.5l-2.5-10z" fill="currentColor"/></symbol>
     <symbol id="i-thorn" viewBox="0 0 24 24"><path d="M3 15.5c4 0 6-1.5 9-1.5s5 1.5 9 1.5v3c-4 0-6-1.5-9-1.5s-5 1.5-9 1.5v-3z" fill="currentColor" opacity=".55"/><path d="M5 15.4 7 6l2.2 8.6zM10.8 14.1 12 3.5l1.2 10.6zM14.8 14.6 17 6l2 9.4z" fill="currentColor"/></symbol>
     <symbol id="i-bomb" viewBox="0 0 24 24"><circle cx="10.5" cy="14" r="7.5" fill="currentColor"/><path d="M14.5 7.5 17 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M18.5 2.2v2.6M21.8 5.5h-2.6M20.8 2.9l-1.6 1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".7"/><circle cx="7.8" cy="11.5" r="2" fill="#fff" opacity=".55"/></symbol>
+    <symbol id="i-egg" viewBox="0 0 24 24"><path d="M12 2.5c3.9 0 7 6.2 7 11a7 7 0 0 1-14 0c0-4.8 3.1-11 7-11z" fill="currentColor"/><path d="M8.5 12.5l1.8 1.6 1.7-1.8 1.8 1.8 1.7-1.6" fill="none" stroke="#05070f" stroke-width="1.5" stroke-linejoin="round" opacity=".55"/></symbol>
     <symbol id="i-install" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="3" fill="currentColor" opacity=".28"/><rect x="5" y="2.5" width="14" height="19" rx="3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7v7m0 0-3-3m3 3 3-3M10 18h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="currentColor" opacity=".28"/><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></symbol>
@@ -205,6 +206,7 @@
     <div id="stick" class="hidden" aria-hidden="true"><div id="knob"></div></div>
     <div id="touchHint" class="hidden"><div class="hand"></div>Pose le doigt n'importe où<br>et glisse pour diriger</div>
     <div id="toast"></div>
+    <div id="objBar" class="hidden" aria-live="polite"><svg><use href="#i-target"/></svg><span id="objText"></span><i><b id="objFill"></b></i></div>
     <div id="eventChip" class="hidden" aria-live="polite"></div>
     <div id="boonBar" aria-label="Tes pouvoirs"></div>
     <div id="boonPick" class="hidden" role="dialog" aria-labelledby="boonTitle">
@@ -227,6 +229,13 @@
         <button id="lobbyInvite" type="button" class="btn secondary"><svg><use href="#i-link"/></svg><span>Inviter</span></button>
       </div>
       <p class="hint">Donne ce code à tes amis, ou envoie-leur le lien.</p>
+      <div class="lobbyModeHead"><span>Mode de jeu</span><b id="lobbyModeName"></b></div>
+      <div id="lobbyModes" class="lobbyModes" role="radiogroup" aria-label="Mode de jeu"></div>
+      <p id="lobbyModeDesc" class="hint lobbyModeDesc"></p>
+      <div id="lobbyRoles" class="seg lobbyRoles hidden" role="radiogroup" aria-label="Ton rôle">
+        <button type="button" data-role="guard"><svg><use href="#i-shield"/></svg>Gardien</button>
+        <button type="button" data-role="scout"><svg><use href="#i-bolt"/></svg>Éclaireur</button>
+      </div>
       <ul id="lobbyPlayers" class="lobbyPlayers"></ul>
       <p id="lobbyWait" class="hint lobbyWait"></p>
       <button id="lobbyStart" type="button" class="btn primary xl"><svg><use href="#i-play"/></svg>Lancer la partie</button>

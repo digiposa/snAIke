@@ -182,6 +182,7 @@ function cleanStats(st) {
     ...st,
     eats: n(st.eats, 1e5), cuts: n(st.cuts, 1e5), pickups: n(st.pickups, 1e5), coins: n(st.coins, 1e5),
     bestWave: n(st.bestWave, 1000), maxLen: n(st.maxLen, 1e9), maxCombo: n(st.maxCombo, 1e4), score: n(st.score, 1e15),
+    win: n(st.win, 1),
   };
 }
 
@@ -192,7 +193,8 @@ function rewardsFor(st) {
   const coins = Math.min(MAX_GAME_COINS, Math.max(0, Math.floor(
     5 + st.bestWave * 8 + st.eats * 6 + st.cuts * 3 + st.pickups * 2 + length
       + Math.max(0, st.maxCombo - 1) * 5 // bonus de combo
-      + Math.min(200, st.coins), // Pluie de pièces : chaque pièce ramassée en est une vraie
+      + Math.min(200, st.coins) // Pluie de pièces : chaque pièce ramassée en est une vraie
+      + st.win * 150, // victoire dans un mode coopératif
   )));
   return { coins, xp: Math.floor(coins * 1.5) };
 }

@@ -8,6 +8,7 @@ import { profile } from './profile.js';
 import { CATALOG, UPGRADES, xpForLevel } from '../src/progress.js';
 import { C as SIM, turnRateFor } from '../src/game.js';
 import { BY_ID as BOON, RARITY } from '../src/boons.js';
+import { MODES } from '../src/modes.js';
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -1223,8 +1224,44 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
         burst(e.x, e.y, info.hue, 24);
         if (e.p === myPid) toast(info);
         else if (!solo) feed(`${e.n} a pris ${info.name}`, 'good');
+      } else if (e.k === 'over') {
+        lastOver = e;
+        if (e.win) { burst(cam.x, cam.y, 45, 80); banner(`VICTOIRE !<small>${esc(e.txt || '')}</small>`, 3500); }
+      } else if (e.k === 'zap') {
+        burst(e.x, e.y, 190, 22);
+        sound.play('cut');
+      } else if (e.k === 'eggHit') {
+        burst(e.x, e.y, 30, 30);
+        sound.play('hurt');
+        impact(8, 0);
+        $('objBar').classList.remove('hurt'); void $('objBar').offsetWidth; $('objBar').classList.add('hurt');
+      } else if (e.k === 'weak') {
+        burst(e.x, e.y, 45, 50);
+        sound.play('gulp');
+        impact(e.p === myPid ? 14 : 6, 0.05);
+        if (e.p === myPid) addPop(e.x, e.y, 'POINT FAIBLE !', '#ffc23d', 34);
+      } else if (e.k === 'raid') {
+        banner(['', 'LE TITAN APPROCHE<small>Vise ses points faibles dorés, évite tout le reste !</small>',
+          "LE TITAN S'ÉNERVE<small>Il charge et appelle des sbires</small>", 'RAGE DU TITAN !<small>Plus que quelques coups !</small>'][e.ph], 3000);
+        sound.play('wave');
+      } else if (e.k === 'bank') {
+        if (e.p === myPid) { addPop(e.x, e.y, `+${e.n} pièces rapportées !`, '#ffc23d', 28); sound.play('record'); }
+        else feed(`${e.n} pièces rapportées au Gardien`, 'good');
+      } else if (e.k === 'cage') {
+        burst(e.x, e.y, 300, 14);
+        sound.play('click');
+      } else if (e.k === 'freed') {
+        burst(e.x, e.y, 300, 40);
+        sound.play('select');
+        feed('Deux bébés libérés : ramène-les à la base !', 'good');
+      } else if (e.k === 'saved') {
+        burst(e.x, e.y, 130, 30);
+        sound.play('clear');
+        feed(`Bébé sauvé ! (${e.n})`, 'good');
       } else if (e.k === 'start') {
-        banner("C'EST PARTI !<small>Restez groupés !</small>");
+        lastOver = null;
+        const mo = MODES.find((m) => m.id === (latest && latest.team && latest.team.mo));
+        banner(`C'EST PARTI !<small>${mo && mo.id !== 'classic' ? esc(mo.name) : 'Restez groupés !'}</small>`);
         sound.play('wave');
       } else if (e.k === 'boon') {
         const b = BOON[e.id];
@@ -1364,14 +1401,26 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
     if (!inLobby) { lobbyKey = ''; return; }
     const host = t.ho === myPid;
     const players = t.pl || [];
-    const key = `${roomCode}|${t.ho}|${players.map((p) => p.join(':')).join(',')}`;
+    const mode = MODES.find((m) => m.id === t.mo) || MODES[0];
+    const key = `${roomCode}|${t.ho}|${t.mo}|${players.map((p) => p.join(':')).join(',')}`;
     if (key === lobbyKey) return;
     lobbyKey = key;
     $('lobbyCode').textContent = roomCode;
-    $('lobbyPlayers').innerHTML = players.map(([id, name, sk, hue]) => {
+    // Mode de jeu : l'hôte choisit, les autres voient le choix
+    $('lobbyModeName').textContent = mode.name;
+    $('lobbyModes').classList.toggle('readonly', !host);
+    $('lobbyModes').innerHTML = MODES.map((m) => `<button type="button" role="radio" data-mode="${m.id}" aria-checked="${m.id === mode.id}"
+      class="${m.id === mode.id ? 'on' : ''}"${host ? '' : ' disabled'}><svg><use href="#${m.icon}"/></svg><span>${m.name}</span></button>`).join('');
+    $('lobbyModeDesc').textContent = mode.desc;
+    const roles = mode.id === 'roles';
+    $('lobbyRoles').classList.toggle('hidden', !roles);
+    const myRole = (players.find((p) => p[0] === myPid) || [])[4] || '';
+    for (const b of $('lobbyRoles').children) b.classList.toggle('active', b.dataset.role === myRole);
+    const roleName = { guard: 'Gardien', scout: 'Éclaireur' };
+    $('lobbyPlayers').innerHTML = players.map(([id, name, sk, hue, role]) => {
       const sl = SKIN_LIST.find((x) => x.id === sk);
       return `<li class="${id === myPid ? 'me' : ''}"><i style="background:hsl(${hue},75%,58%)"></i>
-        <span class="pn">${esc(name)}</span><span class="ps">${sl ? esc(sl.label) : ''}</span>
+        <span class="pn">${esc(name)}</span><span class="ps">${roles && role ? roleName[role] : sl ? esc(sl.label) : ''}</span>
         ${id === t.ho ? '<span class="tag host">Hôte</span>' : ''}${id === myPid ? '<span class="tag">Toi</span>' : ''}</li>`;
     }).join('');
     const hostName = (players.find((p) => p[0] === t.ho) || [])[1] || "l'hôte";
@@ -1380,18 +1429,61 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
       ? (players.length > 1 ? `${players.length} joueurs prêts. Lance quand tout le monde est là !` : 'Attends tes amis, ou lance la partie seul.')
       : `En attente que ${hostName} lance la partie…`;
   }
+  $('lobbyModes').onclick = (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (b && !b.disabled && ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 'mode', m: b.dataset.mode })); sound.play('click'); }
+  };
+  $('lobbyRoles').onclick = (e) => {
+    const b = e.target.closest('[data-role]');
+    if (b && ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 'role', r: b.dataset.role })); sound.play('click'); }
+  };
   $('lobbyStart').onclick = () => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'start' }));
   };
   $('lobbyQuit').onclick = () => quitGame();
   $('lobbyInvite').onclick = () => inviteLink($('lobbyInvite'));
 
+  // ---------- Modes coopératifs : objectif en haut de l'écran ----------
+  let lastOver = null; // dernier événement de fin de partie (victoire ? raison ?)
+  function updateObjective(t, me) {
+    const md = t.md || {};
+    let text = '', k = -1, warn = false;
+    if (t.mo === 'tether') {
+      const l = (md.tl || []).find((x) => true);
+      text = !l ? 'Attelage : il faut être au moins deux' : l[2] ? 'Lien actif : faites passer le rayon à travers les ennemis !' : 'Lien cassé : rapprochez-vous !';
+      warn = !!l && !l[2];
+    } else if (md.egg) {
+      const [, , , hp, max] = md.egg;
+      text = `Œuf de dragon : ${hp}/${max}`; k = hp / max; warn = k < 0.35;
+    } else if (md.raid) {
+      const [hp, max, ph] = md.raid;
+      text = `Titan : ${hp}/${max} · phase ${ph}`; k = hp / max;
+    } else if (md.rs) {
+      const [saved, goal] = md.rs;
+      text = `Bébés sauvés : ${saved}/${goal}`; k = saved / goal;
+    } else if (t.mo === 'roles') {
+      text = me.ro === 'guard' ? "Gardien : les Éclaireurs t'apportent leurs pièces"
+        : me.cg ? `Tu portes ${me.cg} pièce${me.cg > 1 ? 's' : ''} : rapporte-les au Gardien !` : 'Éclaireur : ramasse les pièces et rapporte-les au Gardien';
+      warn = me.ro !== 'guard' && me.cg >= 10;
+    }
+    const el = $('objBar');
+    document.body.classList.toggle('hasObj', !!text && t.ph !== 'lobby');
+    if (!text || t.ph === 'lobby') { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    el.classList.toggle('warn', warn);
+    el.classList.toggle('nobar', k < 0);
+    if ($('objText').textContent !== text) $('objText').textContent = text;
+    if (k >= 0) $('objFill').style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`;
+  }
+
   function updateHud(s) {
     const t = s.team;
     updateLobby(t);
     updateEventHud(t.ev);
     updateBoons(s.me);
-    $('waveLine').textContent = t.w === 0 ? 'Préparation' : `Vague ${t.w}`;
+    $('waveLine').textContent = t.w === 0 ? 'Préparation' : t.mo === 'raid' ? 'Raid du Titan'
+      : t.mo === 'egg' ? `Vague ${t.w}/10` : `Vague ${t.w}`;
+    updateObjective(t, s.me);
     const choosing = (t.ch || []).filter((n) => n !== myName);
     $('phaseLine').textContent = t.ph === 'break' && choosing.length && !s.me.of
       ? `${choosing.join(', ')} choisi${choosing.length > 1 ? 'ssent' : 't'} un pouvoir…`
@@ -1419,8 +1511,11 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
     $('mePanel').innerHTML = s.me.s ? `<b>${fmt(s.me.m)}</b>de long · ${kills}` : kills;
 
     const c = $('center');
-    if (t.ph === 'over') {
-      c.innerHTML = `<div class="big red">${solo ? "PARTIE TERMINÉE" : "ÉQUIPE VAINCUE"}</div>Vague ${t.w} atteinte · score ${fmt(t.sc)}<br>${solo ? 'Nouvelle partie' : 'Retour au salon'} dans ${t.pe}s`;
+    if (t.ph === 'over' && lastOver && lastOver.win) {
+      c.innerHTML = `<div class="big gold">VICTOIRE !</div>${esc(lastOver.txt || '')} · score ${fmt(t.sc)}<br>${solo ? 'Nouvelle partie' : 'Retour au salon'} dans ${t.pe}s`;
+    } else if (t.ph === 'over') {
+      const why = lastOver && lastOver.txt ? `${esc(lastOver.txt)} · ` : `Vague ${t.w} atteinte · `;
+      c.innerHTML = `<div class="big red">${solo ? "PARTIE TERMINÉE" : "ÉQUIPE VAINCUE"}</div>${why}score ${fmt(t.sc)}<br>${solo ? 'Nouvelle partie' : 'Retour au salon'} dans ${t.pe}s`;
     } else if (!s.me.s) {
       const who = !s.me.kb || s.me.kb === 'la bordure' ? 'Éliminé par la bordure' : `Mangé par ${esc(s.me.kb)}`;
       c.innerHTML = `<div class="big">${who}</div>` + (t.l > 0
@@ -1430,7 +1525,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
       c.innerHTML = '';
     }
     if (lastPhase === 'over' && t.ph !== 'over') banner('NOUVELLE PARTIE<small>Bonne chance !</small>');
-    if (lastPhase && lastPhase !== 'over' && t.ph === 'over') sound.play('over');
+    if (lastPhase && lastPhase !== 'over' && t.ph === 'over') sound.play(lastOver && lastOver.win ? 'record' : 'over');
     lastPhase = t.ph;
   }
 
@@ -1576,6 +1671,99 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
   }
 
   let lastFrame = performance.now();
+  // Cercle au sol (coordonnées du jeu) projeté à l'écran : liste de points, ou null s'il passe derrière la caméra
+  function groundRing(x, y, r, h = 2, n = 40) {
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const pr = world.project(x + Math.cos(a) * r, y + Math.sin(a) * r, h);
+      if (!pr.front) return null;
+      pts.push(pr);
+    }
+    return pts;
+  }
+  function strokePts(pts) {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+  }
+
+  function drawModeOverlay(md, now, list) {
+    ctx.save();
+    // Attelage : rayon entre les têtes
+    if (md.tl) {
+      const byId = new Map(list.map((x) => [x.i, x])); // (contient déjà ma position prédite)
+      for (const [ia, ib, on] of md.tl) {
+        const A = byId.get(ia), B = byId.get(ib);
+        if (!A || !B) continue;
+        const pa = world.project(A.p[0], A.p[1], A.r * 1.2), pb = world.project(B.p[0], B.p[1], B.r * 1.2);
+        if (!pa.front || !pb.front) continue;
+        const d = Math.hypot(A.p[0] - B.p[0], A.p[1] - B.p[1]);
+        const strain = Math.min(1, d / md.max);
+        ctx.lineCap = 'round';
+        if (on) {
+          const pulse = 0.6 + 0.4 * Math.sin(now / 90);
+          ctx.strokeStyle = strain > 0.8 ? `rgba(255,170,60,${0.35 * pulse})` : `rgba(56,214,245,${0.35 * pulse})`;
+          ctx.lineWidth = 16; ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+          ctx.strokeStyle = strain > 0.8 ? '#ffc23d' : '#bff6ff';
+          ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+        } else {
+          ctx.setLineDash([10, 12]);
+          ctx.strokeStyle = 'rgba(255,77,94,.7)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.font = '400 16px "Lilita One", system-ui, sans-serif';
+          ctx.fillStyle = '#ff4d5e'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 4;
+          const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
+          ctx.strokeText('Trop loin !', mx, my); ctx.fillText('Trop loin !', mx, my);
+        }
+      }
+    }
+    // Raid : points faibles dorés qui pulsent
+    if (md.wp) {
+      const k = 1 + 0.18 * Math.sin(now / 140);
+      for (let i = 0; i < md.wp.length; i += 2) {
+        const ring = groundRing(md.wp[i], md.wp[i + 1], 60 * k, 30, 24);
+        if (!ring) continue;
+        ctx.fillStyle = 'rgba(255,194,61,.25)'; strokePts(ring); ctx.fill();
+        ctx.strokeStyle = '#ffc23d'; ctx.lineWidth = 4; strokePts(ring); ctx.stroke();
+        const c = world.project(md.wp[i], md.wp[i + 1], 30);
+        ctx.font = '400 26px "Lilita One", system-ui, sans-serif';
+        ctx.fillStyle = '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5;
+        ctx.strokeText('!', c.x, c.y + 9); ctx.fillText('!', c.x, c.y + 9);
+      }
+    }
+    // Sauvetage : base au centre et cages
+    if (md.rs) {
+      const ring = groundRing(0, 0, md.rs[2], 2, 56);
+      if (ring) {
+        ctx.fillStyle = 'rgba(95,240,181,.10)'; strokePts(ring); ctx.fill();
+        ctx.setLineDash([18, 14]); ctx.lineDashOffset = -now / 40;
+        ctx.strokeStyle = 'rgba(95,240,181,.8)'; ctx.lineWidth = 4; strokePts(ring); ctx.stroke();
+        ctx.setLineDash([]);
+        const c = world.project(0, 0, 4);
+        ctx.font = '400 22px "Lilita One", system-ui, sans-serif';
+        ctx.fillStyle = '#5ff0b5'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5;
+        ctx.strokeText('BASE', c.x, c.y); ctx.fillText('BASE', c.x, c.y);
+      }
+      const cg = md.cg || [];
+      for (let i = 0; i < cg.length; i += 3) {
+        const base = groundRing(cg[i], cg[i + 1], 46, 2, 20);
+        const top = groundRing(cg[i], cg[i + 1], 46, 90, 20);
+        if (!base || !top) continue;
+        ctx.strokeStyle = '#ff9de2'; ctx.lineWidth = 3;
+        for (let j = 0; j < 20; j += 2) { ctx.beginPath(); ctx.moveTo(base[j].x, base[j].y); ctx.lineTo(top[j].x, top[j].y); ctx.stroke(); }
+        strokePts(top); ctx.stroke(); strokePts(base); ctx.stroke();
+        const c = world.project(cg[i], cg[i + 1], 120);
+        ctx.font = '400 18px "Lilita One", system-ui, sans-serif';
+        ctx.fillStyle = '#ff9de2'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 4;
+        const txt = `${'●'.repeat(cg[i + 2])}${'○'.repeat(3 - cg[i + 2])}`;
+        ctx.strokeText(txt, c.x, c.y); ctx.fillText(txt, c.x, c.y);
+      }
+    }
+    ctx.restore();
+  }
+
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
@@ -1646,6 +1834,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
         }
       }
     }
+    world.setEgg(st && st.team.md ? st.team.md.egg : null, now); // Défends l'œuf
     if (!(pv.running && !st)) world.render(); // l'aperçu de la boutique a son propre rendu
 
     // Calque 2D
@@ -1656,7 +1845,7 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
       // Au-dessus de chaque serpent : sa longueur (le plus long mange le plus petit), puis son nom.
       // Ennemis : vert = plus petit que moi (mangeable), rouge = aussi long ou plus (danger).
       const titan = ((st.me && st.me.bo) || {}).titan || 0; // Titan : ma taille compte 1,3 ou 1,6 fois
-      const myLen = mine ? mine.m * (mine.f & 8 ? 2 : 1) * (titan > 1 ? 1.3 : titan ? 1.15 : 1) : 0; // Géant : double
+      const myLen = mine ? mine.m * (mine.f & 8 ? 2 : 1) * (titan > 1 ? 1.3 : titan ? 1.15 : 1) * (mine.ro === 'g' ? 1.3 : 1) : 0; // Géant : double ; Gardien
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(5,7,15,0.9)';
@@ -1666,19 +1855,24 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
         if (!pr.front) continue;
         let col = isMe ? '#ffc23d' : '#5ff0b5';
         if (s.t) col = myLen && s.m < myLen ? '#5ff0b5' : '#ff4d5e';
+        if (s.al) col = '#ff9de2'; // bébé allié (Sauvetage)
+        if (s.ti) col = '#ff4d5e'; // le Titan
         ctx.font = '400 19px "Lilita One", system-ui, sans-serif';
         ctx.fillStyle = s.t || isMe ? col : '#f2f4fa';
         const num = s.f & 8 ? `${fmt(s.m)} ×2` : fmt(s.m);
         ctx.strokeText(num, pr.x, pr.y);
         ctx.fillText(num, pr.x, pr.y);
         if (!settings.names) continue;
-        const label = s.n;
+        const label = s.ti ? 'TITAN' : s.ro ? `${s.n} · ${s.ro === 'g' ? 'Gardien' : 'Éclaireur'}` : s.n;
         ctx.font = '800 12px Nunito, system-ui, sans-serif';
-        ctx.fillStyle = s.t ? '#ffb3ba' : isMe ? '#ffc23d' : '#5ff0b5';
+        ctx.fillStyle = s.al ? '#ff9de2' : s.t ? '#ffb3ba' : isMe ? '#ffc23d' : '#5ff0b5';
         ctx.strokeText(label, pr.x, pr.y - 18);
         ctx.fillText(label, pr.x, pr.y - 18);
       }
     }
+
+    // Modes coopératifs : rayon de l'Attelage, points faibles du Titan, base et cages du Sauvetage
+    if (st && st.team.md) drawModeOverlay(st.team.md, now, st.snakes);
 
     // Textes qui jaillissent (MIAM !, COUPÉ !, +25…)
     if (pops.length) {
@@ -1789,6 +1983,15 @@ import { BY_ID as BOON, RARITY } from '../src/boons.js';
     const bh = st.team.bh;
     mctx.fillStyle = 'rgba(255,90,90,0.9)';
     for (let i = 0; i < bh.length; i += 2) mctx.fillRect(c + bh[i] * k - 1.5, c + bh[i + 1] * k - 1.5, 3, 3);
+    const md = st.team.md || {};
+    if (md.egg) { mctx.fillStyle = '#ffe7a8'; mctx.beginPath(); mctx.arc(c + md.egg[0] * k, c + md.egg[1] * k, 6, 0, Math.PI * 2); mctx.fill(); }
+    if (md.rs) {
+      mctx.strokeStyle = 'rgba(95,240,181,.9)'; mctx.lineWidth = 2;
+      mctx.beginPath(); mctx.arc(c, c, md.rs[2] * k, 0, Math.PI * 2); mctx.stroke();
+      mctx.fillStyle = '#ff9de2';
+      for (let i = 0; i < (md.cg || []).length; i += 3) mctx.fillRect(c + md.cg[i] * k - 3.5, c + md.cg[i + 1] * k - 3.5, 7, 7);
+    }
+    if (md.wp) { mctx.fillStyle = '#ffc23d'; for (let i = 0; i < md.wp.length; i += 2) mctx.fillRect(c + md.wp[i] * k - 2.5, c + md.wp[i + 1] * k - 2.5, 5, 5); }
     const mev = st.team.ev;
     if (mev && mev[0] === 'rain') { // zone de la pluie de pièces, qui pulse
       mctx.fillStyle = `rgba(255,194,61,${0.35 + 0.25 * Math.sin(performance.now() / 180)})`;

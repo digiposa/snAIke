@@ -350,6 +350,10 @@ export class Room extends DurableObject {
         this.game.setInput(conn.pid, msg.a, msg.b);
       } else if (msg.t === 'pick' && conn.pid) {
         this.game.pickBoon(conn.pid, msg.i); // rogue-like : choix d'un pouvoir
+      } else if (msg.t === 'mode' && conn.pid) {
+        this.game.setMode(conn.pid, msg.m); // l'hôte choisit le mode dans le salon
+      } else if (msg.t === 'role' && conn.pid) {
+        this.game.setRole(conn.pid, msg.r);
       } else if (msg.t === 'start' && conn.pid) {
         this.game.startGame(conn.pid); // l'hôte lance la partie depuis le salon
       } else if (msg.t === 'reroll' && conn.pid) {
@@ -395,7 +399,7 @@ export class Room extends DurableObject {
     try {
       const r = await profileCall(this.env, code, '/credit', { stats });
       if (r.status !== 200) return null;
-      if (stats.score > 0) {
+      if (stats.score > 0 && (!stats.mode || stats.mode === 'classic')) { // classement : mode Classique seulement
         const pr = r.data.profile;
         await boardCall(this.env, '/submit', {
           c: code, n: pr.displayName, s: stats.score, w: stats.bestWave, k: pr.equip.skin,

@@ -32,6 +32,11 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
   boutique) et **Frénésie** (15 s, tout le monde va plus vite, la nourriture compte double).
 - **Finir une vague rend une vie** (max 9) et donne un bonus. Toutes les 5 vagues, un boss : le
   *Léviathan*, ou l'*Hydre* (vagues 10, 20…) qui se divise quand on la coupe.
+- **Modes coopératifs** (prototypes, choisis par l'hôte dans le salon ; catalogue dans `src/modes.js`) :
+  *Attelage* (un rayon entre les têtes coupe les ennemis), *Défends l'œuf* (10 vagues à protéger
+  l'œuf au centre), *Raid du Titan* (boss impossible à couper, points faibles, 3 phases),
+  *Gardien et Éclaireur* (rôles asymétriques, pièces à rapporter), *Sauvetage* (cages, bébés alliés
+  à ramener à la base). Victoire : +150 pièces. Le classement ne compte que le mode Classique.
 - **Salon multijoueur** : on s'y retrouve avant la partie (code, invitation, liste des joueurs) ;
   l'hôte la lance, et tout le monde y revient à la fin. Le solo démarre directement.
 - **Rogue-like** : au début de la partie et après chaque vague, chaque joueur choisit **1 pouvoir

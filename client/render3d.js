@@ -6,7 +6,7 @@ import {
   CanvasTexture, CircleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Plane, Quaternion,
-  Raycaster, RepeatWrapping, RingGeometry, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
+  Raycaster, RepeatWrapping, RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, Group,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SKINS, variantMaterial } from './skins.js';
@@ -192,6 +192,42 @@ export class World3D {
   }
 
   // Met à jour toutes les instances pour l'image courante.
+  // Défends l'œuf : l'œuf de dragon au centre (x, y, rayon, vie, vie max) ; null pour le cacher
+  setEgg(e, now) {
+    if (!e) { if (this.egg) this.egg.group.visible = false; return; }
+    if (!this.egg) {
+      const group = new Group();
+      const mat = toon({ color: 0xffe7a8 });
+      const shell = new Mesh(new SphereGeometry(1, 40, 28), mat);
+      shell.scale.set(1, 1.3, 1);
+      shell.castShadow = true;
+      group.add(shell);
+      const spotMat = toon({ color: 0xff8a3d });
+      for (let i = 0; i < 9; i++) { // taches de dragon
+        const a = i * 2.4, yy = -0.8 + (i / 9) * 1.6;
+        const rr = Math.sqrt(1 - (yy / 1.3) ** 2 * 0.9);
+        const spot = new Mesh(new SphereGeometry(0.16 + (i % 3) * 0.05, 12, 8), spotMat);
+        spot.position.set(Math.cos(a) * rr * 0.96, yy * 1.0, Math.sin(a) * rr * 0.96);
+        spot.scale.set(1, 0.4, 1);
+        spot.lookAt(0, 0, 0);
+        group.add(spot);
+      }
+      outlineGroup(group, 0.04, 0);
+      this.scene.add(group);
+      this.egg = { group, mat, lastHp: e[3], hitAt: 0, base: new Color(0xffe7a8), hurt: new Color(0xff6b5a) };
+    }
+    const g = this.egg;
+    const [x, y, r, hp, max] = e;
+    if (hp < g.lastHp) g.hitAt = now;
+    g.lastHp = hp;
+    const shake = Math.max(0, 1 - (now - g.hitAt) / 400);
+    g.group.visible = true;
+    g.group.position.set(x + Math.sin(now / 25) * 8 * shake, r * 1.3, y);
+    g.group.rotation.z = Math.sin(now / 900) * 0.06 + Math.sin(now / 30) * 0.12 * shake;
+    g.group.scale.setScalar(r);
+    g.mat.color.copy(g.base).lerp(g.hurt, 1 - hp / max);
+  }
+
   update(snakes, food, now, pu = [], chunks = [], coins = []) {
     const m = this._m, q = this._q, pos = this._p, sc = this._s, col = this._c;
     const dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 0;

@@ -68,6 +68,12 @@ const C = Object.freeze({
   OFFER_TIME: 20, // secondes pour choisir un pouvoir (ensuite : au hasard)
   EXPLODE_R: 380, // rayon de l'Explosion
   GUARD_R: 400, // portée du Garde du corps
+  // Modes coopératifs
+  TETHER_MAX: 850, // Attelage : au-delà, le lien casse
+  EGG_HP: 100, EGG_R: 85, EGG_WAVES: 10, // Défends l'œuf
+  RAID_MASS: 2500, // Raid : taille du Titan (au moins)
+  BANK_R: 170, // Gardien et Éclaireur : distance pour rapporter les pièces
+  RESCUE_GOAL: 10, CAGES: 4, BASE_R: 260, // Sauvetage
 });
 
 // Bonus : durée de l'effet en secondes
@@ -86,9 +92,19 @@ const BOT_NAMES = [
 ];
 const { variantIndex, SKIN_ORDER } = require('./progress');
 const { drawOffer } = require('./boons');
+const { MODE_IDS } = require('./modes');
 
 // Niveau d'un pouvoir (mode rogue-like) sur un serpent : 0 pour les bots
 function lv(s, id) { return s && s.boons ? s.boons[id] || 0 : 0; }
+// Ennemi : un bot qui n'est pas un allié (les bébés du Sauvetage sont dans l'équipe)
+function enemy(s) { return s.isBot && !s.ally; }
+// Distance d'un point au segment [a, b]
+function distSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const L = dx * dx + dy * dy || 1;
+  const k = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L));
+  return Math.hypot(px - ax - k * dx, py - ay - k * dy);
+}
 const SKINS = SKIN_ORDER;
 // Longueur (masse) qui correspond à un nombre de segments : inverse de lengthFor
 function massForLength(n) { return Math.max(0, (n - 12) / 0.45); }
@@ -203,7 +219,8 @@ class Snake {
   // Taille qui compte pour savoir qui mange qui : double sous Géant
   eff(time) {
     const titan = lv(this, 'titan');
-    return this.mass * (this.has(FX.GIANT, time) ? 2 : 1) * (titan > 1 ? 1.3 : titan ? 1.15 : 1);
+    return this.mass * (this.has(FX.GIANT, time) ? 2 : 1) * (titan > 1 ? 1.3 : titan ? 1.15 : 1)
+      * (this.role === 'guard' ? 1.3 : 1); // Gardien : compte plus gros
   }
 }
 
@@ -220,6 +237,7 @@ class Game {
     this.events = [];
     this.ambientTarget = C.AMBIENT_BOTS;
     this.boonsOn = true; // rogue-like : pouvoirs à choisir (désactivable, pour les tests)
+    this.mode = 'classic'; // mode de jeu (choisi dans le salon)
     this._ser = null;
     this._serTick = -1;
     this.reset();
@@ -255,6 +273,7 @@ class Game {
       this.lives = Math.max(this.lives, C.START_LIVES + pl.perks.lives); // Vie en plus
       this.spawnPlayer(pl);
     }
+    this.setupMode();
     this.rebuildGrid();
   }
 
@@ -271,12 +290,28 @@ class Game {
     this.phase = 'lobby';
     this.wave = 0;
     this.score = 0;
+    this.links = []; this.egg = null; this.raid = null; this.rescue = null; // état du mode
   }
 
   hostId() {
     let id = 0;
     for (const pl of this.players.values()) if (!id || pl.id < id) id = pl.id;
     return id;
+  }
+
+  // L'hôte choisit le mode de jeu dans le salon
+  setMode(pid, mode) {
+    if (this.phase !== 'lobby' || pid !== this.hostId() || !MODE_IDS.includes(mode)) return false;
+    this.mode = mode;
+    return true;
+  }
+
+  // Gardien et Éclaireur : chacun choisit son rôle dans le salon
+  setRole(pid, role) {
+    const pl = this.players.get(pid);
+    if (!pl || this.phase !== 'lobby' || !['guard', 'scout'].includes(role)) return false;
+    pl.role = role;
+    return true;
   }
 
   // L'hôte lance la partie depuis le salon
@@ -391,6 +426,7 @@ class Game {
       speedUp: pl.perks.speed, turboUp: pl.perks.turbo,
     });
     s.boons = pl.boons; // pouvoirs du joueur (même objet : un nouveau choix s'applique tout de suite)
+    if (this.mode === 'roles') this.applyRole(s, pl);
     pl.inputAngle = angle;
     pl.inputBoost = false;
     pl.snakeId = s.id;
@@ -434,7 +470,8 @@ class Game {
   spawnWave() {
     const n = Math.max(1, this.players.size);
     const w = this.wave;
-    const count = Math.min(C.MAX_BOTS, Math.round((3 + w * 2.5) * (1 + 0.35 * (n - 1))));
+    const modeK = this.mode === 'rescue' ? 0.7 : 1; // Sauvetage : un peu moins d'ennemis
+    const count = Math.min(C.MAX_BOTS, Math.round((3 + w * 2.5) * (1 + 0.35 * (n - 1)) * modeK));
     const aggr = Math.min(0.85, 0.1 + w * 0.07);
     const ref = this.teamRef();
     const hunters = Math.max(1, Math.round(count * Math.min(0.5, C.HUNTER_SHARE + (w - 1) * C.HUNTER_SHARE_WAVE)));
@@ -484,6 +521,7 @@ class Game {
     this.eatFood();
     this.pickPowerups();
     this.collide();
+    this.updateMode(dt);
     for (const s of this.snakes.values()) {
       if (s.isBot && (this.tick + s.id) % 2 === 0) this.think(s);
     }
@@ -572,7 +610,7 @@ class Game {
   peekStats(pid) {
     const pl = this.players.get(pid);
     if (!pl) return null;
-    return { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0), boons: { ...pl.boons } };
+    return { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0), boons: { ...pl.boons }, mode: this.mode };
   }
 
   // Statistiques accumulées depuis le dernier crédit, puis remise à zéro
@@ -580,8 +618,8 @@ class Game {
     const pl = this.players.get(pid);
     if (!pl) return null;
     // score de l'équipe (classement) ; team = nombre de joueurs de la partie (classement solo ou multi)
-    const st = { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0), boons: { ...pl.boons } };
-    pl.stats = { eats: 0, cuts: 0, pickups: 0, coins: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 };
+    const st = { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0), boons: { ...pl.boons }, mode: this.mode };
+    pl.stats = { eats: 0, cuts: 0, pickups: 0, coins: 0, win: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 };
     return st;
   }
 
@@ -631,6 +669,277 @@ class Game {
   spawnCoin(x, y) {
     if (this.food.length >= C.FOOD_MAX) return;
     this.food.push({ id: this.nextFoodId = (this.nextFoodId || 0) + 1, x, y, v: 2, r: 13, h: 45, coin: true, eaten: false });
+  }
+
+  // ---------- Modes coopératifs (prototypes) ----------
+
+  setupMode() {
+    this.links = []; this.egg = null; this.raid = null; this.rescue = null;
+    this.ambientTarget = C.AMBIENT_BOTS;
+    if (this.mode === 'egg') this.egg = { x: 0, y: 0, r: C.EGG_R, hp: C.EGG_HP, max: C.EGG_HP };
+    if (this.mode === 'raid') {
+      const hp = 10 + 4 * Math.max(0, this.players.size - 1);
+      this.raid = { hp, max: hp, phase: 1, weak: [], nextMinion: 0, nextCharge: 0, titanId: 0 };
+      this.ambientTarget = 8;
+    }
+    if (this.mode === 'rescue') this.rescue = { saved: 0, goal: C.RESCUE_GOAL, cages: [], nextCage: 0 };
+    if (this.mode === 'roles') { // rôles par défaut : le premier Gardien, les autres Éclaireurs
+      const pls = [...this.players.values()];
+      if (pls.length && !pls.some((p) => p.role === 'guard')) pls[0].role = 'guard';
+      for (const pl of pls) {
+        if (!pl.role) pl.role = 'scout';
+        const sn = pl.snakeId && this.snakes.get(pl.snakeId);
+        if (sn) this.applyRole(sn, pl);
+      }
+    }
+  }
+
+  updateMode(dt) {
+    if (this.phase === 'lobby' || this.phase === 'over') return;
+    if (this.mode === 'tether') this.updateTether();
+    else if (this.mode === 'egg') this.updateEgg();
+    else if (this.mode === 'raid') this.updateRaid();
+    else if (this.mode === 'roles') this.updateRoles(dt);
+    else if (this.mode === 'rescue') this.updateRescue();
+  }
+
+  // Fin de partie gagnée (modes avec un objectif) : récompense et retour au salon
+  win(text) {
+    this.phase = 'over';
+    this.phaseEnd = this.time + C.GAMEOVER_DELAY;
+    this.score += 2000;
+    for (const pl of this.players.values()) pl.stats.win = 1;
+    this.events.push({ k: 'over', w: this.wave, sc: Math.floor(this.score), win: 1, txt: text });
+  }
+
+  lose(text) {
+    this.phase = 'over';
+    this.phaseEnd = this.time + C.GAMEOVER_DELAY;
+    this.events.push({ k: 'over', w: this.wave, sc: Math.floor(this.score), txt: text });
+  }
+
+  // --- Attelage : un rayon entre les têtes des joueurs (dans l'ordre d'arrivée) coupe les ennemis
+  updateTether() {
+    const t = this.time;
+    const heads = [...this.players.values()].map((pl) => pl.snakeId && this.snakes.get(pl.snakeId)).filter(Boolean);
+    this.links = [];
+    for (let i = 0; i + 1 < heads.length; i++) {
+      const A = heads[i], B = heads[i + 1];
+      const ax = A.head.x, ay = A.head.y, bx = B.head.x, by = B.head.y;
+      const on = Math.hypot(bx - ax, by - ay) <= C.TETHER_MAX;
+      this.links.push([A.id, B.id, on ? 1 : 0]);
+      if (!on) continue;
+      for (const b of [...this.snakes.values()]) {
+        if (!enemy(b) || !b.alive || b.isSafe(t) || t < (b.zapCd || 0)) continue;
+        if (b.maxX < Math.min(ax, bx) - 60 || b.minX > Math.max(ax, bx) + 60
+          || b.maxY < Math.min(ay, by) - 60 || b.minY > Math.max(ay, by) + 60) continue;
+        let idx = -1;
+        for (let k = 0; k < b.parts.length; k += 2) {
+          const q = b.parts[k];
+          if (distSeg(q.x, q.y, ax, ay, bx, by) < b.r * 0.8 + 6) { idx = k; break; }
+        }
+        if (idx < 0) continue;
+        b.zapCd = t + 0.4;
+        const by_ = Math.hypot(b.parts[idx].x - ax, b.parts[idx].y - ay) < Math.hypot(b.parts[idx].x - bx, b.parts[idx].y - by) ? A : B;
+        this.events.push({ k: 'zap', x: Math.round(b.parts[idx].x), y: Math.round(b.parts[idx].y) });
+        if (b.titan) continue;
+        if (idx < Math.max(4, b.parts.length * C.HEAD_ZONE)) { // tête tranchée : le serpent est détruit
+          this.stat(by_, 'eats');
+          this.hit(by_, 'eat', 20 + Math.floor(b.mass / 2), b.head.x, b.head.y);
+          this.killSnake(b, by_, false, false);
+        } else this.cutSnake(b, idx, by_);
+      }
+    }
+  }
+
+  // --- Défends l'œuf : un ennemi qui l'atteint l'abîme (et disparaît)
+  updateEgg() {
+    const e = this.egg;
+    for (const b of [...this.snakes.values()]) {
+      if (!enemy(b) || b.ambient || !b.alive) continue;
+      const h = b.head;
+      if (Math.hypot(h.x - e.x, h.y - e.y) > e.r + b.r) continue;
+      const dmg = Math.max(4, Math.min(25, Math.round(4 + Math.sqrt(b.mass) / 3)));
+      e.hp = Math.max(0, e.hp - dmg);
+      this.events.push({ k: 'eggHit', d: dmg, x: Math.round(h.x), y: Math.round(h.y) });
+      this.killSnake(b, null, true, false);
+      if (e.hp <= 0) { this.lose("L'œuf a été détruit"); return; }
+    }
+  }
+
+  // --- Raid : le Titan, ses points faibles, ses phases et ses sbires
+  spawnTitan() {
+    const mass = Math.max(C.RAID_MASS, this.teamRef() * 4);
+    const ti = this.spawnBot(mass, 0.6, 'Titan', false, 'lava');
+    ti.titan = true; ti.boss = true; ti.spawnMass = mass;
+    this.raid.titanId = ti.id;
+    this.raid.mass = mass;
+    this.raid.weak = [0.3, 0.55, 0.8].map((f) => ({ f, down: 0 }));
+    this.events.push({ k: 'raid', ph: 1 });
+  }
+
+  titan() { return this.raid && this.snakes.get(this.raid.titanId); }
+
+  // Une tête de joueur touche le Titan : sur un point faible, ça le blesse (et on rebondit) ; sinon règles normales
+  hitWeakPoint(a, ti, idx) {
+    const t = this.time;
+    const n = ti.parts.length;
+    for (const w of this.raid.weak) {
+      if (t < w.down || Math.abs(idx - Math.floor(w.f * n)) > 4) continue;
+      this.raid.hp--;
+      w.down = t + 3;
+      w.f = 0.2 + this.rng() * 0.7; // il réapparaîtra ailleurs
+      a.ghostUntil = t + 0.8; // on rebondit sans risque
+      a.angle = a.targetAngle = normAngle(a.angle + Math.PI);
+      const p = ti.parts[idx];
+      this.stat(a, 'cuts');
+      this.hit(a, 'cut', 100, p.x, p.y);
+      this.events.push({ k: 'weak', p: a.playerId, x: Math.round(p.x), y: Math.round(p.y), hp: this.raid.hp });
+      if (this.raid.hp <= 0) this.titanDown(ti);
+      return true;
+    }
+    return a.has(FX.DASH, t); // en Dash, on traverse le Titan sans risque
+  }
+
+  titanDown(ti) {
+    for (let i = 0; i < 40; i++) {
+      const p = ti.parts[Math.floor(this.rng() * ti.parts.length)];
+      this.spawnCoin(p.x + (this.rng() - 0.5) * 80, p.y + (this.rng() - 0.5) * 80);
+    }
+    this.coinExpire = Math.max(this.coinExpire || 0, this.time + 25);
+    this.killSnake(ti, null, false, false);
+    this.win('Le Titan est vaincu !');
+  }
+
+  updateRaid() {
+    const R = this.raid, ti = this.titan(), t = this.time;
+    if (!ti) return;
+    ti.mass = R.mass; // le Titan ne grossit ni ne rapetisse
+    const ph = R.hp / R.max > 0.66 ? 1 : R.hp / R.max > 0.33 ? 2 : 3;
+    if (ph !== R.phase) {
+      R.phase = ph;
+      ti.turnMul = ph === 3 ? 1.6 : 1.2;
+      this.events.push({ k: 'raid', ph });
+      this.offerAll(ph === 3); // un pouvoir à chaque nouvelle phase
+    }
+    if (ph >= 2 && t >= R.nextMinion) { // sbires
+      R.nextMinion = t + (ph === 3 ? 8 : 11);
+      const tail = ti.parts[ti.parts.length - 1];
+      for (let i = 0; i < ph; i++) {
+        const m = this.spawnBot(this.teamRef() * (0.4 + this.rng() * 0.4), 0.8);
+        m.parts.forEach((q) => { q.x = tail.x + (this.rng() - 0.5) * 60; q.y = tail.y + (this.rng() - 0.5) * 60; });
+        m.ghostUntil = t + 1.5;
+      }
+    }
+  }
+
+  thinkTitan(b) {
+    const R = this.raid, t = this.time;
+    if (R.phase >= 2 && t >= R.nextCharge) { // charge vers le joueur le plus proche
+      R.nextCharge = t + (R.phase === 3 ? 4 : 7);
+      b.boostUntil = t + 1.6;
+      b.aggr = 1;
+    }
+  }
+
+  // --- Gardien et Éclaireur
+  applyRole(s, pl) {
+    s.role = pl.role || 'scout';
+    if (s.role === 'guard') {
+      s.mass = Math.max(s.mass, C.START_MASS * 3 + pl.perks.startMass);
+      s.speedUp = pl.perks.speed - 0.2;
+    } else s.speedUp = pl.perks.speed + 0.3;
+  }
+
+  updateRoles(dt) {
+    // Des pièces apparaissent régulièrement sur la carte
+    this.coinAcc = (this.coinAcc || 0) + dt;
+    if (this.coinAcc >= 1.2) {
+      this.coinAcc = 0;
+      if (this.food.filter((f) => f.coin).length < 60) {
+        const p = this.randomInDisk(C.WORLD_R * 0.85);
+        this.spawnCoin(p.x, p.y);
+      }
+    }
+    // Un Éclaireur qui rejoint un Gardien lui confie ses pièces
+    const guards = [...this.snakes.values()].filter((g) => g.role === 'guard');
+    for (const sc of this.snakes.values()) {
+      if (sc.role !== 'scout' || !sc.cargo) continue;
+      const near = guards.some((g) => g.parts.some((q, i) => i % 3 === 0 && Math.hypot(q.x - sc.head.x, q.y - sc.head.y) < C.BANK_R));
+      if (!near) continue;
+      const n = sc.cargo;
+      sc.cargo = 0;
+      const pl = this.players.get(sc.playerId);
+      if (pl) pl.stats.coins += n;
+      this.score += n * C.COIN_SCORE * 2;
+      this.events.push({ k: 'bank', p: sc.playerId, n, x: Math.round(sc.head.x), y: Math.round(sc.head.y) });
+    }
+  }
+
+  // --- Sauvetage : cages, bébés alliés, base au centre
+  updateRescue() {
+    const S = this.rescue, t = this.time;
+    if (S.cages.length < C.CAGES && t >= S.nextCage) {
+      S.nextCage = t + 6;
+      const p = this.findSpot(C.WORLD_R * 0.85, 0, () => false);
+      if (Math.hypot(p.x, p.y) > C.BASE_R + 500) S.cages.push({ id: this.nextId++, x: p.x, y: p.y, hits: 0, cd: 0 });
+    }
+    // Coups de tête dans les cages
+    for (const s of this.snakes.values()) {
+      if (s.isBot) continue;
+      for (let i = S.cages.length - 1; i >= 0; i--) {
+        const c = S.cages[i];
+        if (t < c.cd || Math.hypot(c.x - s.head.x, c.y - s.head.y) > 50 + s.r) continue;
+        c.hits++;
+        c.cd = t + 0.5;
+        if (c.hits < 3) { this.events.push({ k: 'cage', x: Math.round(c.x), y: Math.round(c.y), n: c.hits }); continue; }
+        S.cages.splice(i, 1);
+        S.nextCage = Math.max(S.nextCage, t + 4);
+        for (let k = 0; k < 2; k++) { // deux bébés par cage
+          const baby = new Snake(this.nextId++, {
+            name: 'Bébé', hue: 300, isBot: true, mass: 14, x: c.x + k * 30, y: c.y, angle: this.rng() * TAU,
+            skin: 'candy', ghostUntil: t + 1.5, compact: true,
+          });
+          baby.ally = s.playerId;
+          this.snakes.set(baby.id, baby);
+        }
+        this.events.push({ k: 'freed', p: s.playerId, x: Math.round(c.x), y: Math.round(c.y) });
+      }
+    }
+    // Bébés arrivés à la base
+    for (const b of [...this.snakes.values()]) {
+      if (!b.ally || Math.hypot(b.head.x, b.head.y) > C.BASE_R) continue;
+      b.alive = false;
+      this.snakes.delete(b.id);
+      S.saved++;
+      this.score += 300;
+      const pl = this.players.get(b.ally);
+      if (pl) pl.stats.coins += 3;
+      this.events.push({ k: 'saved', x: Math.round(b.head.x), y: Math.round(b.head.y), n: S.saved });
+      if (S.saved >= S.goal) { this.win('Tous les bébés sont sauvés !'); return; }
+    }
+  }
+
+  // Bébé allié : suit son sauveteur, mord les petits ennemis tout proches
+  thinkAlly(b) {
+    const h = b.head, t = this.time;
+    const pl = this.players.get(b.ally);
+    let lead = pl && pl.snakeId && this.snakes.get(pl.snakeId);
+    if (!lead) for (const s of this.snakes.values()) if (!s.isBot) { lead = s; break; }
+    let desired = b.angle;
+    let prey = null, pd = 200;
+    for (const s of this.snakes.values()) {
+      if (!enemy(s) || s.mass >= b.mass * 0.9 || s.isSafe(t)) continue;
+      const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
+      if (d < pd) { pd = d; prey = s; }
+    }
+    if (prey) desired = Math.atan2(prey.head.y - h.y, prey.head.x - h.x);
+    else if (lead) {
+      const tx = lead.head.x - Math.cos(lead.angle) * (lead.r * 4 + 60), ty = lead.head.y - Math.sin(lead.angle) * (lead.r * 4 + 60);
+      if (Math.hypot(tx - h.x, ty - h.y) > 40) desired = Math.atan2(ty - h.y, tx - h.x);
+    }
+    b.targetAngle = normAngle(desired);
+    b.boost = false;
   }
 
   // ---------- Rogue-like : pouvoirs ----------
@@ -773,7 +1082,7 @@ class Game {
   magnets(dt) {
     const t = this.time;
     for (const s of this.snakes.values()) {
-      const R = Math.max(s.has(1, t) ? s.magnetR : 0, 110 * lv(s, 'magnet')); // bonus ou Aimant permanent
+      const R = Math.max(s.has(1, t) ? s.magnetR : 0, 110 * lv(s, 'magnet'), s.role === 'scout' ? 170 : 0); // bonus, Aimant permanent, Éclaireur
       if (!R) continue;
       const R2 = R * R;
       const h = s.parts[0];
@@ -798,7 +1107,7 @@ class Game {
   moveSnake(s, dt) {
     const r = s.r;
     const diff = normAngle(s.targetAngle - s.angle);
-    const turn = turnRateFor(r, s.isBot) * dt;
+    const turn = turnRateFor(r, s.isBot) * (s.turnMul || 1) * dt;
     s.angle = normAngle(s.angle + clamp(diff, -turn, turn));
 
     const turbo = s.has(FX.SPEED, this.time);
@@ -868,7 +1177,10 @@ class Game {
           const v = this.event && this.event.k === 'frenzy' ? f.v * 2 : f.v; // Frénésie : nourriture double
           s.mass += v * this.growth(s) * (1 + 0.25 * lv(s, 'glutton')); // Gourmand
           if (!s.isBot) this.score += v;
-          if (f.coin && !s.isBot) {
+          if (f.coin && !s.isBot && s.role === 'scout') { // Éclaireur : il porte la pièce
+            s.cargo = (s.cargo || 0) + 1;
+            this.events.push({ k: 'coin', p: s.playerId, x: Math.round(f.x), y: Math.round(f.y), c: 1 });
+          } else if (f.coin && !s.isBot) {
             this.score += C.COIN_SCORE;
             this.stat(s, 'coins');
             this.events.push({ k: 'coin', p: s.playerId, x: Math.round(f.x), y: Math.round(f.y) });
@@ -906,7 +1218,7 @@ class Game {
       this.grid.query(h.x, h.y, ra + this.maxR, (p) => {
         const b = p.s;
         if (b === a || dead.has(b)) return false;
-        if (!a.isBot && !b.isBot) return false; // coéquipiers : on se traverse
+        if (!enemy(a) && !enemy(b)) return false; // coéquipiers (et bébés alliés) : on se traverse
         if (b.isGhost(t)) return false;
         const rr = ra * 0.55 + b.r;
         const dx = p.x - h.x, dy = p.y - h.y;
@@ -915,6 +1227,7 @@ class Game {
       });
       if (!other) continue;
       const idx = other.parts.indexOf(part);
+      if (other.titan && !a.isBot && this.hitWeakPoint(a, other, idx)) continue; // Raid : point faible touché
       const headZone = idx < Math.max(4, other.parts.length * C.HEAD_ZONE);
       const dashing = a.has(FX.DASH, t);
       const jaw = 1 + 0.15 * lv(a, 'jaw'); // Mâchoire d'acier : coupe plus gros que soi
@@ -948,6 +1261,7 @@ class Game {
   // aux couleurs du serpent.
   cutSnake(s, idx, by) {
     if (!s.isBot && this.guarded(s)) return; // Garde du corps : un coéquipier veille
+    if (s.titan || s.role === 'guard') return; // le Titan et le Gardien ne se coupent pas
     const keepMass = Math.max(4, massForLength(idx));
     const lostParts = s.parts.slice(idx);
     const lost = Math.max(0, s.mass - keepMass);
@@ -999,6 +1313,10 @@ class Game {
     }
 
     if (s.playerId && lv(s, 'explode')) this.explode(s); // Explosion : on part avec panache
+    if (s.cargo) { // Éclaireur : il perd les pièces qu'il portait
+      for (let i = 0; i < s.cargo; i++) this.spawnCoin(h.x + (this.rng() - 0.5) * 120, h.y + (this.rng() - 0.5) * 120);
+      this.coinExpire = Math.max(this.coinExpire || 0, this.time + 25);
+    }
 
     if (s.playerId) {
       const pl = this.players.get(s.playerId);
@@ -1028,7 +1346,7 @@ class Game {
     let botsAlive = 0, humansAlive = 0;
     for (const s of this.snakes.values()) {
       if (!s.isBot) humansAlive++;
-      else if (!s.ambient) botsAlive++; // seuls les bots de la vague comptent pour la finir
+      else if (!s.ambient && !s.ally) botsAlive++; // seuls les bots de la vague comptent pour la finir
     }
     this.botsAlive = botsAlive;
 
@@ -1048,14 +1366,18 @@ class Game {
     if (this.phase === 'break' && this.time >= this.phaseEnd) {
       this.wave++;
       this.phase = 'wave';
-      this.spawnWave();
-    } else if (this.phase === 'wave' && botsAlive === 0) {
+      if (this.mode === 'raid') this.spawnTitan(); else this.spawnWave();
+    } else if (this.phase === 'wave' && botsAlive === 0 && this.mode !== 'raid') {
       this.bestWave = this.wave;
       this.phase = 'break';
       this.phaseEnd = this.time + C.WAVE_BREAK;
       this.lives = Math.min(C.MAX_LIVES, this.lives + 1);
       this.score += 250 * this.wave;
       this.events.push({ k: 'clear', w: this.wave });
+      if (this.mode === 'egg') {
+        this.egg.hp = Math.min(this.egg.max, this.egg.hp + 10); // l'œuf se remet un peu
+        if (this.wave >= C.EGG_WAVES) { this.win("L'œuf a éclos !"); return; }
+      }
       this.offerAll(this.wave % 5 === 0); // rogue-like : un pouvoir à choisir ; après un boss, un légendaire
     }
 
@@ -1093,10 +1415,12 @@ class Game {
   }
 
   think(b) {
+    if (b.ally) { this.thinkAlly(b); return; }
     const h = b.parts[0];
     const r = b.r;
     const t = this.time;
     let desired = b.angle;
+    if (b.titan) this.thinkTitan(b);
 
     // 1) Chasse : couper la route d'un joueur proche
     if (b.aggr > 0 && t >= b.nextHuntCheck) {
@@ -1120,8 +1444,13 @@ class Game {
       const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
       if (d < threatD) { threatD = d; threat = s; }
     }
-    if (threat) {
+    // Défends l'œuf : les bots de la vague foncent sur l'œuf (sauf proie toute proche)
+    const toEgg = this.mode === 'egg' && this.egg && !b.ambient
+      && !(prey && Math.hypot(prey.head.x - h.x, prey.head.y - h.y) < 250);
+    if (threat && !b.titan) {
       desired = Math.atan2(h.y - threat.head.y, h.x - threat.head.x);
+    } else if (toEgg) {
+      desired = Math.atan2(this.egg.y - h.y, this.egg.x - h.x);
     } else if (prey) {
       const ph = prey.head;
       const lead = prey.r * 1.5 + 20; // on vise la tête : au contact, le plus gros mange
@@ -1197,6 +1526,7 @@ class Game {
         f: (s.has(0, this.time) ? 1 : 0) | (s.has(1, this.time) ? 2 : 0) | (s.has(2, this.time) ? 4 : 0)
           | (s.has(FX.GIANT, this.time) ? 8 : 0) | (s.has(FX.DASH, this.time) ? 16 : 0),
         sp: Math.round(this.speedOf(s)), // vitesse réelle (prédiction côté client)
+        ...(s.role ? { ro: s.role === 'guard' ? 'g' : 's' } : {}), ...(s.ally ? { al: 1 } : {}), ...(s.titan ? { ti: 1 } : {}),
       });
     }
     const allies = [];
@@ -1216,15 +1546,38 @@ class Game {
         np: this.players.size, al: allies, bh: botHeads,
         ch: [...this.players.values()].filter((p) => p.offer).map((p) => p.name), // qui choisit encore son pouvoir
         ho: this.hostId(), // hôte (lance la partie depuis le salon)
-        pl: this.phase === 'lobby' ? [...this.players.values()].map((p) => [p.id, p.name, p.skin, p.hue]) : null,
+        pl: this.phase === 'lobby' ? [...this.players.values()].map((p) => [p.id, p.name, p.skin, p.hue, p.role || '']) : null,
         pw: this.powerups.flatMap((p) => [Math.round(p.x), Math.round(p.y), p.k]),
         // Événement en cours : genre, secondes restantes, centre (pluie de pièces)
         ev: this.event ? [this.event.k, Math.ceil(this.event.until - this.time), Math.round(this.event.x), Math.round(this.event.y)] : null,
+        mo: this.mode, // mode de jeu
+        md: this.modeState(),
       },
       lb,
     };
     this._serTick = this.tick;
     return this._ser;
+  }
+
+  // État du mode, pour l'affichage (objectif, éléments sur la carte)
+  modeState() {
+    const t = this.time;
+    if (this.mode === 'tether') return { tl: this.links || [], max: C.TETHER_MAX };
+    if (this.egg) return { egg: [Math.round(this.egg.x), Math.round(this.egg.y), this.egg.r, this.egg.hp, this.egg.max] };
+    if (this.raid) {
+      const ti = this.titan();
+      const wp = [];
+      if (ti) for (const w of this.raid.weak) {
+        if (t < w.down) continue;
+        const q = ti.parts[Math.min(ti.parts.length - 1, Math.floor(w.f * ti.parts.length))];
+        wp.push(Math.round(q.x), Math.round(q.y));
+      }
+      return { raid: [this.raid.hp, this.raid.max, this.raid.phase], wp, tid: ti ? ti.id : 0 };
+    }
+    if (this.rescue) {
+      return { rs: [this.rescue.saved, this.rescue.goal, C.BASE_R], cg: this.rescue.cages.flatMap((c) => [Math.round(c.x), Math.round(c.y), c.hits]) };
+    }
+    return null;
   }
 
   snapshotFor(pid, events) {
@@ -1263,6 +1616,7 @@ class Game {
         rs: me ? 0 : Math.max(0, Math.ceil(pl.respawnAt - this.time)),
         kb: pl.killedBy, cam: [Math.round(cx), Math.round(cy)], fx,
         bo: pl.boons, // pouvoirs (rogue-like)
+        cg: me && me.cargo ? me.cargo : 0, ro: pl.role || '', // Gardien et Éclaireur
         of: pl.offer ? [pl.offer.ids, Math.max(0, Math.ceil(pl.offer.until - this.time)), pl.rerolls || 0] : null, // choix en cours
       },
       snakes, food, pu, team: ser.team, lb: ser.lb, ev: events,

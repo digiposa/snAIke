@@ -168,7 +168,7 @@ function creditPlayer(ws) {
   const stats = room.game.takeStats(ws.pid);
   if (!stats || !stats.maxLen) return;
   const out = P.credit(p, stats);
-  if (stats.score > 0) submitScore({ c: p.code, n: P.displayName(p), s: stats.score, w: stats.bestWave, k: p.equip.skin, m: LB.modeOf(stats.team), p: stats.team });
+  if (stats.score > 0 && (!stats.mode || stats.mode === 'classic')) submitScore({ c: p.code, n: P.displayName(p), s: stats.score, w: stats.bestWave, k: p.equip.skin, m: LB.modeOf(stats.team), p: stats.team });
   saveProfiles();
   if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'reward', ...out, profile: P.publicView(p) }));
 }
@@ -264,6 +264,10 @@ wss.on('connection', (ws) => {
       ws.room.game.setInput(ws.pid, msg.a, msg.b);
     } else if (msg.t === 'pick' && ws.room) {
       ws.room.game.pickBoon(ws.pid, msg.i); // rogue-like : choix d'un pouvoir
+    } else if (msg.t === 'mode' && ws.room) {
+      ws.room.game.setMode(ws.pid, msg.m);
+    } else if (msg.t === 'role' && ws.room) {
+      ws.room.game.setRole(ws.pid, msg.r);
     } else if (msg.t === 'start' && ws.room) {
       ws.room.game.startGame(ws.pid); // l'hôte lance la partie depuis le salon
     } else if (msg.t === 'reroll' && ws.room) {

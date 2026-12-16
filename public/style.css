@@ -1084,3 +1084,47 @@ body.inLobby #menuBtn, body.inLobby #touchHint, body.inLobby #center { display: 
 .lobbyWait { text-align: center; margin: 0; }
 .welcomePanel .hint.small { font-size: 12px; margin: 0; }
 .welcomePanel .hint.small a { color: var(--mute); }
+
+/* ---------- Salon : choix du mode et du rôle ---------- */
+.lobbyModeHead { display: flex; justify-content: space-between; align-items: baseline; }
+.lobbyModeHead span { color: var(--mute); font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; }
+.lobbyModeHead b { font: 400 18px var(--display); color: var(--gold); }
+.lobbyModes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.lobbyModes button {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; min-height: 62px; cursor: pointer;
+  border: 2px solid var(--line); border-radius: 12px; background: #0f1628; color: var(--ink); font: 400 13px/1.1 var(--display);
+}
+.lobbyModes button svg { width: 22px; height: 22px; color: var(--mute); }
+.lobbyModes button.on { border-color: var(--gold); background: #2a2410; }
+.lobbyModes button.on svg { color: var(--gold); }
+.lobbyModes.readonly button:not(.on) { opacity: .45; }
+.lobbyModes button:disabled { cursor: default; }
+.lobbyModeDesc { margin: 0; text-align: center; min-height: 2.6em; }
+.lobbyRoles button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.lobbyRoles button svg { width: 18px; height: 18px; }
+@media (max-width: 600px) { .lobbyPanel { padding: 16px; gap: 8px; } .lobbyRoom b { font-size: 26px; } }
+
+/* ---------- Modes coopératifs : objectif ---------- */
+#objBar {
+  position: fixed; top: calc(14px + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 6;
+  display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; min-width: 260px; max-width: 46vw;
+  padding: 8px 14px; border-radius: 14px; background: rgba(11,16,32,.85); border: 2px solid var(--line);
+  box-shadow: 0 4px 0 #05070f; pointer-events: none; font-weight: 800; font-size: 14px;
+}
+#objBar svg { width: 20px; height: 20px; color: var(--gold); grid-row: 1 / span 2; }
+#objBar i { display: block; height: 8px; border-radius: 99px; background: #26304a; overflow: hidden; }
+#objBar i b { display: block; height: 100%; background: var(--ally); transform-origin: left; transition: transform .3s; }
+#objBar.nobar i { display: none; }
+#objBar.nobar svg { grid-row: auto; }
+#objBar.warn { border-color: #ff4d5e; }
+#objBar.warn i b { background: #ff4d5e; }
+#objBar.hurt { animation: objHurt .4s ease-out; }
+@keyframes objHurt { 0%, 40% { border-color: #ff4d5e; transform: translateX(-50%) scale(1.06); } }
+body.hasObj #feed { top: calc(70px + var(--safe-t)); }
+#center .gold { color: var(--gold); }
+@media (max-width: 600px) and (orientation: portrait) {
+  #objBar { top: auto; bottom: calc(150px + var(--safe-b)); min-width: 0; max-width: 90vw; font-size: 13px; }
+  body.hasObj #feed { top: calc(186px + var(--safe-t)); }
+}
+.lobbyPanel { max-height: calc(100% - 24px); overflow-y: auto; }
+.lobbyPanel > * { flex-shrink: 0; }
