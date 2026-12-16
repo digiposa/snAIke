@@ -207,3 +207,14 @@ test('améliorations Pièces en plus et XP en plus', () => {
   assert.strictEqual(net(rb), Math.floor(base.coins * 1.2));
   assert.strictEqual(rb.xp, Math.floor(base.xp * 1.1));
 });
+
+test('récompenses bornées même avec des nombres énormes', () => {
+  const st = { eats: 300, cuts: 500, pickups: 40, coins: 50, bestWave: 13, maxLen: 1.6e13, maxCombo: 48, score: 1.3e14, team: 2 };
+  const r = P.rewardsFor(st);
+  assert.ok(r.coins <= 5000, `pièces plafonnées (${r.coins})`);
+  assert.ok(P.rewardsFor({ ...st, maxLen: 1e6 }).coins - P.rewardsFor({ ...st, maxLen: 1e3 }).coins < 200, 'la longueur rapporte de moins en moins');
+  const p = P.newProfile('BOA-HUGE234');
+  P.credit(p, { ...st, maxLen: Infinity, score: NaN });
+  assert.ok(Number.isFinite(p.coins) && Number.isFinite(p.xp) && p.level < 200);
+  assert.strictEqual(p.stats.bestScore, 0, 'un score invalide ne compte pas');
+});

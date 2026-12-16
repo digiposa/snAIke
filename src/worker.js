@@ -317,7 +317,10 @@ export class Room extends DurableObject {
             if (r.status === 200) { profile = r.data; conn.profile = pcode; }
           } catch { /* profil indisponible : on joue sans progression */ }
         }
-        if (!this.game) this.game = new Game();
+        if (!this.game) {
+          await this.flushPending(); // parties d'une instance précédente (coupée par une mise à jour) : on les crédite
+          if (!this.game) this.game = new Game();
+        }
         if (this.game.players.size >= C.MAX_PLAYERS) {
           server.send(JSON.stringify({ t: 'error', msg: `La salle ${this.code} est pleine (${C.MAX_PLAYERS} joueurs max).` }));
           server.close(1000, 'full');
@@ -340,6 +343,7 @@ export class Room extends DurableObject {
         this.game.rerollBoon(conn.pid);
       } else if (msg.t === 'leave' && conn.pid) {
         // Le joueur quitte : on crédite d'abord (le récapitulatif arrive avec « reward »), puis « bye »
+        conn.leaving = true;
         await this.credit(conn);
         try { server.send(JSON.stringify({ t: 'bye' })); } catch { /* déjà fermé */ }
       } else if (msg.t === 'ping') {
@@ -351,6 +355,7 @@ export class Room extends DurableObject {
 
     const leave = () => {
       if (!this.clients.has(conn)) return;
+      conn.leaving = true;
       this.credit(conn); // ce qui a été fait depuis la dernière fin de partie compte aussi
       this.clients.delete(conn);
       this.game.removePlayer(conn.pid);
@@ -366,19 +371,64 @@ export class Room extends DurableObject {
   async credit(conn) {
     if (!conn.profile || !this.game) return;
     const stats = this.game.takeStats(conn.pid);
+    await this.dropPending(conn.profile); // crédité : plus rien d'orphelin pour ce profil
     if (!stats || !stats.maxLen) return;
+    const data = await this.creditStats(conn.profile, stats);
+    if (data) try { conn.ws.send(JSON.stringify({ t: 'reward', ...data })); } catch { /* déjà parti */ }
+  }
+
+  // Crédit d'un profil + classement ; renvoie le résumé (ou null)
+  async creditStats(code, stats) {
     try {
-      const r = await profileCall(this.env, conn.profile, '/credit', { stats });
-      if (r.status !== 200) return;
-      try { conn.ws.send(JSON.stringify({ t: 'reward', ...r.data })); } catch { /* déjà parti */ }
+      const r = await profileCall(this.env, code, '/credit', { stats });
+      if (r.status !== 200) return null;
       if (stats.score > 0) {
         const pr = r.data.profile;
         await boardCall(this.env, '/submit', {
-          c: conn.profile, n: pr.displayName, s: stats.score, w: stats.bestWave, k: pr.equip.skin,
+          c: code, n: pr.displayName, s: stats.score, w: stats.bestWave, k: pr.equip.skin,
           m: LB.modeOf(stats.team), p: stats.team,
         });
       }
-    } catch { /* joueur parti ou profil indisponible */ }
+      return r.data;
+    } catch { return null; } // profil indisponible
+  }
+
+  // ---------- Parties interrompues (mise à jour du serveur, plantage) ----------
+  // Toutes les 10 s, la progression de chaque joueur est sauvegardée. Si la salle disparaît
+  // sans avoir crédité (redémarrage), une alarme la crédite 90 s plus tard, ou le prochain
+  // joueur qui rejoint la salle.
+
+  async savePending() {
+    if (!this.game) return;
+    const pending = {};
+    for (const c of this.clients) {
+      if (!c.profile || c.leaving) continue;
+      const st = this.game.peekStats(c.pid);
+      if (st && st.maxLen) pending[c.profile] = st;
+    }
+    await this.ctx.storage.put('pending', pending);
+    await this.ctx.storage.setAlarm(Date.now() + 90000);
+  }
+
+  async dropPending(code) {
+    const pending = (await this.ctx.storage.get('pending')) || {};
+    if (!(code in pending)) return;
+    delete pending[code];
+    await this.ctx.storage.put('pending', pending);
+  }
+
+  async flushPending() {
+    const pending = (await this.ctx.storage.get('pending')) || {};
+    await this.ctx.storage.delete('pending');
+    for (const [code, stats] of Object.entries(pending)) await this.creditStats(code, stats);
+  }
+
+  async alarm() {
+    if (this.clients.size) { // partie en cours (par exemple en pause) : on repousse
+      await this.ctx.storage.setAlarm(Date.now() + 90000);
+      return;
+    }
+    await this.flushPending();
   }
 
   startLoop() {
@@ -399,6 +449,7 @@ export class Room extends DurableObject {
         if (g.tick % SEND_EVERY !== 0) continue;
         const events = g.takeEvents();
         if (events.some((e) => e.k === 'over')) for (const c of this.clients) this.credit(c); // fin de partie
+        if (g.tick % (C.TICK_HZ * 10) === 0) this.savePending(); // sauvegarde de la progression
         for (const c of this.clients) {
           const snap = g.snapshotFor(c.pid, events);
           if (!snap) continue;

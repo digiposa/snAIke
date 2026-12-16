@@ -539,6 +539,13 @@ class Game {
     this.events.push({ k: 'hit', p: pl.id, t: kind, c: pl.combo, g: gain, x: Math.round(x), y: Math.round(y) });
   }
 
+  // Statistiques accumulées depuis le dernier crédit, sans les remettre à zéro (sauvegarde en cours de partie)
+  peekStats(pid) {
+    const pl = this.players.get(pid);
+    if (!pl) return null;
+    return { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0), boons: { ...pl.boons } };
+  }
+
   // Statistiques accumulées depuis le dernier crédit, puis remise à zéro
   takeStats(pid) {
     const pl = this.players.get(pid);

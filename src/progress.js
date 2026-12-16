@@ -173,17 +173,33 @@ function missionInfo(m) {
 }
 
 // Pièces et XP gagnés pour une partie, d'après ce qui s'y est passé (calculé par le serveur)
+const MAX_GAME_COINS = 5000; // plafond de pièces gagnées en une partie (hors niveaux et missions)
+
+// Statistiques d'une partie : nombres finis, positifs, raisonnables
+function cleanStats(st) {
+  const n = (v, max) => (Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), max) : 0);
+  return {
+    ...st,
+    eats: n(st.eats, 1e5), cuts: n(st.cuts, 1e5), pickups: n(st.pickups, 1e5), coins: n(st.coins, 1e5),
+    bestWave: n(st.bestWave, 1000), maxLen: n(st.maxLen, 1e9), maxCombo: n(st.maxCombo, 1e4), score: n(st.score, 1e15),
+  };
+}
+
 function rewardsFor(st) {
-  const coins = Math.max(0, Math.floor(
-    5 + st.bestWave * 8 + st.eats * 6 + st.cuts * 3 + st.pickups * 2 + st.maxLen / 10
-      + Math.max(0, (st.maxCombo || 0) - 1) * 5 // bonus de combo
-      + Math.min(200, st.coins || 0), // Pluie de pièces : chaque pièce ramassée en est une vraie
-  ));
+  st = cleanStats(st);
+  // La longueur rapporte de moins en moins (elle grandit vite au fil des vagues) : 40 → 12, 1000 → 56, 100 000 → 135
+  const length = 12 * Math.log2(1 + st.maxLen / 40);
+  const coins = Math.min(MAX_GAME_COINS, Math.max(0, Math.floor(
+    5 + st.bestWave * 8 + st.eats * 6 + st.cuts * 3 + st.pickups * 2 + length
+      + Math.max(0, st.maxCombo - 1) * 5 // bonus de combo
+      + Math.min(200, st.coins), // Pluie de pièces : chaque pièce ramassée en est une vraie
+  )));
   return { coins, xp: Math.floor(coins * 1.5) };
 }
 
 // Crédite une partie : pièces, XP (et niveaux), statistiques, missions. Renvoie le résumé.
 function credit(p, st, today = dayKey()) {
+  st = cleanStats(st);
   refreshMissions(p, today);
   const r = rewardsFor(st);
   r.coins = Math.floor(r.coins * (1 + upTotal(p, 'coins'))); // Pièces en plus
@@ -199,7 +215,7 @@ function credit(p, st, today = dayKey()) {
   const out = { coins: r.coins, xp: r.xp, levels: 0, missions: [], records, game: { ...st }, startXp: p.xp, startLevel: p.level };
   p.coins += r.coins;
   p.xp += r.xp;
-  while (p.xp >= xpForLevel(p.level)) {
+  while (p.xp >= xpForLevel(p.level) && out.levels < 100) {
     p.xp -= xpForLevel(p.level);
     p.level++;
     p.coins += LEVEL_COINS;
