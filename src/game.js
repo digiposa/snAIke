@@ -196,21 +196,30 @@ class Snake {
     if (opts.compact) {
       // Enroulé en spirale autour de (x, y), tête à l'extérieur : il se déroule en avançant
       // au lieu d'apparaître avec un long corps en ligne droite.
-      const gap = Math.max(30, this.r * 2.2); // écart entre deux tours
-      const a = gap / TAU; // spirale r = a·θ
-      const L = n * sp;
-      const tMax = Math.sqrt((2 * L) / a);
-      const phi = opts.angle - Math.PI / 2 - tMax; // la tête part dans la direction voulue
-      for (let i = 0; i < n; i++) {
-        const t = Math.sqrt((2 * Math.max(0, L - i * sp)) / a);
-        this.parts.push({ x: opts.x + a * t * Math.cos(t + phi), y: opts.y + a * t * Math.sin(t + phi), s: this });
-      }
+      for (let i = 0; i < n; i++) this.parts.push({ x: 0, y: 0, s: this });
+      this.coil(opts.x, opts.y, opts.angle);
     } else {
       for (let i = 0; i < n; i++) {
         this.parts.push({ x: opts.x - Math.cos(opts.angle) * sp * i, y: opts.y - Math.sin(opts.angle) * sp * i, s: this });
       }
     }
   }
+  // Enroule le corps en spirale autour de (x, y), la tête à l'extérieur, tournée vers angle
+  coil(x, y, angle) {
+    const n = this.parts.length, sp = spacingFor(this.r);
+    const gap = Math.max(30, this.r * 2.2); // écart entre deux tours
+    const a = gap / TAU; // spirale r = a·θ
+    const L = n * sp;
+    const tMax = Math.sqrt((2 * L) / a);
+    const phi = angle - Math.PI / 2 - tMax; // la tête part dans la direction voulue
+    for (let i = 0; i < n; i++) {
+      const t = Math.sqrt((2 * Math.max(0, L - i * sp)) / a);
+      this.parts[i].x = x + a * t * Math.cos(t + phi);
+      this.parts[i].y = y + a * t * Math.sin(t + phi);
+    }
+    this.angle = this.targetAngle = angle;
+  }
+
   get r() { return radiusFor(this.mass); }
   get head() { return this.parts[0]; }
   isGhost(time) { return time < this.ghostUntil; }
@@ -448,6 +457,7 @@ class Game {
     });
     s.boons = pl.boons; // pouvoirs du joueur (même objet : un nouveau choix s'applique tout de suite)
     if (this.mode === 'roles') this.applyRole(s, pl);
+    if (this.mods && this.mods.ice) s.turnMul = 0.3; // sol glissant
     pl.inputAngle = angle;
     pl.inputBoost = false;
     pl.snakeId = s.id;
@@ -698,16 +708,38 @@ class Game {
 
   setupMode() {
     this.links = []; this.egg = null; this.raid = null; this.rescue = null; this.adv = null;
+    this.mods = {}; this.zones = null; this.wind = null; this.blizzard = null; this.trail = null;
     this.ambientTarget = C.AMBIENT_BOTS;
     this.eggWaves = C.EGG_WAVES;
     if (this.mode === 'egg') this.egg = { x: 0, y: 0, r: C.EGG_R, hp: C.EGG_HP, max: C.EGG_HP };
     if (this.mode === 'adventure') {
       const def = LEVEL[this.level] || LEVEL.f1;
-      this.adv = { def, start: 0, deaths: 0, eats: 0, coins: 0, maxLen: 0, nextWave: 0, acc: 0 };
-      if (def.kind === 'egg') { this.egg = { x: 0, y: 0, r: C.EGG_R, hp: C.EGG_HP, max: C.EGG_HP }; this.eggWaves = def.n; }
+      const wave0 = def.wave0 || 0; // difficulté du chapitre : on démarre à une vague plus avancée
+      this.adv = { def, start: 0, deaths: 0, eats: 0, coins: 0, maxLen: 0, nextWave: 0, acc: 0, wave0 };
+      if (def.kind === 'egg') { this.egg = { x: 0, y: 0, r: C.EGG_R, hp: C.EGG_HP, max: C.EGG_HP }; this.eggWaves = wave0 + def.n; }
       if (def.kind === 'boss') {
         const hp = def.hp + 4 * Math.max(0, this.players.size - 1);
-        this.raid = { hp, max: hp, phase: 1, weak: [], nextMinion: 0, nextCharge: 0, titanId: 0, early: true, name: def.bossName, skin: def.skin };
+        this.raid = {
+          hp, max: hp, phase: 1, weak: [], nextMinion: 0, nextCharge: 0, titanId: 0, early: true,
+          name: def.bossName, skin: def.skin, burrow: !!def.burrow, frost: !!def.frost, nextBurrow: 0, up: 0,
+        };
+      }
+      // Règles du chapitre
+      this.mods = def.mods || {};
+      if (this.mods.quicksand) { // sables mouvants : des zones qui ralentissent, loin du centre
+        this.zones = [];
+        for (let i = 0; i < this.mods.quicksand; i++) {
+          const p = this.randomInDisk(C.WORLD_R * 0.78);
+          if (Math.hypot(p.x, p.y) < 500) { i--; continue; }
+          this.zones.push({ x: p.x, y: p.y, r: 220 + this.rng() * 120 });
+        }
+      }
+      if (this.mods.wind) this.wind = { on: false, next: this.time + 15, until: 0, dx: 0, dy: 0 };
+      if (this.mods.blizzard) this.blizzard = { on: false, next: this.time + 15, until: 0 };
+      if (def.frost) this.trail = [];
+      for (const pl of this.players.values()) { // sol glissant : on tourne moins vite
+        const sn = pl.snakeId && this.snakes.get(pl.snakeId);
+        if (sn) sn.turnMul = this.mods.ice ? 0.3 : 1;
       }
       this.ambientTarget = def.kind === 'boss' ? 6 : def.kind === 'survive' || def.kind === 'egg' ? 8 : 10;
     }
@@ -764,6 +796,7 @@ class Game {
   startAdventure() {
     const A = this.adv, k = A.def.kind;
     A.start = this.time;
+    if (A.wave0) this.wave = A.wave0 + 1; // chapitre plus avancé : des vagues plus fortes
     if (k === 'eat') this.advBots();
     if (k === 'survive' || k === 'egg') this.spawnWave();
     if (k === 'survive') A.nextWave = this.time + 25;
@@ -774,11 +807,67 @@ class Game {
   advBots() {
     let n = 0;
     for (const s of this.snakes.values()) if (enemy(s) && !s.ambient) n++;
-    for (; n < 6; n++) this.spawnBot(10 + this.rng() * Math.max(20, this.teamRef() * 0.7), 0.3);
+    const k = this.adv.def.botK || 1; // chapitres avancés : des proies plus costaudes et plus mordantes
+    for (; n < 6; n++) this.spawnBot((10 + this.rng() * Math.max(20, this.teamRef() * 0.7)) * k, Math.min(0.8, 0.3 * k));
+  }
+
+  // Règles des chapitres : tempêtes, blizzard, traînée gelée, boss qui s'enfouit
+  updateChapter(dt) {
+    const t = this.time;
+    const W = this.wind;
+    if (W) {
+      if (!W.on && t >= W.next) {
+        const a = this.rng() * TAU;
+        Object.assign(W, { on: true, until: t + 8, dx: Math.cos(a) * 130, dy: Math.sin(a) * 130 });
+        this.events.push({ k: 'storm', t: 'wind', a: Math.round(a * 100) / 100 });
+      } else if (W.on && t >= W.until) { W.on = false; W.next = t + 16 + this.rng() * 8; }
+    }
+    const B = this.blizzard;
+    if (B) {
+      if (!B.on && t >= B.next) { B.on = true; B.until = t + 7; this.events.push({ k: 'storm', t: 'blizzard' }); }
+      else if (B.on && t >= B.until) { B.on = false; B.next = t + 16 + this.rng() * 8; }
+    }
+    const ti = this.titan();
+    if (this.trail && ti && !ti.hidden) { // Serpent de givre : traînée gelée derrière lui
+      const tail = ti.parts[Math.min(ti.parts.length - 1, 12)];
+      const last = this.trail[this.trail.length - 1];
+      if (!last || Math.hypot(last.x - tail.x, last.y - tail.y) > 50) this.trail.push({ x: tail.x, y: tail.y, t });
+      while (this.trail.length && t - this.trail[0].t > 9) this.trail.shift();
+      for (const s of this.snakes.values()) {
+        if (s.isBot) continue;
+        const h = s.head;
+        if (this.trail.some((p) => (p.x - h.x) ** 2 + (p.y - h.y) ** 2 < 70 * 70)) {
+          if (!(s.slowUntil > t)) this.events.push({ k: 'frozen', p: s.playerId, x: Math.round(h.x), y: Math.round(h.y) });
+          s.slowUntil = t + 1.5;
+        }
+      }
+    }
+    const R = this.raid;
+    if (R && R.burrow && ti) { // Ver des sables : s'enfouit, puis resurgit près d'un joueur
+      if (!ti.hidden && t >= R.nextBurrow && R.nextBurrow) {
+        ti.hidden = true; ti.ghostUntil = t + 4; R.up = t + 4;
+        this.events.push({ k: 'burrow', x: Math.round(ti.head.x), y: Math.round(ti.head.y) });
+      } else if (ti.hidden && t >= R.up) {
+        const humans = [...this.snakes.values()].filter((s) => !s.isBot);
+        const target = humans[Math.floor(this.rng() * humans.length)];
+        if (target) {
+          const a = this.rng() * TAU;
+          const x = target.head.x + Math.cos(a) * 520, y = target.head.y + Math.sin(a) * 520;
+          const d = Math.hypot(x, y), lim = C.WORLD_R * 0.75;
+          const k = d > lim ? lim / d : 1;
+          ti.coil(x * k, y * k, Math.atan2(target.head.y - y * k, target.head.x - x * k));
+        }
+        ti.hidden = false; ti.ghostUntil = t + 0.6;
+        R.nextBurrow = t + (R.phase === 3 ? 8 : 12);
+        this.events.push({ k: 'emerge', x: Math.round(ti.head.x), y: Math.round(ti.head.y) });
+      }
+      if (!R.nextBurrow) R.nextBurrow = t + 10;
+    }
   }
 
   updateAdventure(dt) {
     const A = this.adv, def = A.def, t = this.time;
+    if (this.phase === 'wave') this.updateChapter(dt);
     for (const s of this.snakes.values()) if (!s.isBot && s.mass > A.maxLen) A.maxLen = s.mass;
     if (this.egg) this.updateEgg();
     if (this.raid) this.updateRaid();
@@ -1187,10 +1276,18 @@ class Game {
     }
   }
 
+  inQuicksand(h) {
+    for (const z of this.zones) if ((h.x - z.x) ** 2 + (h.y - z.y) ** 2 < z.r * z.r) return true;
+    return false;
+  }
+
   // Vitesse : Dash > accélération (Turbo, bots) > normale ; la Frénésie accélère tout le monde
   speedOf(s) {
     let v = s.has(FX.DASH, this.time) ? C.DASH_SPEED : s.boosting ? C.BOOST_SPEED * (1 + s.turboUp) : C.BASE_SPEED;
     v *= 1 + 0.08 * lv(s, 'speed') + s.speedUp; // Écailles lisses (pouvoir) et Vitesse (amélioration)
+    if (this.zones && this.inQuicksand(s.parts[0])) v *= 0.55; // sables mouvants
+    if (this.blizzard && this.blizzard.on) v *= 0.65; // blizzard
+    if (s.slowUntil > this.time) v *= 0.5; // traînée gelée
     return this.event && this.event.k === 'frenzy' ? v * C.FRENZY_SPEED : v;
   }
 
@@ -1206,6 +1303,7 @@ class Game {
     const h = s.parts[0];
     h.x += Math.cos(s.angle) * speed * dt;
     h.y += Math.sin(s.angle) * speed * dt;
+    if (this.wind && this.wind.on && !s.titan) { h.x += this.wind.dx * dt; h.y += this.wind.dy * dt; } // tempête
 
     if (s.boosting && !turbo) { // les bots paient leurs accélérations, pas le Turbo
       const lost = C.BOOST_COST * dt;
@@ -1623,6 +1721,7 @@ class Game {
           | (s.has(FX.GIANT, this.time) ? 8 : 0) | (s.has(FX.DASH, this.time) ? 16 : 0),
         sp: Math.round(this.speedOf(s)), // vitesse réelle (prédiction côté client)
         ...(s.role ? { ro: s.role === 'guard' ? 'g' : 's' } : {}), ...(s.ally ? { al: 1 } : {}), ...(s.titan ? { ti: 1 } : {}),
+        ...(s.hidden ? { hid: 1 } : {}), ...(s.turnMul && s.turnMul !== 1 && !s.isBot ? { tm: s.turnMul } : {}),
       });
     }
     const allies = [];
@@ -1665,7 +1764,7 @@ class Game {
     if (this.raid) {
       const ti = this.titan();
       md.wp = [];
-      if (ti) for (const w of this.raid.weak) {
+      if (ti && !ti.hidden) for (const w of this.raid.weak) {
         if (t < w.down) continue;
         const q = ti.parts[Math.min(ti.parts.length - 1, Math.floor(w.f * ti.parts.length))];
         md.wp.push(Math.round(q.x), Math.round(q.y));
@@ -1679,9 +1778,14 @@ class Game {
     if (this.adv) {
       const A = this.adv, k = A.def.kind;
       const prog = k === 'length' ? Math.floor(A.maxLen) : k === 'eat' ? A.eats : k === 'coins' ? A.coins
-        : k === 'survive' ? (this.phase === 'wave' ? Math.floor(t - A.start) : 0) : k === 'egg' ? this.wave : 0;
+        : k === 'survive' ? (this.phase === 'wave' ? Math.floor(t - A.start) : 0) : k === 'egg' ? Math.max(0, this.wave - A.wave0) : 0;
       md.adv = [A.def.id, k, prog, A.def.n || 0, this.phase === 'wave' ? Math.floor(t - A.start) : 0, A.deaths];
     }
+    if (this.zones) md.qs = this.zones.flatMap((z) => [Math.round(z.x), Math.round(z.y), Math.round(z.r)]);
+    if (this.wind && this.wind.on) md.wind = [Math.round(this.wind.dx), Math.round(this.wind.dy), Math.ceil(this.wind.until - t)];
+    if (this.blizzard && this.blizzard.on) md.bz = Math.ceil(this.blizzard.until - t);
+    if (this.trail && this.trail.length) md.ft = this.trail.flatMap((p) => [Math.round(p.x), Math.round(p.y)]);
+    if (this.raid && this.titan() && this.titan().hidden) md.dig = [Math.round(this.titan().head.x), Math.round(this.titan().head.y)];
     return Object.keys(md).length ? md : null;
   }
 

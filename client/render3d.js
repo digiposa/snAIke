@@ -192,6 +192,12 @@ export class World3D {
   }
 
   // Met à jour toutes les instances pour l'image courante.
+  // Couleur du sol selon le chapitre d'aventure (null : couleur normale)
+  setTheme(color) {
+    const c = color ?? 0x7b8598;
+    if (this.arena && this.theme !== c) { this.theme = c; this.arena.floor.material.color.setHex(c); }
+  }
+
   // Défends l'œuf : l'œuf de dragon au centre (x, y, rayon, vie, vie max) ; null pour le cacher
   setEgg(e, now) {
     if (!e) { if (this.egg) this.egg.group.visible = false; return; }

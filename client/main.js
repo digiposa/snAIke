@@ -1266,6 +1266,18 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       } else if (e.k === 'over') {
         lastOver = e;
         if (e.win) { burst(cam.x, cam.y, 45, 80); banner(`VICTOIRE !<small>${esc(e.txt || '')}</small>`, 3500); }
+      } else if (e.k === 'storm') {
+        banner(e.t === 'wind' ? 'TEMPÊTE DE SABLE !<small>Le vent pousse tout le monde</small>' : 'BLIZZARD !<small>Tout le monde ralentit</small>', 2600);
+        sound.play('frenzy');
+      } else if (e.k === 'burrow') {
+        burst(e.x, e.y, 38, 40);
+        feed("Le Ver des sables s'enfouit… attention, il va resurgir !", 'bad');
+      } else if (e.k === 'emerge') {
+        burst(e.x, e.y, 38, 70);
+        sound.play('boom');
+        impact(14, 0.06);
+      } else if (e.k === 'frozen') {
+        if (e.p === myPid) { addPop(e.x, e.y, 'GELÉ !', '#bff6ff', 30); sound.play('shield'); }
       } else if (e.k === 'zap') {
         burst(e.x, e.y, 190, 22);
         sound.play('cut');
@@ -1440,10 +1452,15 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     $('advChapters').innerHTML = CHAPTERS.map((c) => {
       const total = c.levels.reduce((sum, l) => sum + (adv[l.id] || 0), 0);
       return `<button type="button" role="tab" data-ch="${c.id}" class="${c.id === advChapter ? 'on' : ''}" style="--cc:${c.color}"${c.soon ? ' disabled' : ''}>
-        <svg><use href="#${c.icon}"/></svg><span>${esc(c.name)}</span><small>${c.soon ? 'Bientôt' : `${total} / ${c.levels.length * 3} étoiles`}</small></button>`;
+        <svg><use href="#${c.icon}"/></svg><span>${esc(c.name)}</span><small>${c.soon ? 'Bientôt'
+          : !levelUnlocked(adv, c.levels[0].id) ? 'Verrouillé' : `${total} / ${c.levels.length * 3} étoiles`}</small></button>`;
     }).join('');
     const ch = CHAPTERS.find((c) => c.id === advChapter);
-    $('advIntro').textContent = ch.intro || '';
+    const ci = CHAPTERS.indexOf(ch);
+    const prevBoss = ci > 0 && CHAPTERS[ci - 1].levels[CHAPTERS[ci - 1].levels.length - 1];
+    $('advIntro').textContent = !levelUnlocked(adv, ch.levels[0].id) && prevBoss
+      ? `Verrouillé : bats ${prevBoss.bossName ? `le boss « ${prevBoss.bossName} »` : 'le chapitre précédent'} pour ouvrir ce chapitre.`
+      : ch.intro || '';
     if (!advSel || !ADV_LEVEL[advSel] || ADV_LEVEL[advSel].chapter !== ch.id) {
       const open = ch.levels.filter((l) => levelUnlocked(adv, l.id));
       advSel = (open.find((l) => !adv[l.id]) || open[open.length - 1] || ch.levels[0]).id; // le prochain à faire
@@ -1731,7 +1748,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     const age = Math.min(0.35, Math.max(0, (now - offset - L.tm + net.rtt) / 1000));
     const r = sl.r, sp = Math.min(r, SIM.R_SOFT) * 0.84; // les points envoyés sont espacés de 2 segments
     const speed = sl.sp || (sl.b ? SIM.BOOST_SPEED : SIM.BASE_SPEED); // vitesse réelle (Dash, Frénésie…)
-    const turn = turnRateFor(r);
+    const turn = turnRateFor(r) * (sl.tm || 1); // (glace : on tourne moins vite)
     const p = sl.p.slice();
     let a = sl.a;
     const steps = Math.ceil(age * 120);
@@ -1831,8 +1848,76 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     ctx.closePath();
   }
 
+  // Météo des chapitres : traînées de sable qui filent avec le vent, flocons du blizzard (en écran)
+  let weather = [];
+  function drawWeather(md, dt) {
+    const wind = md.wind, snow = md.bz;
+    if (!wind && !snow) { weather = []; return; }
+    const n = wind ? 6 : 4;
+    for (let i = 0; i < n && weather.length < 220; i++) {
+      weather.push({ x: Math.random() * W, y: Math.random() * H, life: 1, sz: 1 + Math.random() * 2.5 });
+    }
+    const wx = wind ? wind[0] : 30, wy = wind ? wind[1] : 140;
+    const k = Math.hypot(wx, wy) || 1;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const p of weather) {
+      p.x += (wx / k) * (wind ? 900 : 140) * dt; p.y += (wy / k) * (wind ? 900 : 140) * dt;
+      p.life -= dt * (wind ? 1.4 : 0.5);
+      if (wind) {
+        ctx.strokeStyle = `rgba(232,200,140,${0.5 * p.life})`; ctx.lineWidth = p.sz;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - (wx / k) * 40, p.y - (wy / k) * 40); ctx.stroke();
+      } else {
+        ctx.fillStyle = `rgba(255,255,255,${0.8 * p.life})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.sz * 1.4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    weather = weather.filter((p) => p.life > 0 && p.x > -60 && p.x < W + 60 && p.y > -60 && p.y < H + 60);
+    // Voile coloré sur les bords
+    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, wind ? 'rgba(210,160,80,.35)' : 'rgba(220,240,255,.45)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
   function drawModeOverlay(md, now, list) {
     ctx.save();
+    // Sables mouvants
+    if (md.qs) {
+      for (let i = 0; i < md.qs.length; i += 3) {
+        const ring = groundRing(md.qs[i], md.qs[i + 1], md.qs[i + 2], 1, 36);
+        if (!ring) continue;
+        ctx.fillStyle = 'rgba(176,130,60,.32)'; strokePts(ring); ctx.fill();
+        ctx.setLineDash([12, 10]); ctx.lineDashOffset = now / 60;
+        ctx.strokeStyle = 'rgba(232,190,110,.7)'; ctx.lineWidth = 3; strokePts(ring); ctx.stroke();
+        ctx.setLineDash([]);
+        const inner = groundRing(md.qs[i], md.qs[i + 1], md.qs[i + 2] * 0.5, 1, 24);
+        if (inner) { ctx.setLineDash([8, 12]); ctx.lineDashOffset = -now / 40; strokePts(inner); ctx.stroke(); ctx.setLineDash([]); }
+      }
+    }
+    // Traînée gelée du Serpent de givre
+    if (md.ft) {
+      ctx.fillStyle = 'rgba(190,235,255,.35)'; ctx.strokeStyle = 'rgba(220,248,255,.8)'; ctx.lineWidth = 2;
+      for (let i = 0; i < md.ft.length; i += 2) {
+        const ring = groundRing(md.ft[i], md.ft[i + 1], 60, 1, 14);
+        if (!ring) continue;
+        strokePts(ring); ctx.fill(); strokePts(ring); ctx.stroke();
+      }
+    }
+    // Le Ver des sables, enfoui : le sable remue là où il est
+    if (md.dig) {
+      const k = 1 + 0.2 * Math.sin(now / 90);
+      const ring = groundRing(md.dig[0], md.dig[1], 120 * k, 2, 28);
+      if (ring) {
+        ctx.fillStyle = 'rgba(176,130,60,.4)'; strokePts(ring); ctx.fill();
+        ctx.strokeStyle = '#e8be6e'; ctx.lineWidth = 4; strokePts(ring); ctx.stroke();
+        const c = world.project(md.dig[0], md.dig[1], 10);
+        ctx.font = '400 30px "Lilita One", system-ui, sans-serif';
+        ctx.fillStyle = '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5;
+        ctx.strokeText('?', c.x, c.y + 10); ctx.fillText('?', c.x, c.y + 10);
+      }
+    }
     // Attelage : rayon entre les têtes
     if (md.tl) {
       const byId = new Map(list.map((x) => [x.i, x])); // (contient déjà ma position prédite)
@@ -1959,7 +2044,10 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     updateInput();
 
     // Géant : le serpent est dessiné 30 % plus gros
-    const drawn = snakes.some((s) => s.f & 8) ? snakes.map((s) => (s.f & 8 ? { ...s, r: s.r * 1.3 } : s)) : snakes;
+    let drawn = snakes.some((s) => s.f & 8) ? snakes.map((s) => (s.f & 8 ? { ...s, r: s.r * 1.3 } : s)) : snakes;
+    if (drawn.some((s) => s.hid)) drawn = drawn.filter((s) => !s.hid); // le Ver des sables, enfoui
+    const advT = st && st.team.mo === 'adventure' && ADV_LEVEL[st.team.lv];
+    world.setTheme(advT ? CHAPTERS.find((c) => c.id === advT.chapter).ground : null); // sol du chapitre
     world.update(drawn, food, now, st ? st.pu : [], st ? st.chunks : [], st ? st.coins : []);
     // Turbo : étincelles dorées qui s'échappent derrière la tête
     if (st) {
@@ -1993,6 +2081,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(5,7,15,0.9)';
       for (const s of st.snakes) {
+        if (s.hid) continue; // enfoui : invisible
         const isMe = s.i === st.me.s;
         const pr = world.project(s.p[0], s.p[1], s.r * (s.f & 8 ? 3.4 : 2.6));
         if (!pr.front) continue;
@@ -2015,7 +2104,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     }
 
     // Modes coopératifs : rayon de l'Attelage, points faibles du Titan, base et cages du Sauvetage
-    if (st && st.team.md) drawModeOverlay(st.team.md, now, st.snakes);
+    if (st && st.team.md) { drawModeOverlay(st.team.md, now, st.snakes); drawWeather(st.team.md, dt); }
 
     // Textes qui jaillissent (MIAM !, COUPÉ !, +25…)
     if (pops.length) {
@@ -2134,6 +2223,11 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       mctx.fillStyle = '#ff9de2';
       for (let i = 0; i < (md.cg || []).length; i += 3) mctx.fillRect(c + md.cg[i] * k - 3.5, c + md.cg[i + 1] * k - 3.5, 7, 7);
     }
+    if (md.qs) {
+      mctx.fillStyle = 'rgba(200,150,70,.55)';
+      for (let i = 0; i < md.qs.length; i += 3) { mctx.beginPath(); mctx.arc(c + md.qs[i] * k, c + md.qs[i + 1] * k, Math.max(3, md.qs[i + 2] * k), 0, Math.PI * 2); mctx.fill(); }
+    }
+    if (md.dig) { mctx.strokeStyle = '#ffc23d'; mctx.lineWidth = 2; mctx.beginPath(); mctx.arc(c + md.dig[0] * k, c + md.dig[1] * k, 6, 0, Math.PI * 2); mctx.stroke(); }
     if (md.wp) { mctx.fillStyle = '#ffc23d'; for (let i = 0; i < md.wp.length; i += 2) mctx.fillRect(c + md.wp[i] * k - 2.5, c + md.wp[i + 1] * k - 2.5, 5, 5); }
     const mev = st.team.ev;
     if (mev && mev[0] === 'rain') { // zone de la pluie de pièces, qui pulse

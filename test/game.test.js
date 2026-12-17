@@ -923,3 +923,59 @@ test('fin de partie créditée une seule fois (rien en plus en quittant juste ap
   assert.strictEqual(g.takeStats(a.id), null, 'rien de plus en quittant');
   assert.strictEqual(g.peekStats(a.id), null);
 });
+
+test('chapitres : sables mouvants, tempête, glace et blizzard', () => {
+  // Sables mouvants
+  let { g, s } = advGame(130, 'd1');
+  assert.ok(g.zones.length === 5);
+  const z = g.zones[0];
+  line(s(), z.x, z.y, 0);
+  const base = C.BASE_SPEED * (1 + s().speedUp);
+  assert.ok(Math.abs(g.speedOf(s()) - base * 0.55) < 1e-6, 'ralenti dans le sable');
+  // Tempête : le vent pousse
+  ({ g, s } = advGame(131, 'd2'));
+  g.wind.next = g.time; g.updateChapter(DT);
+  assert.ok(g.wind.on);
+  const before = { x: s().head.x, y: s().head.y };
+  s().angle = s().targetAngle; // (sans changer de direction)
+  const ang = s().angle;
+  g.moveSnake(s(), 1);
+  const moved = { x: s().head.x - before.x - Math.cos(ang) * g.speedOf(s()), y: s().head.y - before.y - Math.sin(ang) * g.speedOf(s()) };
+  assert.ok(Math.hypot(moved.x - g.wind.dx, moved.y - g.wind.dy) < 1, 'poussé par le vent');
+  // Glace : on tourne moins vite
+  ({ g, s } = advGame(132, 'i1'));
+  assert.strictEqual(s().turnMul, 0.3);
+  // Blizzard : tout le monde ralentit
+  ({ g, s } = advGame(133, 'i2'));
+  const v0 = g.speedOf(s());
+  g.blizzard.next = g.time; g.updateChapter(DT);
+  assert.ok(Math.abs(g.speedOf(s()) - v0 * 0.65) < 1e-6);
+});
+
+test("boss des chapitres : le Ver des sables s'enfouit et resurgit, le Serpent de givre gèle", () => {
+  let { g, s } = advGame(140, 'd6');
+  const ver = g.titan();
+  assert.ok(ver.name === 'Ver des sables' && g.raid.burrow);
+  g.raid.nextBurrow = g.time; g.updateChapter(DT);
+  assert.ok(ver.hidden && ver.isGhost(g.time), 'enfoui : intouchable');
+  assert.ok(!g.modeState().wp.length, 'pas de point faible visible sous le sable');
+  g.time = g.raid.up; g.updateChapter(DT);
+  assert.ok(!ver.hidden, 'il resurgit');
+  assert.ok(Math.hypot(ver.head.x - s().head.x, ver.head.y - s().head.y) < 1300, 'près du joueur');
+  ({ g, s } = advGame(141, 'i6'));
+  const givre = g.titan();
+  assert.ok(givre.name === 'Serpent de givre' && g.trail);
+  givre.ghostUntil = 0;
+  const tail = givre.parts[12];
+  g.updateChapter(DT);
+  line(s(), tail.x, tail.y, 0);
+  g.updateChapter(DT);
+  assert.ok(s().slowUntil > g.time, 'gelé par la traînée');
+});
+
+test('chapitres : le premier niveau du Désert se débloque en battant la Reine des ronces', () => {
+  assert.ok(!ADV.levelUnlocked({ f5: 3 }, 'd1'));
+  assert.ok(ADV.levelUnlocked({ f6: 1 }, 'd1'));
+  assert.ok(!ADV.levelUnlocked({ f6: 1 }, 'i1'));
+  assert.ok(ADV.levelUnlocked({ d6: 2 }, 'i1'));
+});
