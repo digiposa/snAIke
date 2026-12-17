@@ -150,6 +150,7 @@ export class World3D {
     wall.position.y = 18;
     this.scene.add(floor, outside, wall);
     this.arena = { floor, outside, wall };
+    this.theme = undefined; // nouveau sol : la lueur du chapitre sera réappliquée
   }
 
   // Qualité graphique : high (tout), medium (moins de pixels et d'ombre), low (ni ombres ni contours)
@@ -192,10 +193,10 @@ export class World3D {
   }
 
   // Met à jour toutes les instances pour l'image courante.
-  // Couleur du sol selon le chapitre d'aventure (null : couleur normale)
+  // Couleur du sol selon le chapitre d'aventure (null : sol normal)
   setTheme(color) {
-    const c = color ?? 0x7b8598;
-    if (this.arena && this.theme !== c) { this.theme = c; this.arena.floor.material.color.setHex(c); }
+    const c = color ?? 0x000000; // lueur du sol (la texture est presque noire : une teinte ne se verrait pas)
+    if (this.arena && this.theme !== c) { this.theme = c; this.arena.floor.material.emissive.setHex(c); }
   }
 
   // Défends l'œuf : l'œuf de dragon au centre (x, y, rayon, vie, vie max) ; null pour le cacher

@@ -721,7 +721,7 @@ class Game {
         const hp = def.hp + 4 * Math.max(0, this.players.size - 1);
         this.raid = {
           hp, max: hp, phase: 1, weak: [], nextMinion: 0, nextCharge: 0, titanId: 0, early: true,
-          name: def.bossName, skin: def.skin, burrow: !!def.burrow, frost: !!def.frost, nextBurrow: 0, up: 0,
+          name: def.bossName, title: def.name, skin: def.skin, burrow: !!def.burrow, frost: !!def.frost, nextBurrow: 0, up: 0,
         };
       }
       // Règles du chapitre
@@ -954,7 +954,7 @@ class Game {
     this.raid.titanId = ti.id;
     this.raid.mass = mass;
     this.raid.weak = [0.3, 0.55, 0.8].map((f) => ({ f, down: 0 }));
-    this.events.push({ k: 'raid', ph: 1 });
+    this.events.push({ k: 'raid', ph: 1, n: R0.title || 'Le Titan' });
   }
 
   titan() { return this.raid && this.snakes.get(this.raid.titanId); }
@@ -998,7 +998,7 @@ class Game {
     if (ph !== R.phase) {
       R.phase = ph;
       ti.turnMul = ph === 3 ? 1.6 : 1.2;
-      this.events.push({ k: 'raid', ph });
+      this.events.push({ k: 'raid', ph, n: R.title || 'Le Titan' });
       this.offerAll(ph === 3); // un pouvoir à chaque nouvelle phase
     }
     if ((ph >= 2 || R.early) && t >= R.nextMinion) { // sbires (dès le début pour un boss d'aventure)

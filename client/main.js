@@ -1292,8 +1292,10 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         impact(e.p === myPid ? 14 : 6, 0.05);
         if (e.p === myPid) addPop(e.x, e.y, 'POINT FAIBLE !', '#ffc23d', 34);
       } else if (e.k === 'raid') {
-        banner(['', 'LE TITAN APPROCHE<small>Vise ses points faibles dorés, évite tout le reste !</small>',
-          "LE TITAN S'ÉNERVE<small>Il charge et appelle des sbires</small>", 'RAGE DU TITAN !<small>Plus que quelques coups !</small>'][e.ph], 3000);
+        const who = (e.n || 'Le Titan').toUpperCase(); // nom du boss (Titan, Reine des ronces, Ver des sables…)
+        const of = who.replace(/^LE /, 'DU ').replace(/^LA /, 'DE LA ');
+        banner(['', `${esc(who)} APPROCHE<small>Vise ses points faibles dorés, évite tout le reste !</small>`,
+          `${esc(who)} S'ÉNERVE<small>Charges et renforts !</small>`, `RAGE ${esc(of)} !<small>Plus que quelques coups !</small>`][e.ph], 3000);
         sound.play('wave');
       } else if (e.k === 'bank') {
         if (e.p === myPid) { addPop(e.x, e.y, `+${e.n} pièces rapportées !`, '#ffc23d', 28); sound.play('record'); }
@@ -1853,9 +1855,9 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
   function drawWeather(md, dt) {
     const wind = md.wind, snow = md.bz;
     if (!wind && !snow) { weather = []; return; }
-    const n = wind ? 6 : 4;
-    for (let i = 0; i < n && weather.length < 220; i++) {
-      weather.push({ x: Math.random() * W, y: Math.random() * H, life: 1, sz: 1 + Math.random() * 2.5 });
+    const n = wind ? 9 : 10;
+    for (let i = 0; i < n && weather.length < 320; i++) {
+      weather.push({ x: Math.random() * W, y: Math.random() * H, life: 1, sz: (wind ? 1.5 : 2.5) + Math.random() * 3 });
     }
     const wx = wind ? wind[0] : 30, wy = wind ? wind[1] : 140;
     const k = Math.hypot(wx, wy) || 1;
@@ -1865,18 +1867,19 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       p.x += (wx / k) * (wind ? 900 : 140) * dt; p.y += (wy / k) * (wind ? 900 : 140) * dt;
       p.life -= dt * (wind ? 1.4 : 0.5);
       if (wind) {
-        ctx.strokeStyle = `rgba(232,200,140,${0.5 * p.life})`; ctx.lineWidth = p.sz;
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - (wx / k) * 40, p.y - (wy / k) * 40); ctx.stroke();
-      } else {
-        ctx.fillStyle = `rgba(255,255,255,${0.8 * p.life})`;
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.sz * 1.4, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = `rgba(240,205,140,${0.75 * p.life})`; ctx.lineWidth = p.sz;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - (wx / k) * 70, p.y - (wy / k) * 70); ctx.stroke();
+      } else { // flocons : blancs, avec un contour sombre pour ne pas les confondre avec la nourriture
+        ctx.fillStyle = `rgba(255,255,255,${0.95 * p.life})`;
+        ctx.strokeStyle = `rgba(120,160,200,${0.6 * p.life})`; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.sz, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
     }
     weather = weather.filter((p) => p.life > 0 && p.x > -60 && p.x < W + 60 && p.y > -60 && p.y < H + 60);
     // Voile coloré sur les bords
     const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, wind ? 'rgba(210,160,80,.35)' : 'rgba(220,240,255,.45)');
+    g.addColorStop(1, wind ? 'rgba(210,160,80,.5)' : 'rgba(230,245,255,.65)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     ctx.restore();
   }
