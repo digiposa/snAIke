@@ -18,5 +18,7 @@ const MODES = [
     desc: 'Cassez les cages à coups de tête pour libérer les bébés serpents, puis ramenez-les à la base au centre. Sauvez-en 10 !' },
 ];
 const MODE_IDS = MODES.map((m) => m.id);
+// Modes jouables seul (l'Attelage et Gardien / Éclaireur demandent au moins deux joueurs)
+const SOLO_MODES = ['classic', 'egg', 'raid', 'rescue'];
 
-module.exports = { MODES, MODE_IDS };
+module.exports = { MODES, MODE_IDS, SOLO_MODES };

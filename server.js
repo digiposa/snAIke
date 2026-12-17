@@ -231,6 +231,7 @@ wss.on('connection', (ws) => {
       if (!room) {
         room = { code, game: new Game(), clients: new Set() };
         if (msg.lobby) room.game.toLobby(); // multijoueur : on se retrouve d'abord dans le salon
+        else if (msg.mode) room.game.setSoloMode(msg.mode); // solo : mode choisi sur l'accueil
         rooms.set(code, room);
       }
       if (room.game.players.size >= C.MAX_PLAYERS) {

@@ -96,6 +96,7 @@
     </section>
 
     <div id="modes" class="playArea">
+      <button id="soloModeBtn" type="button" class="btn friends soloMode"><svg><use href="#i-snake"/></svg><span>Mode : Classique</span></button>
       <button id="tabMulti" type="button" class="btn friends"><svg><use href="#i-users"/></svg>Jouer avec des amis</button>
     </div>
 
@@ -220,6 +221,15 @@
   </div>
 
   <!-- Menu en jeu -->
+  <!-- Mode de jeu en solo -->
+  <div id="soloModes" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="soloModesTitle">
+    <div class="panel">
+      <div class="panelHead"><h2 id="soloModesTitle">Mode de jeu</h2><button id="closeSoloModes" type="button" class="iconBtn flat close" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
+      <div id="soloModeList" class="soloModeList" role="radiogroup" aria-label="Mode de jeu"></div>
+      <p class="hint">L'Attelage et Gardien et Éclaireur se jouent à plusieurs : « Jouer avec des amis ».</p>
+    </div>
+  </div>
+
   <!-- Salon multijoueur : on se retrouve avant de lancer la partie -->
   <div id="lobby" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="lobbyTitle">
     <div class="panel lobbyPanel">

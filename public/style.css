@@ -1128,3 +1128,19 @@ body.hasObj #feed { top: calc(70px + var(--safe-t)); }
 }
 .lobbyPanel { max-height: calc(100% - 24px); overflow-y: auto; }
 .lobbyPanel > * { flex-shrink: 0; }
+
+/* ---------- Mode de jeu en solo ---------- */
+.playArea { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.btn.soloMode { background: rgba(42,36,16,.95); border-color: rgba(255,194,61,.5); }
+.btn.soloMode svg { color: var(--gold); }
+.soloModeList { display: flex; flex-direction: column; gap: 8px; }
+.soloModeItem {
+  display: flex; align-items: center; gap: 14px; padding: 12px 14px; cursor: pointer; text-align: left;
+  border: 2px solid var(--line); border-radius: 16px; background: #0f1628; color: var(--ink); font: inherit;
+}
+.soloModeItem svg { width: 30px; height: 30px; flex: none; color: var(--mute); }
+.soloModeItem span { display: flex; flex-direction: column; gap: 2px; }
+.soloModeItem b { font: 400 18px var(--display); }
+.soloModeItem small { font-size: 13px; color: var(--mute); line-height: 1.3; }
+.soloModeItem.on { border-color: var(--gold); background: #2a2410; }
+.soloModeItem.on svg { color: var(--gold); }

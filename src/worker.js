@@ -330,6 +330,7 @@ export class Room extends DurableObject {
           if (!this.game) {
             this.game = new Game();
             if (msg.lobby) this.game.toLobby(); // multijoueur : on se retrouve d'abord dans le salon
+            else if (msg.mode) this.game.setSoloMode(msg.mode); // solo : mode choisi sur l'accueil
           }
         }
         if (this.game.players.size >= C.MAX_PLAYERS) {

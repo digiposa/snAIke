@@ -92,7 +92,7 @@ const BOT_NAMES = [
 ];
 const { variantIndex, SKIN_ORDER } = require('./progress');
 const { drawOffer } = require('./boons');
-const { MODE_IDS } = require('./modes');
+const { MODE_IDS, SOLO_MODES } = require('./modes');
 
 // Niveau d'un pouvoir (mode rogue-like) sur un serpent : 0 pour les bots
 function lv(s, id) { return s && s.boons ? s.boons[id] || 0 : 0; }
@@ -303,6 +303,14 @@ class Game {
   setMode(pid, mode) {
     if (this.phase !== 'lobby' || pid !== this.hostId() || !MODE_IDS.includes(mode)) return false;
     this.mode = mode;
+    return true;
+  }
+
+  // Partie solo : le mode est choisi sur l'écran d'accueil, avant de rejoindre la salle
+  setSoloMode(mode) {
+    if (!SOLO_MODES.includes(mode)) return false;
+    this.mode = mode;
+    this.setupMode();
     return true;
   }
 

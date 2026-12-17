@@ -826,3 +826,18 @@ test('Sauvetage : 3 coups de tête libèrent deux bébés, ramenés à la base i
   g.updateRescue();
   assert.strictEqual(g.phase, 'over', 'objectif atteint : victoire');
 });
+
+test('modes en solo : œuf, Titan et Sauvetage jouables seul ; pas l’Attelage', () => {
+  for (const mode of ['egg', 'raid', 'rescue']) {
+    const g = new Game(seeded(100));
+    assert.ok(g.setSoloMode(mode));
+    const a = g.addPlayer('Toi');
+    assert.strictEqual(g.mode, mode);
+    assert.ok(g.modeState(), `état du mode ${mode}`);
+    for (let i = 0; i < C.TICK_HZ * 30; i++) { if (a.offer) g.pickBoon(a.id, 0); g.step(DT); }
+  }
+  const g = new Game(seeded(101));
+  assert.ok(!g.setSoloMode('tether'), "l'Attelage demande deux joueurs");
+  const r = new Game(seeded(102)); r.setSoloMode('raid');
+  assert.strictEqual(r.raid.max, 10, 'Titan un peu moins solide en solo');
+});

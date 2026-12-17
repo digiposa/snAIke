@@ -8,7 +8,7 @@ import { profile } from './profile.js';
 import { CATALOG, UPGRADES, xpForLevel } from '../src/progress.js';
 import { C as SIM, turnRateFor } from '../src/game.js';
 import { BY_ID as BOON, RARITY } from '../src/boons.js';
-import { MODES } from '../src/modes.js';
+import { MODES, SOLO_MODES } from '../src/modes.js';
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -897,7 +897,7 @@ import { MODES } from '../src/modes.js';
   function connect(name, room) {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/ws?room=${encodeURIComponent(room)}`);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room, skin, variant, code: profile.code, lobby: !solo }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room, skin, variant, code: profile.code, lobby: !solo, mode: solo ? soloMode : undefined }));
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = () => {
       setBusy(false);
@@ -1044,7 +1044,7 @@ import { MODES } from '../src/modes.js';
   }
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      const open = ['dailyModal', 'boardModal', 'iosModal', 'missionsModal', 'multiModal'].find((id) => !$(id).classList.contains('hidden'));
+      const open = ['dailyModal', 'boardModal', 'iosModal', 'missionsModal', 'multiModal', 'soloModes'].find((id) => !$(id).classList.contains('hidden'));
       if (open) $(open).classList.add('hidden');
       else if (!$('skinsModal').classList.contains('hidden')) $('skinsModal').classList.add('hidden');
       else if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
@@ -1391,6 +1391,31 @@ import { MODES } from '../src/modes.js';
     if (['1', '2', '3', '4'].includes(e.key) && $('boonCards').children[Number(e.key) - 1]) chooseBoon(Number(e.key) - 1);
     else if (e.key === 'r' || e.key === 'R') rerollBoons();
   });
+
+  // ---------- Mode de jeu en solo (écran d'accueil) ----------
+  let soloMode = localStorage.getItem('snakecoop.soloMode') || 'classic';
+  if (!SOLO_MODES.includes(soloMode)) soloMode = 'classic';
+  function renderSoloMode() {
+    const m = MODES.find((x) => x.id === soloMode);
+    $('soloModeBtn').innerHTML = `<svg><use href="#${m.icon}"/></svg><span>Mode : ${esc(m.name)}</span>`;
+    $('soloModeList').innerHTML = MODES.filter((x) => SOLO_MODES.includes(x.id)).map((x) => `
+      <button type="button" role="radio" aria-checked="${x.id === soloMode}" class="soloModeItem${x.id === soloMode ? ' on' : ''}" data-mode="${x.id}">
+        <svg><use href="#${x.icon}"/></svg><span><b>${esc(x.name)}</b><small>${esc(x.desc)}</small></span>
+      </button>`).join('');
+  }
+  renderSoloMode();
+  $('soloModeBtn').onclick = () => { $('soloModes').classList.remove('hidden'); sound.play('click'); };
+  $('closeSoloModes').onclick = () => $('soloModes').classList.add('hidden');
+  $('soloModes').onclick = (e) => { if (e.target === $('soloModes')) $('soloModes').classList.add('hidden'); };
+  $('soloModeList').onclick = (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (!b) return;
+    soloMode = b.dataset.mode;
+    localStorage.setItem('snakecoop.soloMode', soloMode);
+    renderSoloMode();
+    sound.play('select');
+    $('soloModes').classList.add('hidden');
+  };
 
   // ---------- Salon multijoueur ----------
   let lobbyKey = '';
