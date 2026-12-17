@@ -349,6 +349,22 @@ const BEE_GLB = {
 // Queue : abdomen et dard, base côté -X.
 // Ailes : la paire dans le plan XY, jointes au centre ; elles vrombissent très vite.
 const BEE_BODY_GLB = { url: 'models/bee-body.glb', scale: 2.15, stretch: 1.6 };
+// Rayures noires : la texture jaune n'a presque pas de bleu, une simple teinte donnerait du brun ou
+// de l'olive. Ces morceaux portent un marqueur (bleu > 1,5 dans la couleur d'instance) et le shader
+// les passe en niveaux de gris très sombres : vrai noir, duvet conservé.
+function beeBandMaterial(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, r) => {
+    prev.call(mat, shader, r);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+      #if defined( USE_COLOR )
+        if (vColor.b > 1.5) diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) * 0.045 * vColor.r);
+        else diffuseColor.rgb *= vColor.rgb;
+      #endif`);
+  };
+  mat.customProgramCacheKey = () => 'toon-rim-bee';
+  return mat;
+}
 const BEE_TAIL_GLB = { url: 'models/bee-tail.glb' };
 const BEE_WINGS_GLB = {
   url: 'models/bee-wings.glb', root: { x: 0.02, y: 0.3 }, scale: 2.4, at: [-0.9, 1.35],
@@ -404,6 +420,7 @@ export async function loadModels() {
     [BEE_GLB.url, (g) => { PROC.bee.model = prepareHead(g, BEE_GLB.cut); }],
     [BEE_BODY_GLB.url, (g) => {
       PROC.bee.body = prepareSegment(g, BEE_BODY_GLB.scale, BEE_BODY_GLB.stretch);
+      beeBandMaterial(PROC.bee.body.material);
       PROC.bee.bodyModel = true;
     }],
     [BEE_TAIL_GLB.url, (g) => { PROC.bee.tailModel = prepareTail(g); }],
@@ -894,10 +911,10 @@ const PROC = {
   const procHead = bee.head, procTail = bee.tail, procColor = bee.bodyColor;
   bee.model = null;
   bee.head = (h, bot, v) => (bee.model ? modelBeeHead(bee.model) : procHead(h, bot, v));
-  // Corps : larges rayures, 3 morceaux jaunes puis 3 noirs (la texture garde le duvet)
+  // Corps : larges rayures, 3 morceaux jaunes puis 3 noirs (marqueur : voir beeBandMaterial)
   bee.bodyColor = (h, bot, i, out, v) => {
     if (!bee.bodyModel) return procColor(h, bot, i, out, v);
-    return Math.floor(i / 3) % 2 ? out.setRGB(0.12, 0.1, 0.09) : out.setScalar(1.05);
+    return Math.floor(i / 3) % 2 ? out.setRGB(1, 1, 2) : out.setScalar(1.05);
   };
   // Queue : abdomen et dard du modèle, à la taille du bout du corps
   Object.defineProperty(bee, 'tailScale', { get: () => (bee.tailModel ? [3.3, 3.1, 3.0] : [1.3, 0.7, 0.7]) });
