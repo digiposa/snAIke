@@ -349,20 +349,25 @@ const BEE_GLB = {
 // Queue : abdomen et dard, base côté -X.
 // Ailes : la paire dans le plan XY, jointes au centre ; elles vrombissent très vite.
 const BEE_BODY_GLB = { url: 'models/bee-body.glb', scale: 2.15, stretch: 1.6 };
-// Rayures noires : la texture jaune n'a presque pas de bleu, une simple teinte donnerait du brun ou
-// de l'olive. Ces morceaux portent un marqueur (bleu > 1,5 dans la couleur d'instance) et le shader
-// les passe en niveaux de gris très sombres : vrai noir, duvet conservé.
-function beeBandMaterial(mat) {
+// Bandes de couleur sur un corps texturé : une simple teinte ne suffit pas (la texture jaune de
+// l'abeille n'a presque pas de bleu : on obtiendrait du brun ou de l'olive). Ces morceaux portent un
+// marqueur (bleu > 1,5 dans la couleur d'instance) et le shader les passe en gris très sombre (abeille)
+// ou les éclaircit vers le blanc crème (bonbon), en gardant le relief de la texture.
+// light : variante pour des bandes claires (bonbon : blanc crème, le relief de la texture reste visible)
+function bandMaterial(mat, light = false) {
   const prev = mat.onBeforeCompile;
+  const band = light
+    ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.93, 0.95), 0.82) * vColor.r;'
+    : 'diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) * 0.045 * vColor.r);';
   mat.onBeforeCompile = (shader, r) => {
     prev.call(mat, shader, r);
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
       #if defined( USE_COLOR )
-        if (vColor.b > 1.5) diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) * 0.045 * vColor.r);
+        if (vColor.b > 1.5) { ${band} }
         else diffuseColor.rgb *= vColor.rgb;
       #endif`);
   };
-  mat.customProgramCacheKey = () => 'toon-rim-bee';
+  mat.customProgramCacheKey = () => (light ? 'toon-rim-band-light' : 'toon-rim-band-dark');
   return mat;
 }
 const BEE_TAIL_GLB = { url: 'models/bee-tail.glb' };
@@ -413,6 +418,10 @@ const CANDY_GLB = {
   scale: 2.75,
 };
 const CANDY_BOW_GLB = { url: 'models/candy-bow.glb', scale: 2.3, at: [-1.05, 1.15] };
+// Corps : coussin de bonbon rose à spirales blanches (debout, comme l'abeille).
+// Queue : sucre d'orge rayé qui se recourbe, base côté -X, petite boule au bout.
+const CANDY_BODY_GLB = { url: 'models/candy-body.glb', scale: 2.15, stretch: 1.55 };
+const CANDY_TAIL_GLB = { url: 'models/candy-tail.glb' };
 
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
 function prepareBow(gltf) {
@@ -480,13 +489,19 @@ export async function loadModels() {
     [BEE_GLB.url, (g) => { PROC.bee.model = prepareHead(g, BEE_GLB.cut); }],
     [BEE_BODY_GLB.url, (g) => {
       PROC.bee.body = prepareSegment(g, BEE_BODY_GLB.scale, BEE_BODY_GLB.stretch);
-      beeBandMaterial(PROC.bee.body.material);
+      bandMaterial(PROC.bee.body.material);
       PROC.bee.bodyModel = true;
     }],
     [BEE_TAIL_GLB.url, (g) => { PROC.bee.tailModel = prepareTail(g); }],
     [BEE_WINGS_GLB.url, (g) => { PROC.bee.wingsModel = prepareWings(g, true); }],
     [CANDY_GLB.url, (g) => { PROC.candy.model = prepareHead(g, CANDY_GLB.cut); }],
     [CANDY_BOW_GLB.url, (g) => { PROC.candy.bowModel = prepareBow(g); }],
+    [CANDY_BODY_GLB.url, (g) => {
+      PROC.candy.body = prepareSegment(g, CANDY_BODY_GLB.scale, CANDY_BODY_GLB.stretch);
+      bandMaterial(PROC.candy.body.material, true);
+      PROC.candy.bodyModel = true;
+    }],
+    [CANDY_TAIL_GLB.url, (g) => { PROC.candy.tailModel = prepareTail(g); }],
   ];
   await Promise.all(jobs.map(async ([url, use]) => {
     try { use(await loadGLB(url)); } catch (e) { console.warn('Modèle 3D indisponible :', url, e.message); }
@@ -971,9 +986,24 @@ const PROC = {
 // Bonbon : la tête modèle (Tripo) et son grand nœud remplacent la tête construite par le code
 {
   const candy = PROC.candy;
-  const procHead = candy.head;
+  const procHead = candy.head, procColor = candy.bodyColor;
   candy.model = null;
   candy.head = (h, bot, v) => (candy.model ? modelCandyHead(candy.model) : procHead(h, bot, v));
+  // Corps : bandes de sucre d'orge, 2 morceaux roses puis 2 blanc crème (marqueur : voir bandMaterial)
+  candy.bodyColor = (h, bot, i, out, v) => {
+    if (!candy.bodyModel) return procColor(h, bot, i, out, v);
+    return Math.floor(i / 2) % 2 ? out.setRGB(1, 1, 2) : out.setScalar(1);
+  };
+  // Queue en sucre d'orge (pas de queue tant que le modèle n'est pas chargé)
+  candy.tailScale = [3.3, 2.7, 2.9];
+  candy.tail = () => {
+    if (!candy.tailModel) return null;
+    const m = new Mesh(candy.tailModel.geometry, candy.tailModel.material);
+    m.castShadow = true;
+    const g = new Group();
+    g.add(m);
+    return g;
+  };
 }
 
 // Abeille : la tête modèle (Tripo) remplace la tête construite par le code dès qu'elle est chargée
@@ -982,7 +1012,7 @@ const PROC = {
   const procHead = bee.head, procTail = bee.tail, procColor = bee.bodyColor;
   bee.model = null;
   bee.head = (h, bot, v) => (bee.model ? modelBeeHead(bee.model) : procHead(h, bot, v));
-  // Corps : larges rayures, 3 morceaux jaunes puis 3 noirs (marqueur : voir beeBandMaterial)
+  // Corps : larges rayures, 3 morceaux jaunes puis 3 noirs (marqueur : voir bandMaterial)
   bee.bodyColor = (h, bot, i, out, v) => {
     if (!bee.bodyModel) return procColor(h, bot, i, out, v);
     return Math.floor(i / 3) % 2 ? out.setRGB(1, 1, 2) : out.setScalar(1.05);
