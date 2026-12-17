@@ -14,7 +14,7 @@
 
 const CHAPTERS = [
   {
-    id: 'forest', name: 'La Forêt', icon: 'i-snake', color: '#5ff0b5', ground: 0x0f2a1a, // ground : lueur du sol
+    id: 'forest', name: 'La Forêt', icon: 'i-snake', color: '#5ff0b5', theme: 'forest', // theme : texture du sol (client/terrain.js)
     intro: 'Une forêt paisible… jusqu’à ce que la Reine des ronces réveille ses serpents.',
     levels: [
       { id: 'f1', name: 'Premiers pas', kind: 'length', n: 150, s3: { t: 60 }, reward: 100,
@@ -33,7 +33,7 @@ const CHAPTERS = [
     ],
   },
   {
-    id: 'desert', name: 'Le Désert', icon: 'i-flame', color: '#ffc23d', ground: 0x3d2b10,
+    id: 'desert', name: 'Le Désert', icon: 'i-flame', color: '#ffc23d', theme: 'desert',
     intro: 'Sables mouvants, tempêtes… et sous les dunes, quelque chose de très long qui rôde.',
     levels: [
       { id: 'd1', name: 'Dunes brûlantes', kind: 'coins', n: 40, mods: { quicksand: 5 }, wave0: 3, s3: { t: 120 }, reward: 150,
@@ -52,7 +52,7 @@ const CHAPTERS = [
     ],
   },
   {
-    id: 'ice', name: 'Les Glaces', icon: 'i-shield', color: '#38d6f5', ground: 0x1c3550,
+    id: 'ice', name: 'Les Glaces', icon: 'i-shield', color: '#38d6f5', theme: 'ice',
     intro: 'Un monde gelé où tout glisse. Le Serpent de givre y gèle tout sur son passage.',
     levels: [
       { id: 'i1', name: 'Patinoire', kind: 'length', n: 300, mods: { ice: true }, wave0: 6, s3: { t: 90 }, reward: 200,

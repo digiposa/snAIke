@@ -13,6 +13,7 @@ import { SKINS, variantMaterial } from './skins.js';
 import { SKIN_ORDER } from '../src/progress.js';
 import { makePickup, makeSnakeFx } from './powerups.js';
 import { OUTLINE, outlineGroup, outlineMaterial, setOutlines, toon } from './toon.js';
+import { terrainTile } from './terrain.js';
 
 const BG = 0x0a0e17;
 const FOV = 45;
@@ -149,7 +150,8 @@ export class World3D {
     );
     wall.position.y = 18;
     this.scene.add(floor, outside, wall);
-    this.arena = { floor, outside, wall };
+    this.arena = { floor, outside, wall, hexTex: floorTex };
+    this.terrains = {}; // (les textures des mondes dépendent de la taille de l'arène)
     this.theme = undefined; // nouveau sol : la lueur du chapitre sera réappliquée
   }
 
@@ -193,10 +195,29 @@ export class World3D {
   }
 
   // Met à jour toutes les instances pour l'image courante.
-  // Couleur du sol selon le chapitre d'aventure (null : sol normal)
-  setTheme(color) {
-    const c = color ?? 0x000000; // lueur du sol (la texture est presque noire : une teinte ne se verrait pas)
-    if (this.arena && this.theme !== c) { this.theme = c; this.arena.floor.material.emissive.setHex(c); }
+  // Sol d'un monde d'aventure (forest, desert, ice), ou le quadrillage normal (null)
+  setTheme(theme) {
+    const t = theme || null;
+    if (!this.arena || this.theme === t) return;
+    this.theme = t;
+    const mat = this.arena.floor.material;
+    this.terrains = this.terrains || {};
+    if (t && this.terrains[t] === undefined) { // texture dessinée une seule fois par monde
+      const tile = terrainTile(t);
+      let tex = null;
+      if (tile) {
+        tex = new CanvasTexture(tile);
+        tex.wrapS = tex.wrapT = RepeatWrapping;
+        tex.colorSpace = SRGBColorSpace;
+        tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+        tex.repeat.set((2 * this.worldR) / tile.width, (2 * this.worldR) / tile.height);
+      }
+      this.terrains[t] = tex;
+    }
+    const tex = t && this.terrains[t];
+    mat.map = tex || this.arena.hexTex;
+    mat.color.setHex(tex ? 0xe6e6e6 : 0x7b8598);
+    mat.needsUpdate = true;
   }
 
   // Défends l'œuf : l'œuf de dragon au centre (x, y, rayon, vie, vie max) ; null pour le cacher

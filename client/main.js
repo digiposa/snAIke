@@ -2050,7 +2050,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     let drawn = snakes.some((s) => s.f & 8) ? snakes.map((s) => (s.f & 8 ? { ...s, r: s.r * 1.3 } : s)) : snakes;
     if (drawn.some((s) => s.hid)) drawn = drawn.filter((s) => !s.hid); // le Ver des sables, enfoui
     const advT = st && st.team.mo === 'adventure' && ADV_LEVEL[st.team.lv];
-    world.setTheme(advT ? CHAPTERS.find((c) => c.id === advT.chapter).ground : null); // sol du chapitre
+    world.setTheme(advT ? CHAPTERS.find((c) => c.id === advT.chapter).theme : null); // sol du monde
     world.update(drawn, food, now, st ? st.pu : [], st ? st.chunks : [], st ? st.coins : []);
     // Turbo : étincelles dorées qui s'échappent derrière la tête
     if (st) {
