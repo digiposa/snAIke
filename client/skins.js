@@ -189,12 +189,13 @@ function addWings(g, wingMat, x, y, tc = 0) {
   };
 }
 
-function addModelWings(g, W, tc = 0) {
-  const { root, scale } = DRAGON_WINGS_GLB;
+function addModelWings(g, W, tc = 0, cfg = DRAGON_WINGS_GLB) {
+  const { root, scale } = cfg;
+  const [ax, ay] = cfg.at || [-1.5, 0.85]; // point d'attache sur la tête
   const wrap = new Group(); // repère du modèle → repère de la tête (envergure sur les côtés)
   wrap.rotation.y = Math.PI / 2;
   wrap.scale.setScalar(scale);
-  wrap.position.set(-1.5, 0.85 - root.y * scale, 0);
+  wrap.position.set(ax, ay - root.y * scale, 0);
   g.add(wrap);
   // Deux pivots par aile : « flap » tourne autour de l'axe avant-arrière (battement),
   // « tilt » couche l'aile à plat, os devant, pour que la membrane soit visible de dessus.
@@ -202,7 +203,7 @@ function addModelWings(g, W, tc = 0) {
     const flap = new Group();
     flap.position.set(side * root.x, root.y, 0);
     const tilt = new Group();
-    tilt.rotation.x = 1.3; // os devant, membrane étalée derrière, bien visible de dessus
+    tilt.rotation.x = cfg.tilt ?? 1.3; // os devant, membrane étalée derrière, bien visible de dessus
     const m = new Mesh(geo, tint(W.material, tc));
     m.position.set(-side * root.x, -root.y, 0);
     m.castShadow = true;
@@ -211,9 +212,11 @@ function addModelWings(g, W, tc = 0) {
     wrap.add(flap);
     return { flap, side };
   });
+  const [slow, fast] = cfg.speed || [0.008, 0.02];
+  const [base, amp] = cfg.amp || [0.15, 0.45];
   return (now, s) => {
-    const speed = s.b ? 0.02 : 0.008;
-    const a = 0.15 + 0.45 * Math.sin(now * speed); // monte et descend
+    const speed = s.b ? fast : slow;
+    const a = base + amp * Math.sin(now * speed); // monte et descend
     for (const { flap, side } of sides) flap.rotation.z = side * a;
   };
 }
@@ -232,10 +235,13 @@ const DRAGON_TAIL_GLB = { url: 'models/dragon-tail.glb' };
 const DRAGON_WINGS_GLB = { url: 'models/dragon-wings.glb', root: { x: 0.03, y: 0.42 }, scale: 4.2 };
 
 // Sépare l'aile gauche et l'aile droite pour les faire battre chacune autour de son épaule
-function prepareWings(gltf) {
+function prepareWings(gltf, seeThrough = false) {
   const { geometry, material } = firstMesh(gltf);
   const [left, right] = splitBy(geometry, (x) => x < 0);
-  return { left, right, material: toon({ map: material.map }) };
+  const mat = seeThrough // ailes d'insecte : translucides, visibles des deux côtés
+    ? toon({ map: material.map, transparent: true, opacity: 0.8, side: DoubleSide, depthWrite: false })
+    : toon({ map: material.map });
+  return { left, right, material: mat };
 }
 
 // Prépare un modèle répété le long du corps : centré, face avant vers +X, matériau toon texturé.
@@ -329,6 +335,58 @@ function modelDragonHead(M, v = 0) {
   };
 }
 
+// ---------- Tête d'abeille Tripo ----------
+// Repère du modèle : face vers +Z, hauteur 0 → 1. Tête ronde : la bouche s'ouvre comme une balle
+// qui s'entrouvre, entre le museau jaune et le menton crème (y ≈ 0,29), charnière à l'arrière.
+const BEE_GLB = {
+  url: 'models/bee-head.glb',
+  cut: { y0: 0.29, z0: 0.45, slope: 0.05 },
+  hinge: { y: 0.29, z: -0.3 },
+  scale: 2.6,
+};
+// Corps : « coussin » duveteux, debout ; les morceaux sont teintés par groupes (jaune, noir) pour
+// faire de larges rayures d'abeille (les bandes de la texture, trop serrées, faisaient un tigre).
+// Queue : abdomen et dard, base côté -X.
+// Ailes : la paire dans le plan XY, jointes au centre ; elles vrombissent très vite.
+const BEE_BODY_GLB = { url: 'models/bee-body.glb', scale: 2.15, stretch: 1.6 };
+const BEE_TAIL_GLB = { url: 'models/bee-tail.glb' };
+const BEE_WINGS_GLB = {
+  url: 'models/bee-wings.glb', root: { x: 0.02, y: 0.3 }, scale: 2.4, at: [-0.9, 1.35],
+  tilt: 1.15, speed: [0.05, 0.07], amp: [0.12, 0.3],
+};
+
+function modelBeeHead(M) {
+  const Mo = MOUTH();
+  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, BEE_GLB, Mo.palate, Mo.floor);
+  // Petite langue rose posée dans la bouche
+  const tz = 0.22;
+  const tongueMesh = mesh(G.box, Mo.tongue);
+  tongueMesh.scale.set(0.14, 0.014, 0.22);
+  tongueMesh.position.set(0, M.planeY(tz) - hy + 0.01, tz - hz);
+  jaw.add(tongueMesh);
+  // Ailes qui vrombissent, sur l'arrière de la tête (modèle Tripo, sinon ailes simples)
+  let animate;
+  if (PROC.bee.wingsModel) animate = addModelWings(g, PROC.bee.wingsModel, 0, BEE_WINGS_GLB);
+  else {
+    const wm = basic('bee:wing', { color: 0xeaf6ff, transparent: true, opacity: 0.55, side: DoubleSide });
+    const wings = [-1, 1].map((z) => {
+      const w = part(G.eye, wm, -0.95, 1.35, z * 0.75, 0.7, 0.06, 0.4);
+      w.castShadow = false;
+      g.add(w);
+      return { w, z };
+    });
+    animate = (now) => { for (const { w, z } of wings) w.rotation.x = z * (0.3 + 0.35 * Math.sin(now / 25)); };
+  }
+  return {
+    group: g, upper, jaw,
+    setOpen(o) {
+      upper.rotation.x = -o * 0.45;
+      jaw.rotation.x = o * 0.6;
+    },
+    animate,
+  };
+}
+
 // Charge les modèles 3D ; tant qu'ils ne sont pas là, les têtes construites par le code servent.
 export async function loadModels() {
   const jobs = [
@@ -343,12 +401,20 @@ export async function loadModels() {
     }],
     [ROBOT_GLB.tail.url, (g) => { robot.tailModel = prepareTail(g, true); }],
     [ROBOT_GLB.pack.url, (g) => { robot.packModel = prepareJetpack(g); }],
+    [BEE_GLB.url, (g) => { PROC.bee.model = prepareHead(g, BEE_GLB.cut); }],
+    [BEE_BODY_GLB.url, (g) => {
+      PROC.bee.body = prepareSegment(g, BEE_BODY_GLB.scale, BEE_BODY_GLB.stretch);
+      PROC.bee.bodyModel = true;
+    }],
+    [BEE_TAIL_GLB.url, (g) => { PROC.bee.tailModel = prepareTail(g); }],
+    [BEE_WINGS_GLB.url, (g) => { PROC.bee.wingsModel = prepareWings(g, true); }],
   ];
   await Promise.all(jobs.map(async ([url, use]) => {
     try { use(await loadGLB(url)); } catch (e) { console.warn('Modèle 3D indisponible :', url, e.message); }
   }));
   dragon.version++;
   robot.version++;
+  PROC.bee.version = (PROC.bee.version || 0) + 1;
 }
 
 // ---------- Robot Tripo ----------
@@ -821,5 +887,28 @@ const PROC = {
     ],
   }),
 };
+
+// Abeille : la tête modèle (Tripo) remplace la tête construite par le code dès qu'elle est chargée
+{
+  const bee = PROC.bee;
+  const procHead = bee.head, procTail = bee.tail, procColor = bee.bodyColor;
+  bee.model = null;
+  bee.head = (h, bot, v) => (bee.model ? modelBeeHead(bee.model) : procHead(h, bot, v));
+  // Corps : larges rayures, 3 morceaux jaunes puis 3 noirs (la texture garde le duvet)
+  bee.bodyColor = (h, bot, i, out, v) => {
+    if (!bee.bodyModel) return procColor(h, bot, i, out, v);
+    return Math.floor(i / 3) % 2 ? out.setRGB(0.12, 0.1, 0.09) : out.setScalar(1.05);
+  };
+  // Queue : abdomen et dard du modèle, à la taille du bout du corps
+  Object.defineProperty(bee, 'tailScale', { get: () => (bee.tailModel ? [3.3, 3.1, 3.0] : [1.3, 0.7, 0.7]) });
+  bee.tail = (v) => {
+    if (!bee.tailModel) return procTail(v);
+    const m = new Mesh(bee.tailModel.geometry, bee.tailModel.material);
+    m.castShadow = true;
+    const g = new Group();
+    g.add(m);
+    return g;
+  };
+}
 
 export const SKINS = { classic, dragon, robot, ...PROC };
