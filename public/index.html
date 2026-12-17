@@ -210,6 +210,7 @@
     <div id="stick" class="hidden" aria-hidden="true"><div id="knob"></div></div>
     <div id="touchHint" class="hidden"><div class="hand"></div>Pose le doigt n'importe où<br>et glisse pour diriger</div>
     <div id="toast"></div>
+    <button id="sprintBtn" type="button" class="sprintBtn hidden" aria-label="Sprint (barre d'espace)"><i></i><svg><use href="#i-bolt"/></svg><small>Espace</small></button>
     <div id="objBar" class="hidden" aria-live="polite"><svg><use href="#i-target"/></svg><span id="objText"></span><i><b id="objFill"></b></i></div>
     <div id="eventChip" class="hidden" aria-live="polite"></div>
     <div id="boonBar" aria-label="Tes pouvoirs"></div>
@@ -464,6 +465,7 @@
             <ul class="helpList">
               <li><kbd>Souris</kbd> ou <kbd>flèches</kbd> / <kbd>ZQSD</kbd> : diriger</li>
               <li>Sur téléphone : pose le doigt n'importe où et glisse</li>
+              <li><kbd>Espace</kbd> ou le bouton éclair : sprint d'une seconde (se recharge en 6 s)</li>
               <li><kbd>+</kbd> <kbd>-</kbd> ou molette : zoom</li>
               <li><kbd>M</kbd> : couper le son · <kbd>Échap</kbd> : pause</li>
             </ul>
@@ -474,12 +476,15 @@
               <li><svg style="color:#ffc23d"><use href="#i-bolt"/></svg><b>Turbo</b> : vitesse doublée</li>
               <li><svg style="color:#ff4d5e"><use href="#i-magnet"/></svg><b>Aimant</b> : attire la nourriture</li>
               <li><svg style="color:#38d6f5"><use href="#i-shield"/></svg><b>Bouclier</b> : invincible</li>
+              <li><svg style="color:#b07bff"><use href="#i-giant"/></svg><b>Géant</b> : ta taille compte double</li>
+              <li><svg style="color:#5ff0b5"><use href="#i-dash"/></svg><b>Dash</b> : bond en avant qui coupe tout</li>
             </ul>
           </div>
           <div class="setCard">
             <div class="setTitle"><svg><use href="#i-snake"/></svg><div><b>Règles</b></div></div>
             <ul class="helpList">
               <li>Le plus long mange le plus petit.</li>
+              <li>Un éclair rouge autour d'un ennemi : il prend son élan et va foncer, écarte-toi !</li>
               <li>Fonce dans le corps d'un serpent plus petit pour le couper : les morceaux deviennent des boules à manger.</li>
               <li>Ton équipe a des vies : finir une vague en rend une.</li>
             </ul>

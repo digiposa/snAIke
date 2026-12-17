@@ -1123,7 +1123,7 @@ body.inLobby #menuBtn, body.inLobby #touchHint, body.inLobby #center { display: 
 body.hasObj #feed { top: calc(70px + var(--safe-t)); }
 #center .gold { color: var(--gold); }
 @media (max-width: 600px) and (orientation: portrait) {
-  #objBar { top: auto; bottom: calc(150px + var(--safe-b)); min-width: 0; max-width: 90vw; font-size: 13px; }
+  #objBar { top: auto; bottom: calc(205px + var(--safe-b)); min-width: 0; max-width: 90vw; font-size: 13px; }
   body.hasObj #feed { top: calc(186px + var(--safe-t)); }
 }
 .lobbyPanel { max-height: calc(100% - 24px); overflow-y: auto; }
@@ -1219,3 +1219,29 @@ body.hasObj #feed { top: calc(70px + var(--safe-t)); }
 .lobbyLevels button.on { border-color: var(--gold); background: #2a2410; }
 .lobbyLevels button:disabled:not(.on) { opacity: .4; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .rcStars svg.on { animation: none; } }
+
+/* ---------- Sprint du joueur ---------- */
+.sprintBtn {
+  position: fixed; z-index: 7; right: calc(28px + var(--safe-r)); bottom: calc(190px + var(--safe-b));
+  width: 76px; height: 76px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; touch-action: none;
+  display: grid; place-items: center; color: #6b7590;
+  background: rgba(11,16,32,.85); box-shadow: 0 4px 0 #05070f;
+}
+.sprintBtn i { /* jauge de recharge, en anneau */
+  position: absolute; inset: -4px; border-radius: 50%;
+  background: conic-gradient(var(--gold) calc(var(--p, 1) * 360deg), #26304a 0);
+  -webkit-mask: radial-gradient(circle, transparent 60%, #000 61%); mask: radial-gradient(circle, transparent 60%, #000 61%);
+}
+.sprintBtn svg { width: 34px; height: 34px; position: relative; }
+.sprintBtn small { position: absolute; bottom: -18px; font: 800 11px var(--text); color: var(--mute); }
+.sprintBtn.ready { color: var(--gold); box-shadow: 0 4px 0 #05070f, 0 0 18px rgba(255,194,61,.55); }
+.sprintBtn.go { animation: sprintGo .35s ease-out; }
+@keyframes sprintGo { 0% { transform: scale(.85); } 60% { transform: scale(1.12); } }
+@media (pointer: coarse) { .sprintBtn small { display: none; } }
+@media (max-width: 760px), (max-height: 520px) and (orientation: landscape) {
+  .sprintBtn { width: 68px; height: 68px; right: calc(20px + var(--safe-r)); bottom: calc(132px + var(--safe-b)); }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  .sprintBtn { bottom: calc(124px + var(--safe-b)); }
+}
+body.inLobby .sprintBtn { display: none; }

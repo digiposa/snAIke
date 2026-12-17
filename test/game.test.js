@@ -979,3 +979,33 @@ test('chapitres : le premier niveau du Désert se débloque en battant la Reine 
   assert.ok(!ADV.levelUnlocked({ f6: 1 }, 'i1'));
   assert.ok(ADV.levelUnlocked({ d6: 2 }, 'i1'));
 });
+
+test('sprint du joueur : vitesse du Turbo pendant 1 s, gratuit, puis recharge', () => {
+  const g = calm(150);
+  const a = g.addPlayer('A');
+  const s = g.snakes.get(a.snakeId);
+  const m = s.mass;
+  assert.ok(g.sprint(a.id));
+  g.moveSnake(s, DT);
+  assert.ok(s.boosting && Math.abs(g.speedOf(s) - C.BOOST_SPEED) < 1e-9, 'vitesse du Turbo');
+  assert.strictEqual(s.mass, m, 'ne coûte pas de longueur');
+  assert.ok(!g.sprint(a.id), 'pas de deuxième sprint tout de suite');
+  g.time += C.SPRINT_DUR + 0.01; g.moveSnake(s, DT);
+  assert.ok(!s.boosting, 'le sprint se termine');
+  g.time += C.SPRINT_CD; assert.ok(g.sprint(a.id), 'rechargé');
+  assert.ok(g.snapshotFor(a.id, []).me.sr > 0, 'la recharge est envoyée au client');
+});
+
+test("sprint des bots : un élan visible d'abord, plus lent qu'avant, puis une récupération", () => {
+  const g = calm(151);
+  const bot = new Snake(g.nextId++, { name: 'Bot', hue: 0, isBot: true, mass: 80, x: 0, y: 0, angle: 0 });
+  g.snakes.set(bot.id, bot);
+  g.botSprint(bot, 0.8, C.BOT_WINDUP);
+  assert.ok(g.serialized().snakes.get(bot.id).f & 32, "l'élan est signalé au client");
+  assert.ok(g.speedOf(bot) < C.BASE_SPEED, 'il ralentit pendant son élan');
+  g.time += C.BOT_WINDUP + 0.01; g.moveSnake(bot, DT);
+  assert.ok(bot.boosting || bot.boostUntil > g.time, 'puis il fonce');
+  bot.boosting = true;
+  assert.strictEqual(g.speedOf(bot), C.BOT_SPRINT_SPEED);
+  assert.ok(bot.nextSprint - g.time >= C.BOT_SPRINT_CD, 'récupération avant le prochain sprint');
+});

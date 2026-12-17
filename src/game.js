@@ -56,6 +56,12 @@ const C = Object.freeze({
   MAGNET_R: 320, // rayon d'attraction de l'aimant
   MAGNET_PULL: 460, // vitesse de la nourriture attirée
   DASH_SPEED: 600, // Dash : bond en avant
+  // Sprints : celui des bots est annoncé (élan) puis plus rare ; celui du joueur se recharge
+  BOT_SPRINT_SPEED: 300,
+  BOT_WINDUP: 0.45, // secondes d'élan (le bot ralentit et s'entoure d'un éclair rouge) avant de foncer
+  BOT_SPRINT_CD: 3.5, // récupération entre deux sprints (+ jusqu'à 1 s au hasard)
+  SPRINT_DUR: 1, // sprint du joueur : durée…
+  SPRINT_CD: 6, // … et recharge (vitesse du Turbo, gratuit)
   // Événements pendant la partie
   EVENT_FIRST: 40, // secondes avant le premier événement (+ jusqu'à 20 au hasard)
   EVENT_EVERY: 55, // puis un toutes les 55 à 85 s
@@ -1016,7 +1022,7 @@ class Game {
     const R = this.raid, t = this.time;
     if (R.phase >= 2 && t >= R.nextCharge) { // charge vers le joueur le plus proche
       R.nextCharge = t + (R.phase === 3 ? 4 : 7);
-      b.boostUntil = t + 1.6;
+      this.botSprint(b, 1.6, 0.7); // la charge du boss est annoncée elle aussi
       b.aggr = 1;
     }
   }
@@ -1283,7 +1289,11 @@ class Game {
 
   // Vitesse : Dash > accélération (Turbo, bots) > normale ; la Frénésie accélère tout le monde
   speedOf(s) {
-    let v = s.has(FX.DASH, this.time) ? C.DASH_SPEED : s.boosting ? C.BOOST_SPEED * (1 + s.turboUp) : C.BASE_SPEED;
+    const t = this.time;
+    let v = s.has(FX.DASH, t) ? C.DASH_SPEED
+      : s.boosting ? (s.isBot && !s.has(FX.SPEED, t) ? C.BOT_SPRINT_SPEED : C.BOOST_SPEED * (1 + s.turboUp))
+      : C.BASE_SPEED;
+    if (s.sprintAt && t < s.sprintAt) v *= 0.55; // bot qui prend son élan
     v *= 1 + 0.08 * lv(s, 'speed') + s.speedUp; // Écailles lisses (pouvoir) et Vitesse (amélioration)
     if (this.zones && this.inQuicksand(s.parts[0])) v *= 0.55; // sables mouvants
     if (this.blizzard && this.blizzard.on) v *= 0.65; // blizzard
@@ -1298,14 +1308,16 @@ class Game {
     s.angle = normAngle(s.angle + clamp(diff, -turn, turn));
 
     const turbo = s.has(FX.SPEED, this.time);
-    s.boosting = turbo || (s.boost && s.mass > C.MIN_BOOST_MASS);
+    if (s.sprintAt && this.time >= s.sprintAt) { s.boostUntil = this.time + s.sprintDur; s.sprintAt = 0; } // fin de l'élan : il fonce
+    const sprint = s.sprintUntil > this.time; // sprint du joueur (gratuit)
+    s.boosting = turbo || sprint || (s.boost && s.mass > C.MIN_BOOST_MASS);
     const speed = this.speedOf(s);
     const h = s.parts[0];
     h.x += Math.cos(s.angle) * speed * dt;
     h.y += Math.sin(s.angle) * speed * dt;
     if (this.wind && this.wind.on && !s.titan) { h.x += this.wind.dx * dt; h.y += this.wind.dy * dt; } // tempête
 
-    if (s.boosting && !turbo) { // les bots paient leurs accélérations, pas le Turbo
+    if (s.boosting && !turbo && !sprint && s.isBot) { // les bots paient leurs sprints, pas le Turbo
       const lost = C.BOOST_COST * dt;
       s.mass -= lost;
       s.dropAcc += lost;
@@ -1608,6 +1620,25 @@ class Game {
     return hit;
   }
 
+  // Sprint d'un bot : un élan visible (windup) avant de foncer, puis une récupération
+  botSprint(b, dur, windup) {
+    const t = this.time;
+    b.sprintAt = t + windup;
+    b.sprintDur = dur;
+    b.nextSprint = b.sprintAt + dur + C.BOT_SPRINT_CD + this.rng();
+  }
+
+  // Sprint du joueur : vitesse du Turbo pendant SPRINT_DUR, rechargé en SPRINT_CD
+  sprint(pid) {
+    const pl = this.players.get(pid);
+    const s = pl && pl.snakeId && this.snakes.get(pl.snakeId);
+    if (!s || this.time < (pl.sprintReady || 0) || this.phase === 'lobby') return false;
+    s.sprintUntil = this.time + C.SPRINT_DUR;
+    pl.sprintReady = this.time + C.SPRINT_CD;
+    this.events.push({ k: 'sprint', p: pid });
+    return true;
+  }
+
   think(b) {
     if (b.ally) { this.thinkAlly(b); return; }
     const h = b.parts[0];
@@ -1652,8 +1683,8 @@ class Game {
       const ty = ph.y + Math.sin(prey.angle) * lead;
       desired = Math.atan2(ty - h.y, tx - h.x);
       const d = Math.hypot(tx - h.x, ty - h.y);
-      if (d < 280 && b.mass > 22 && t > b.boostUntil + 1.5 && this.rng() < b.aggr * 0.25) {
-        b.boostUntil = t + 0.5 + this.rng() * 0.6;
+      if (d < 300 && b.mass > 22 && !b.sprintAt && t >= (b.nextSprint || 0) && this.rng() < b.aggr * 0.25) {
+        this.botSprint(b, 0.5 + this.rng() * 0.5, C.BOT_WINDUP);
       }
     } else {
       // 2) Nourriture
@@ -1718,7 +1749,8 @@ class Game {
         a: Math.round(s.angle * 100) / 100, b: s.boosting ? 1 : 0,
         t: s.isBot ? 1 : 0, g: s.isGhost(this.time) ? 1 : 0, p,
         f: (s.has(0, this.time) ? 1 : 0) | (s.has(1, this.time) ? 2 : 0) | (s.has(2, this.time) ? 4 : 0)
-          | (s.has(FX.GIANT, this.time) ? 8 : 0) | (s.has(FX.DASH, this.time) ? 16 : 0),
+          | (s.has(FX.GIANT, this.time) ? 8 : 0) | (s.has(FX.DASH, this.time) ? 16 : 0)
+          | (s.sprintAt && this.time < s.sprintAt ? 32 : 0), // 32 : bot qui prend son élan (il va foncer)
         sp: Math.round(this.speedOf(s)), // vitesse réelle (prédiction côté client)
         ...(s.role ? { ro: s.role === 'guard' ? 'g' : 's' } : {}), ...(s.ally ? { al: 1 } : {}), ...(s.titan ? { ti: 1 } : {}),
         ...(s.hidden ? { hid: 1 } : {}), ...(s.turnMul && s.turnMul !== 1 && !s.isBot ? { tm: s.turnMul } : {}),
@@ -1826,6 +1858,7 @@ class Game {
         kb: pl.killedBy, cam: [Math.round(cx), Math.round(cy)], fx,
         bo: pl.boons, // pouvoirs (rogue-like)
         cg: me && me.cargo ? me.cargo : 0, ro: pl.role || '', // Gardien et Éclaireur
+        sr: Math.max(0, Math.round(((pl.sprintReady || 0) - this.time) * 10) / 10), // sprint : secondes avant d'être prêt
         of: pl.offer ? [pl.offer.ids, Math.max(0, Math.ceil(pl.offer.until - this.time)), pl.rerolls || 0] : null, // choix en cours
       },
       snakes, food, pu, team: ser.team, lb: ser.lb, ev: events,

@@ -354,6 +354,8 @@ export class Room extends DurableObject {
         this.startLoop();
       } else if (msg.t === 'in' && conn.pid) {
         this.game.setInput(conn.pid, msg.a, msg.b);
+      } else if (msg.t === 'sprint' && conn.pid) {
+        this.game.sprint(conn.pid); // sprint du joueur (rechargeable)
       } else if (msg.t === 'pick' && conn.pid) {
         this.game.pickBoon(conn.pid, msg.i); // rogue-like : choix d'un pouvoir
       } else if (msg.t === 'mode' && conn.pid) {

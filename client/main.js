@@ -1094,6 +1094,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     if (e.key === 'm' || e.key === 'M') { settings.muted = !settings.muted; saveSettings(); applySettings(); return; }
     if (myPid && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) { stepZoom(-1); return; }
     if (myPid && (e.key === '-' || e.code === 'NumpadSubtract')) { stepZoom(1); return; }
+    if (e.code === 'Space' && myPid) { e.preventDefault(); doSprint(); return; } // sprint
     if (KEY_DIRS[e.code]) {
       if (e.code.startsWith('Arrow')) e.preventDefault();
       input.keys.add(e.code);
@@ -1636,8 +1637,31 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     if (k >= 0) $('objFill').style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`;
   }
 
+  // ---------- Sprint du joueur (rechargeable) ----------
+  let sprintLocal = 0, sprintLeft = 0;
+  function doSprint() {
+    if (!ws || ws.readyState !== 1 || !myPid || sprintLeft > 0 || !(latest && latest.me && latest.me.s)) return;
+    ws.send(JSON.stringify({ t: 'sprint' }));
+    sprintLocal = performance.now() + SIM.SPRINT_DUR * 1000;
+    sprintLeft = SIM.SPRINT_CD; // en attendant la confirmation du serveur
+    sound.play('turbo');
+    const b = $('sprintBtn');
+    b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
+  }
+  $('sprintBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); doSprint(); });
+  function updateSprint(s) {
+    const show = !!s.me.s && s.team.ph !== 'lobby';
+    const b = $('sprintBtn');
+    b.classList.toggle('hidden', !show);
+    if (!show) return;
+    sprintLeft = s.me.sr || 0;
+    b.style.setProperty('--p', String(1 - Math.min(1, sprintLeft / SIM.SPRINT_CD)));
+    b.classList.toggle('ready', sprintLeft <= 0);
+  }
+
   function updateHud(s) {
     const t = s.team;
+    updateSprint(s);
     updateLobby(t);
     updateEventHud(t.ev);
     updateBoons(s.me);
@@ -1749,7 +1773,8 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     // un aller-retour) : on prédit donc sur son âge plus ce temps d'aller-retour.
     const age = Math.min(0.35, Math.max(0, (now - offset - L.tm + net.rtt) / 1000));
     const r = sl.r, sp = Math.min(r, SIM.R_SOFT) * 0.84; // les points envoyés sont espacés de 2 segments
-    const speed = sl.sp || (sl.b ? SIM.BOOST_SPEED : SIM.BASE_SPEED); // vitesse réelle (Dash, Frénésie…)
+    let speed = sl.sp || (sl.b ? SIM.BOOST_SPEED : SIM.BASE_SPEED); // vitesse réelle (Dash, Frénésie…)
+    if (performance.now() < sprintLocal) speed = Math.max(speed, SIM.BOOST_SPEED); // sprint demandé : on n'attend pas le serveur
     const turn = turnRateFor(r) * (sl.tm || 1); // (glace : on tourne moins vite)
     const p = sl.p.slice();
     let a = sl.a;
@@ -2056,14 +2081,16 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     if (st) {
       for (const s of st.snakes) {
         const dash = s.f & 16;
-        if (!(s.f & 1) && !dash && !(s.f & 8)) continue;
-        if (Math.random() > (dash ? 1 : s.f & 1 ? 0.6 : 0.25)) continue;
+        const rush = s.b && s.t; // bot qui sprinte : étincelles rouges
+        const run = (s.f & 1) || (s.b && !s.t); // Turbo ou sprint du joueur : étincelles dorées
+        if (!run && !dash && !rush && !(s.f & 8)) continue;
+        if (Math.random() > (dash || rush ? 1 : run ? 0.6 : 0.25)) continue;
         for (let n = dash ? 3 : 1; n > 0; n--) {
           const k = Math.min(s.p.length / 2 - 1, 2 + Math.floor(Math.random() * 4));
           particles.push({
             x: s.p[k * 2] + (Math.random() - 0.5) * s.r, y: s.p[k * 2 + 1] + (Math.random() - 0.5) * s.r,
             vx: -Math.cos(s.a) * (dash ? 220 : 80), vy: -Math.sin(s.a) * (dash ? 220 : 80), life: 0.7,
-            hue: dash ? 155 : s.f & 1 ? 45 : 268, r: (dash ? 3 : 2) + Math.random() * 2.5,
+            hue: rush ? 0 : dash ? 155 : run ? 45 : 268, r: (dash || rush ? 3 : 2) + Math.random() * 2.5,
           });
         }
       }
@@ -2103,6 +2130,24 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         ctx.fillStyle = s.al ? '#ff9de2' : s.t ? '#ffb3ba' : isMe ? '#ffc23d' : '#5ff0b5';
         ctx.strokeText(label, pr.x, pr.y - 18);
         ctx.fillText(label, pr.x, pr.y - 18);
+      }
+    }
+
+    // Bot qui prend son élan : éclair rouge autour de la tête (il va foncer)
+    if (st) {
+      for (const s of st.snakes) {
+        if (!(s.f & 32)) continue;
+        const k = 1 + 0.25 * Math.sin(now / 40);
+        const ring = groundRing(s.p[0], s.p[1], s.r * 2.2 * k, s.r, 20);
+        if (!ring) continue;
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,77,94,.22)'; strokePts(ring); ctx.fill();
+        ctx.strokeStyle = '#ff4d5e'; ctx.lineWidth = 4; strokePts(ring); ctx.stroke();
+        const c = world.project(s.p[0], s.p[1], s.r * 3.6);
+        ctx.font = '400 28px "Lilita One", system-ui, sans-serif';
+        ctx.fillStyle = '#ff4d5e'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5; ctx.textAlign = 'center';
+        ctx.strokeText('!', c.x, c.y); ctx.fillText('!', c.x, c.y);
+        ctx.restore();
       }
     }
 
