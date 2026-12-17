@@ -14,6 +14,8 @@ const MODES = [
     desc: "Un serpent titanesque, impossible à couper. Visez ses points faibles dorés et évitez tout le reste !" },
   { id: 'roles', name: 'Gardien et Éclaireur', icon: 'i-shield',
     desc: "Le Gardien est gros, lent et impossible à couper. L'Éclaireur est rapide et ramasse les pièces, qui ne comptent que s'il les rapporte au Gardien." },
+  { id: 'adventure', name: 'Aventure', icon: 'i-map',
+    desc: "Les niveaux du mode Aventure, à deux : l'hôte choisit le niveau parmi ceux qu'il a débloqués." },
   { id: 'rescue', name: 'Sauvetage', icon: 'i-heart',
     desc: 'Cassez les cages à coups de tête pour libérer les bébés serpents, puis ramenez-les à la base au centre. Sauvez-en 10 !' },
 ];

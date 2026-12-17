@@ -9,6 +9,7 @@ import { CATALOG, UPGRADES, xpForLevel } from '../src/progress.js';
 import { C as SIM, turnRateFor } from '../src/game.js';
 import { BY_ID as BOON, RARITY } from '../src/boons.js';
 import { MODES, SOLO_MODES } from '../src/modes.js';
+import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTexts, levelUnlocked } from '../src/adventure.js';
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -616,6 +617,22 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
     $('rcMissions').innerHTML = (r.missions || []).map((m) => `<li><svg><use href="#i-check"/></svg>Mission : ${esc(m.text)} (+${m.reward})</li>`).join('');
     $('rcLevelUp').classList.add('hidden');
     $('rcAgain').textContent = recapInGame ? 'Continuer' : 'Rejouer';
+    // Aventure (en solo) : étoiles, et retour à la carte, rejouer ou niveau suivant
+    advRecap = g.mode === 'adventure' && lastMode === 'solo' ? (r.adv ? r.adv.id : lastAdv) : null;
+    const advShown = g.mode === 'adventure' ? (r.adv || { stars: 0 }) : null;
+    $('rcStars').classList.toggle('hidden', !advShown);
+    $('rcNext').classList.add('hidden');
+    $('rcMenu').textContent = 'Menu';
+    if (advShown) {
+      $('rcStars').innerHTML = starRow(advShown.stars) + (advShown.coins ? `<em>+${advShown.coins} pièces d'aventure</em>` : '');
+      $('recapTitle').textContent = r.adv ? (r.adv.stars > (r.adv.prev || 0) && r.adv.prev ? 'Nouvelles étoiles !' : 'Niveau réussi !') : 'Niveau raté';
+    }
+    if (advRecap) {
+      $('rcMenu').textContent = 'Carte';
+      $('rcAgain').textContent = 'Rejouer';
+      const nx = r.adv && nextLevel(advRecap);
+      if (nx) $('rcNext').classList.remove('hidden');
+    }
     $('recap').classList.remove('hidden');
     sound.play(rec.size ? 'record' : 'select');
 
@@ -652,12 +669,26 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
     recapAnim = requestAnimationFrame(step);
   }
   function closeRecap() { cancelAnimationFrame(recapAnim); $('recap').classList.add('hidden'); }
-  $('rcAgain').onclick = () => {
+  let advRecap = null; // niveau d'aventure de l'écran de fin (solo)
+  $('rcAgain').onclick = async () => {
     closeRecap();
+    if (advRecap) { const id = advRecap; advRecap = null; if (myPid) await quitGame(); startAdventure(id); return; }
     if (recapInGame) return; // la partie reprend toute seule
     if (lastMode === 'multi') start(); else startSolo();
   };
-  $('rcMenu').onclick = () => { closeRecap(); if (myPid) quitGame(); };
+  $('rcNext').onclick = async () => {
+    closeRecap();
+    const id = advRecap && nextLevel(advRecap);
+    advRecap = null;
+    if (myPid) await quitGame();
+    if (id) startAdventure(id);
+  };
+  $('rcMenu').onclick = async () => {
+    closeRecap();
+    const adv = advRecap; advRecap = null;
+    if (myPid) await quitGame();
+    if (adv) { advSel = null; openAdventure(); }
+  };
 
   // ---------- Options (mémorisées dans le navigateur) ----------
 
@@ -881,7 +912,8 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
   }
 
   // Solo : salle privée au code long et aléatoire, jamais affiché ni partagé.
-  function startSolo() {
+  function startSolo(keepAdv) {
+    if (keepAdv !== true) playAdv = null; // (appelé par un bouton : partie normale)
     if (loginRequired && !signedIn()) { askLogin(); return; }
     menuMsg('');
     setBusy(true);
@@ -897,7 +929,10 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
   function connect(name, room) {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/ws?room=${encodeURIComponent(room)}`);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, room, skin, variant, code: profile.code, lobby: !solo, mode: solo ? soloMode : undefined }));
+    ws.onopen = () => ws.send(JSON.stringify({
+      t: 'join', name, room, skin, variant, code: profile.code, lobby: !solo,
+      mode: solo ? (playAdv ? 'adventure' : soloMode) : undefined, level: solo && playAdv ? playAdv : undefined,
+    }));
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = () => {
       setBusy(false);
@@ -929,6 +964,7 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
   function onMessage(msg) {
     if (msg.t === 'welcome') {
       myPid = msg.id; worldR = msg.worldR; roomCode = msg.room;
+      if (solo && playAdv) { const l = ADV_LEVEL[playAdv]; banner(`${esc(l.name)}<small>${esc(l.text)}</small>`, 4200); }
       $('roomCode').textContent = roomCode;
       $('roomLine').classList.toggle('hidden', solo);
       if (!solo) history.replaceState(null, '', `?room=${roomCode}`);
@@ -1044,7 +1080,7 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
   }
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      const open = ['dailyModal', 'boardModal', 'iosModal', 'missionsModal', 'multiModal', 'soloModes'].find((id) => !$(id).classList.contains('hidden'));
+      const open = ['dailyModal', 'boardModal', 'iosModal', 'missionsModal', 'multiModal', 'soloModes', 'advModal'].find((id) => !$(id).classList.contains('hidden'));
       if (open) $(open).classList.add('hidden');
       else if (!$('skinsModal').classList.contains('hidden')) $('skinsModal').classList.add('hidden');
       else if (!$('shop').classList.contains('hidden')) $('shop').classList.add('hidden');
@@ -1213,6 +1249,9 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
         burst(e.x, e.y, e.h, e.vb ? 26 : 40);
         if (!e.vb) feed(e.by ? `${e.by} a mangé ${e.v}` : `${e.v} s'est écrasé contre la bordure`, 'bad');
         else if (e.by && !e.bb) feed(`${e.by} a mangé ${e.v} !`, 'good');
+      } else if (e.k === 'wave' && latest && latest.team && latest.team.mo === 'adventure' && e.w === 1) {
+        const l = ADV_LEVEL[latest.team.lv];
+        banner(`C'EST PARTI !<small>${l ? esc(l.text) : ''}</small>`, 3500);
       } else if (e.k === 'wave') {
         banner(`VAGUE ${e.w}<small>${e.w % 10 === 0 ? "Une Hydre approche… coupe-la, elle se divise !" : e.w % 5 === 0 ? 'Un Léviathan approche…' : solo ? 'Bonne chance !' : 'Restez groupés !'}</small>`);
       } else if (e.k === 'cut') {
@@ -1392,6 +1431,61 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
     else if (e.key === 'r' || e.key === 'R') rerollBoons();
   });
 
+  // ---------- Aventure : carte des chapitres et des niveaux ----------
+  let advChapter = 'forest', advSel = null, playAdv = null, lastAdv = null;
+  const advStars = () => (profile.data && profile.data.adv) || {};
+  const starRow = (n) => [0, 1, 2].map((i) => `<svg class="${i < n ? 'on' : ''}"><use href="#i-star"/></svg>`).join('');
+  function renderAdv() {
+    const adv = advStars();
+    $('advChapters').innerHTML = CHAPTERS.map((c) => {
+      const total = c.levels.reduce((sum, l) => sum + (adv[l.id] || 0), 0);
+      return `<button type="button" role="tab" data-ch="${c.id}" class="${c.id === advChapter ? 'on' : ''}" style="--cc:${c.color}"${c.soon ? ' disabled' : ''}>
+        <svg><use href="#${c.icon}"/></svg><span>${esc(c.name)}</span><small>${c.soon ? 'Bientôt' : `${total} / ${c.levels.length * 3} étoiles`}</small></button>`;
+    }).join('');
+    const ch = CHAPTERS.find((c) => c.id === advChapter);
+    $('advIntro').textContent = ch.intro || '';
+    if (!advSel || !ADV_LEVEL[advSel] || ADV_LEVEL[advSel].chapter !== ch.id) {
+      const open = ch.levels.filter((l) => levelUnlocked(adv, l.id));
+      advSel = (open.find((l) => !adv[l.id]) || open[open.length - 1] || ch.levels[0]).id; // le prochain à faire
+    }
+    $('advPath').innerHTML = ch.levels.map((l, i) => {
+      const open = levelUnlocked(adv, l.id), st = adv[l.id] || 0;
+      return `<button type="button" class="advNode${l.boss ? ' boss' : ''}${open ? '' : ' locked'}${l.id === advSel ? ' sel' : ''}${st ? ' done' : ''}" data-lv="${l.id}" aria-label="${esc(l.name)}">
+        <span class="num">${!open ? '<svg><use href="#i-lock"/></svg>' : l.boss ? '<svg><use href="#i-trophy"/></svg>' : i + 1}</span>
+        <span class="stars">${starRow(st)}</span></button>`;
+    }).join('');
+    const l = ADV_LEVEL[advSel], st = adv[l.id] || 0, open = levelUnlocked(adv, l.id);
+    $('advDetail').innerHTML = `<h3>${l.boss ? 'Boss' : `Niveau ${l.index + 1}`} : ${esc(l.name)}</h3>
+      <p>${esc(l.text)}</p>
+      <ul class="advStarList">${starTexts(l).map((tx, i) => `<li class="${i < st ? 'on' : ''}"><svg><use href="#i-star"/></svg>${esc(tx)}</li>`).join('')}</ul>
+      <p class="advReward">${st ? `+${STAR_COINS} pièces par nouvelle étoile` : `Première réussite : +${l.reward} pièces, et +${STAR_COINS} par étoile`}</p>
+      <button type="button" id="advPlay" class="btn primary xl"${open ? '' : ' disabled'}><svg><use href="#${open ? 'i-play' : 'i-lock'}"/></svg>${open ? 'Jouer' : 'Réussis le niveau précédent'}</button>`;
+    $('advPlay').onclick = () => { if (open) startAdventure(l.id); };
+  }
+  function openAdventure() { renderAdv(); $('advModal').classList.remove('hidden'); }
+  $('advBtn').onclick = () => { openAdventure(); sound.play('click'); };
+  $('closeAdv').onclick = () => $('advModal').classList.add('hidden');
+  $('advModal').onclick = (e) => { if (e.target === $('advModal')) $('advModal').classList.add('hidden'); };
+  $('advChapters').onclick = (e) => {
+    const b = e.target.closest('[data-ch]');
+    if (b && !b.disabled) { advChapter = b.dataset.ch; advSel = null; renderAdv(); }
+  };
+  $('advPath').onclick = (e) => {
+    const b = e.target.closest('[data-lv]');
+    if (b) { advSel = b.dataset.lv; renderAdv(); sound.play('click'); }
+  };
+  function startAdventure(id) {
+    $('advModal').classList.add('hidden');
+    playAdv = id; lastAdv = id;
+    startSolo(true);
+  }
+  // Niveau suivant du même chapitre (ou null)
+  function nextLevel(id) {
+    const l = ADV_LEVEL[id];
+    const ch = l && CHAPTERS.find((c) => c.id === l.chapter);
+    return ch && ch.levels[l.index + 1] ? ch.levels[l.index + 1].id : null;
+  }
+
   // ---------- Mode de jeu en solo (écran d'accueil) ----------
   let soloMode = localStorage.getItem('snakecoop.soloMode') || 'classic';
   if (!SOLO_MODES.includes(soloMode)) soloMode = 'classic';
@@ -1427,7 +1521,7 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
     const host = t.ho === myPid;
     const players = t.pl || [];
     const mode = MODES.find((m) => m.id === t.mo) || MODES[0];
-    const key = `${roomCode}|${t.ho}|${t.mo}|${players.map((p) => p.join(':')).join(',')}`;
+    const key = `${roomCode}|${t.ho}|${t.mo}|${t.lv}|${players.map((p) => p.join(':')).join(',')}`;
     if (key === lobbyKey) return;
     lobbyKey = key;
     $('lobbyCode').textContent = roomCode;
@@ -1437,6 +1531,16 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
     $('lobbyModes').innerHTML = MODES.map((m) => `<button type="button" role="radio" data-mode="${m.id}" aria-checked="${m.id === mode.id}"
       class="${m.id === mode.id ? 'on' : ''}"${host ? '' : ' disabled'}><svg><use href="#${m.icon}"/></svg><span>${m.name}</span></button>`).join('');
     $('lobbyModeDesc').textContent = mode.desc;
+    const advMode = mode.id === 'adventure';
+    $('lobbyLevels').classList.toggle('hidden', !advMode);
+    if (advMode) {
+      const myAdv = advStars();
+      $('lobbyLevels').innerHTML = ADV_LEVELS.map((l) => {
+        const on = l.id === t.lv, ok = host && levelUnlocked(myAdv, l.id);
+        return `<button type="button" data-lv="${l.id}" class="${on ? 'on' : ''}"${ok ? '' : ' disabled'}>${l.boss ? '<svg><use href="#i-trophy"/></svg>' : l.index + 1}<span>${esc(l.name)}</span></button>`;
+      }).join('');
+      $('lobbyModeDesc').textContent = ADV_LEVEL[t.lv] ? `${ADV_LEVEL[t.lv].name} : ${ADV_LEVEL[t.lv].text}` : mode.desc;
+    }
     const roles = mode.id === 'roles';
     $('lobbyRoles').classList.toggle('hidden', !roles);
     const myRole = (players.find((p) => p[0] === myPid) || [])[4] || '';
@@ -1458,6 +1562,10 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
     const b = e.target.closest('[data-mode]');
     if (b && !b.disabled && ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 'mode', m: b.dataset.mode })); sound.play('click'); }
   };
+  $('lobbyLevels').onclick = (e) => {
+    const b = e.target.closest('[data-lv]');
+    if (b && !b.disabled && ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 'level', l: b.dataset.lv })); sound.play('click'); }
+  };
   $('lobbyRoles').onclick = (e) => {
     const b = e.target.closest('[data-role]');
     if (b && ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 'role', r: b.dataset.role })); sound.play('click'); }
@@ -1473,7 +1581,15 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
   function updateObjective(t, me) {
     const md = t.md || {};
     let text = '', k = -1, warn = false;
-    if (t.mo === 'tether') {
+    if (md.adv) {
+      const [, kind, prog, n] = md.adv;
+      if (kind === 'length') { text = `Longueur : ${fmt(Math.min(prog, n))} / ${n}`; k = prog / n; }
+      else if (kind === 'eat') { text = `Serpents mangés : ${prog} / ${n}`; k = prog / n; }
+      else if (kind === 'coins') { text = `Pièces : ${prog} / ${n}`; k = prog / n; }
+      else if (kind === 'survive') { text = `Tiens bon : ${prog} / ${n} s`; k = prog / n; }
+      else if (kind === 'egg' && md.egg) { text = `Œuf : ${md.egg[3]}/${md.egg[4]} · vague ${prog}/${n}`; k = md.egg[3] / md.egg[4]; warn = k < 0.35; }
+      else if (kind === 'boss' && md.raid) { text = `${md.raid[3]} : ${md.raid[0]}/${md.raid[1]}`; k = md.raid[0] / md.raid[1]; }
+    } else if (t.mo === 'tether') {
       const l = (md.tl || []).find((x) => true);
       text = !l ? 'Attelage : il faut être au moins deux' : l[2] ? 'Lien actif : faites passer le rayon à travers les ennemis !' : 'Lien cassé : rapprochez-vous !';
       warn = !!l && !l[2];
@@ -1482,7 +1598,7 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
       text = `Œuf de dragon : ${hp}/${max}`; k = hp / max; warn = k < 0.35;
     } else if (md.raid) {
       const [hp, max, ph] = md.raid;
-      text = `Titan : ${hp}/${max} · phase ${ph}`; k = hp / max;
+      text = `${md.raid[3] || 'Titan'} : ${hp}/${max} · phase ${ph}`; k = hp / max;
     } else if (md.rs) {
       const [saved, goal] = md.rs;
       text = `Bébés sauvés : ${saved}/${goal}`; k = saved / goal;
@@ -1506,7 +1622,9 @@ import { MODES, SOLO_MODES } from '../src/modes.js';
     updateLobby(t);
     updateEventHud(t.ev);
     updateBoons(s.me);
-    $('waveLine').textContent = t.w === 0 ? 'Préparation' : t.mo === 'raid' ? 'Raid du Titan'
+    const advL = t.mo === 'adventure' && ADV_LEVEL[t.lv];
+    $('waveLine').textContent = advL ? `${CHAPTERS.find((c) => c.id === advL.chapter).name.replace(/^(La|Le|Les) /, '')} ${advL.index + 1}`
+      : t.w === 0 ? 'Préparation' : t.mo === 'raid' ? 'Raid du Titan'
       : t.mo === 'egg' ? `Vague ${t.w}/10` : `Vague ${t.w}`;
     updateObjective(t, s.me);
     const choosing = (t.ch || []).filter((n) => n !== myName);

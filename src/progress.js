@@ -5,6 +5,8 @@
 // Toutes les fonctions sont pures : elles prennent un profil et renvoient le profil modifié.
 
 // Ordre canonique des skins (leur index est envoyé dans les instantanés : n'ajouter qu'à la fin)
+const ADV = require('./adventure');
+
 const SKIN_ORDER = ['classic', 'dragon', 'robot', 'bee', 'candy', 'jungle', 'lava', 'frost', 'tiger', 'shark', 'skeleton', 'unicorn', 'galaxy'];
 
 // Variantes de couleur : teinte multipliée par la texture du modèle
@@ -98,6 +100,7 @@ function newProfile(code) {
     owned: { classic: true }, // skins et variantes possédés : 'dragon', 'dragon:ice'…
     equip: { skin: 'classic', variant: '' },
     up: { start: 0, bonus: 0, magnet: 0 },
+    adv: {}, // Aventure : étoiles par niveau { f1: 3, … }
     day: '', missions: [], // missions du jour : { id, tier, progress, done }
     stats: { games: 0, eats: 0, cuts: 0, pickups: 0, bestWave: 0, maxLen: 0, bestScore: 0, bestCombo: 0 },
     name: '', // pseudo (classement, multijoueur)
@@ -183,6 +186,8 @@ function cleanStats(st) {
     eats: n(st.eats, 1e5), cuts: n(st.cuts, 1e5), pickups: n(st.pickups, 1e5), coins: n(st.coins, 1e5),
     bestWave: n(st.bestWave, 1000), maxLen: n(st.maxLen, 1e9), maxCombo: n(st.maxCombo, 1e4), score: n(st.score, 1e15),
     win: n(st.win, 1),
+    // Aventure : niveau réussi et étoiles (1 à 3), calculés par le serveur de jeu
+    adv: st.adv && ADV.LEVEL[st.adv.id] ? { id: st.adv.id, stars: Math.max(1, Math.min(3, n(st.adv.stars, 3))) } : null,
   };
 }
 
@@ -245,6 +250,19 @@ function credit(p, st, today = dayKey()) {
       out.coins += info.reward;
       out.missions.push({ text: info.text, reward: info.reward });
     }
+  }
+  // Aventure : récompense à la première réussite, et pour chaque nouvelle étoile
+  if (st.adv) {
+    const def = ADV.LEVEL[st.adv.id];
+    p.adv = p.adv || {};
+    const prev = p.adv[st.adv.id] || 0;
+    if (st.adv.stars > prev) {
+      const coins = (prev ? 0 : def.reward) + (st.adv.stars - prev) * ADV.STAR_COINS;
+      p.adv[st.adv.id] = st.adv.stars;
+      p.coins += coins;
+      out.coins += coins;
+      out.adv = { id: st.adv.id, stars: st.adv.stars, prev, coins };
+    } else out.adv = { id: st.adv.id, stars: st.adv.stars, prev, coins: 0 };
   }
   return out;
 }
@@ -352,6 +370,9 @@ function variantIndex(skin, variant) {
 }
 
 // Profil tel qu'on l'envoie au client (missions détaillées, niveau suivant)
+// Aventure : ce niveau est-il débloqué pour ce profil ?
+function levelUnlocked(p, id) { return ADV.levelUnlocked(p && p.adv, id); }
+
 function publicView(p, today = dayKey()) {
   refreshMissions(p, today);
   return {
@@ -359,7 +380,7 @@ function publicView(p, today = dayKey()) {
     owned: p.owned, equip: p.equip, up: p.up, stats: p.stats,
     missions: p.missions.map(missionInfo),
     name: p.name || '', displayName: displayName(p), daily: dailyInfo(p, today), google: !!p.google,
-    banned: !!p.banned,
+    banned: !!p.banned, adv: p.adv || {},
   };
 }
 
@@ -379,5 +400,5 @@ function cleanCode(code) {
 module.exports = {
   CATALOG, UPGRADES, MISSIONS, SKIN_ORDER, LEVEL_COINS,
   newProfile, xpForLevel, rewardsFor, credit, refreshMissions, missionInfo, dayKey,
-  buy, upgrade, equip, redeem, upTotal, ban, unban, resetName, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
+  buy, upgrade, equip, redeem, upTotal, levelUnlocked, ban, unban, resetName, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
 };

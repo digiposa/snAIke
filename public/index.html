@@ -96,6 +96,7 @@
     </section>
 
     <div id="modes" class="playArea">
+      <button id="advBtn" type="button" class="btn friends advBtn"><svg><use href="#i-map"/></svg>Aventure</button>
       <button id="soloModeBtn" type="button" class="btn friends soloMode"><svg><use href="#i-snake"/></svg><span>Mode : Classique</span></button>
       <button id="tabMulti" type="button" class="btn friends"><svg><use href="#i-users"/></svg>Jouer avec des amis</button>
     </div>
@@ -128,6 +129,7 @@
   <div id="recap" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="recapTitle">
     <div class="panel recapPanel">
       <h2 id="recapTitle">Partie terminée</h2>
+      <div id="rcStars" class="rcStars hidden"></div>
       <div class="recapScore"><span>Score</span><b id="rcScore">0</b><em id="rcScoreRec" class="rec hidden">Record !</em></div>
       <div id="rcStats" class="rcStats"></div>
       <div class="rcGain">
@@ -143,6 +145,7 @@
       <div class="row2">
         <button id="rcMenu" type="button" class="btn secondary">Menu</button>
         <button id="rcAgain" type="button" class="btn primary">Rejouer</button>
+        <button id="rcNext" type="button" class="btn primary hidden">Niveau suivant</button>
       </div>
     </div>
   </div>
@@ -221,6 +224,17 @@
   </div>
 
   <!-- Menu en jeu -->
+  <!-- Aventure : carte des chapitres et des niveaux -->
+  <div id="advModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="advTitle">
+    <div class="panel wide advPanel">
+      <div class="panelHead"><h2 id="advTitle">Aventure</h2><button id="closeAdv" type="button" class="iconBtn flat close" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
+      <div id="advChapters" class="advChapters" role="tablist"></div>
+      <p id="advIntro" class="hint advIntro"></p>
+      <div id="advPath" class="advPath"></div>
+      <div id="advDetail" class="advDetail"></div>
+    </div>
+  </div>
+
   <!-- Mode de jeu en solo -->
   <div id="soloModes" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="soloModesTitle">
     <div class="panel">
@@ -242,6 +256,7 @@
       <div class="lobbyModeHead"><span>Mode de jeu</span><b id="lobbyModeName"></b></div>
       <div id="lobbyModes" class="lobbyModes" role="radiogroup" aria-label="Mode de jeu"></div>
       <p id="lobbyModeDesc" class="hint lobbyModeDesc"></p>
+      <div id="lobbyLevels" class="lobbyLevels hidden"></div>
       <div id="lobbyRoles" class="seg lobbyRoles hidden" role="radiogroup" aria-label="Ton rôle">
         <button type="button" data-role="guard"><svg><use href="#i-shield"/></svg>Gardien</button>
         <button type="button" data-role="scout"><svg><use href="#i-bolt"/></svg>Éclaireur</button>

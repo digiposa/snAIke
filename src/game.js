@@ -93,6 +93,7 @@ const BOT_NAMES = [
 const { variantIndex, SKIN_ORDER } = require('./progress');
 const { drawOffer } = require('./boons');
 const { MODE_IDS, SOLO_MODES } = require('./modes');
+const { LEVEL } = require('./adventure');
 
 // Niveau d'un pouvoir (mode rogue-like) sur un serpent : 0 pour les bots
 function lv(s, id) { return s && s.boons ? s.boons[id] || 0 : 0; }
@@ -238,6 +239,7 @@ class Game {
     this.ambientTarget = C.AMBIENT_BOTS;
     this.boonsOn = true; // rogue-like : pouvoirs à choisir (désactivable, pour les tests)
     this.mode = 'classic'; // mode de jeu (choisi dans le salon)
+    this.level = 'f1'; // niveau du mode Aventure
     this._ser = null;
     this._serTick = -1;
     this.reset();
@@ -269,6 +271,7 @@ class Game {
       pl.kills = 0;
       pl.lastMass = 0; // nouvelle partie : on repart de la taille de départ
       pl.boons = {}; pl.offer = null; // rogue-like : on repart sans pouvoirs
+      pl.overTaken = false;
       pl.rerolls = pl.perks.rerolls;
       this.lives = Math.max(this.lives, C.START_LIVES + pl.perks.lives); // Vie en plus
       this.spawnPlayer(pl);
@@ -307,10 +310,20 @@ class Game {
   }
 
   // Partie solo : le mode est choisi sur l'écran d'accueil, avant de rejoindre la salle
-  setSoloMode(mode) {
-    if (!SOLO_MODES.includes(mode)) return false;
+  setSoloMode(mode, level) {
+    if (mode === 'adventure') {
+      if (!LEVEL[level]) return false;
+      this.level = level;
+    } else if (!SOLO_MODES.includes(mode)) return false;
     this.mode = mode;
     this.setupMode();
+    return true;
+  }
+
+  // Aventure à plusieurs : l'hôte choisit le niveau dans le salon (le serveur vérifie qu'il l'a débloqué)
+  setLevel(pid, level) {
+    if (this.phase !== 'lobby' || pid !== this.hostId() || !LEVEL[level]) return false;
+    this.level = level;
     return true;
   }
 
@@ -617,7 +630,7 @@ class Game {
   // Statistiques accumulées depuis le dernier crédit, sans les remettre à zéro (sauvegarde en cours de partie)
   peekStats(pid) {
     const pl = this.players.get(pid);
-    if (!pl) return null;
+    if (!pl || pl.overTaken) return null;
     return { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0), boons: { ...pl.boons }, mode: this.mode };
   }
 
@@ -625,6 +638,8 @@ class Game {
   takeStats(pid) {
     const pl = this.players.get(pid);
     if (!pl) return null;
+    // Fin de partie : on crédite une seule fois (pas les secondes jouées après, en quittant)
+    if (this.phase === 'over') { if (pl.overTaken) return null; pl.overTaken = true; }
     // score de l'équipe (classement) ; team = nombre de joueurs de la partie (classement solo ou multi)
     const st = { ...pl.stats, score: Math.floor(this.score), team: Math.max(1, this.peak || 0), boons: { ...pl.boons }, mode: this.mode };
     pl.stats = { eats: 0, cuts: 0, pickups: 0, coins: 0, win: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 };
@@ -682,9 +697,20 @@ class Game {
   // ---------- Modes coopératifs (prototypes) ----------
 
   setupMode() {
-    this.links = []; this.egg = null; this.raid = null; this.rescue = null;
+    this.links = []; this.egg = null; this.raid = null; this.rescue = null; this.adv = null;
     this.ambientTarget = C.AMBIENT_BOTS;
+    this.eggWaves = C.EGG_WAVES;
     if (this.mode === 'egg') this.egg = { x: 0, y: 0, r: C.EGG_R, hp: C.EGG_HP, max: C.EGG_HP };
+    if (this.mode === 'adventure') {
+      const def = LEVEL[this.level] || LEVEL.f1;
+      this.adv = { def, start: 0, deaths: 0, eats: 0, coins: 0, maxLen: 0, nextWave: 0, acc: 0 };
+      if (def.kind === 'egg') { this.egg = { x: 0, y: 0, r: C.EGG_R, hp: C.EGG_HP, max: C.EGG_HP }; this.eggWaves = def.n; }
+      if (def.kind === 'boss') {
+        const hp = def.hp + 4 * Math.max(0, this.players.size - 1);
+        this.raid = { hp, max: hp, phase: 1, weak: [], nextMinion: 0, nextCharge: 0, titanId: 0, early: true, name: def.bossName, skin: def.skin };
+      }
+      this.ambientTarget = def.kind === 'boss' ? 6 : def.kind === 'survive' || def.kind === 'egg' ? 8 : 10;
+    }
     if (this.mode === 'raid') {
       const hp = 10 + 4 * Math.max(0, this.players.size - 1);
       this.raid = { hp, max: hp, phase: 1, weak: [], nextMinion: 0, nextCharge: 0, titanId: 0 };
@@ -709,6 +735,7 @@ class Game {
     else if (this.mode === 'raid') this.updateRaid();
     else if (this.mode === 'roles') this.updateRoles(dt);
     else if (this.mode === 'rescue') this.updateRescue();
+    else if (this.mode === 'adventure') this.updateAdventure(dt);
   }
 
   // Fin de partie gagnée (modes avec un objectif) : récompense et retour au salon
@@ -716,8 +743,62 @@ class Game {
     this.phase = 'over';
     this.phaseEnd = this.time + C.GAMEOVER_DELAY;
     this.score += 2000;
-    for (const pl of this.players.values()) pl.stats.win = 1;
-    this.events.push({ k: 'over', w: this.wave, sc: Math.floor(this.score), win: 1, txt: text });
+    const stars = this.adv ? this.advStars() : 0;
+    for (const pl of this.players.values()) {
+      pl.stats.win = 1;
+      if (this.adv) pl.stats.adv = { id: this.adv.def.id, stars }; // Aventure : étoiles gagnées
+    }
+    this.events.push({ k: 'over', w: this.wave, sc: Math.floor(this.score), win: 1, txt: text, ...(stars ? { st: stars } : {}) });
+  }
+
+  // ---------- Aventure ----------
+
+  // Étoiles : réussite, sans perdre de vie, défi bonus (temps ou longueur)
+  advStars() {
+    const A = this.adv, s3 = A.def.s3;
+    const third = s3.t ? this.time - A.start <= s3.t : A.maxLen >= s3.len;
+    return 1 + (A.deaths === 0 ? 1 : 0) + (third ? 1 : 0);
+  }
+
+  // Le niveau commence (fin de la préparation)
+  startAdventure() {
+    const A = this.adv, k = A.def.kind;
+    A.start = this.time;
+    if (k === 'eat') this.advBots();
+    if (k === 'survive' || k === 'egg') this.spawnWave();
+    if (k === 'survive') A.nextWave = this.time + 25;
+    if (k === 'boss') this.spawnTitan();
+  }
+
+  // Chasse au Python : toujours 6 serpents à manger, plutôt petits
+  advBots() {
+    let n = 0;
+    for (const s of this.snakes.values()) if (enemy(s) && !s.ambient) n++;
+    for (; n < 6; n++) this.spawnBot(10 + this.rng() * Math.max(20, this.teamRef() * 0.7), 0.3);
+  }
+
+  updateAdventure(dt) {
+    const A = this.adv, def = A.def, t = this.time;
+    for (const s of this.snakes.values()) if (!s.isBot && s.mass > A.maxLen) A.maxLen = s.mass;
+    if (this.egg) this.updateEgg();
+    if (this.raid) this.updateRaid();
+    if (this.phase !== 'wave') return;
+    const done = (txt) => this.win(txt);
+    if (def.kind === 'length' && A.maxLen >= def.n) done(`${def.n} de long atteint !`);
+    else if (def.kind === 'eat') {
+      this.advBots();
+      if (A.eats >= def.n) done(`${def.n} serpents mangés !`);
+    } else if (def.kind === 'coins') {
+      A.acc += dt;
+      if (A.acc >= 0.5) {
+        A.acc = 0;
+        if (this.food.filter((f) => f.coin).length < 45) { const p = this.randomInDisk(C.WORLD_R * 0.7); this.spawnCoin(p.x, p.y); }
+      }
+      if (A.coins >= def.n) done(`${def.n} pièces ramassées !`);
+    } else if (def.kind === 'survive') {
+      if (t >= A.nextWave) { this.wave++; this.spawnWave(); A.nextWave = t + 25; }
+      if (t - A.start >= def.n) done('Tu as tenu bon !');
+    }
   }
 
   lose(text) {
@@ -777,8 +858,9 @@ class Game {
 
   // --- Raid : le Titan, ses points faibles, ses phases et ses sbires
   spawnTitan() {
-    const mass = Math.max(C.RAID_MASS, this.teamRef() * 4);
-    const ti = this.spawnBot(mass, 0.6, 'Titan', false, 'lava');
+    const R0 = this.raid;
+    const mass = R0.early ? Math.max(900, this.teamRef() * 4) : Math.max(C.RAID_MASS, this.teamRef() * 4);
+    const ti = this.spawnBot(mass, 0.6, R0.name || 'Titan', false, R0.skin || 'lava');
     ti.titan = true; ti.boss = true; ti.spawnMass = mass;
     this.raid.titanId = ti.id;
     this.raid.mass = mass;
@@ -830,10 +912,10 @@ class Game {
       this.events.push({ k: 'raid', ph });
       this.offerAll(ph === 3); // un pouvoir à chaque nouvelle phase
     }
-    if (ph >= 2 && t >= R.nextMinion) { // sbires
+    if ((ph >= 2 || R.early) && t >= R.nextMinion) { // sbires (dès le début pour un boss d'aventure)
       R.nextMinion = t + (ph === 3 ? 8 : 11);
       const tail = ti.parts[ti.parts.length - 1];
-      for (let i = 0; i < ph; i++) {
+      for (let i = 0; i < Math.max(ph, 2); i++) {
         const m = this.spawnBot(this.teamRef() * (0.4 + this.rng() * 0.4), 0.8);
         m.parts.forEach((q) => { q.x = tail.x + (this.rng() - 0.5) * 60; q.y = tail.y + (this.rng() - 0.5) * 60; });
         m.ghostUntil = t + 1.5;
@@ -1189,6 +1271,7 @@ class Game {
             s.cargo = (s.cargo || 0) + 1;
             this.events.push({ k: 'coin', p: s.playerId, x: Math.round(f.x), y: Math.round(f.y), c: 1 });
           } else if (f.coin && !s.isBot) {
+            if (this.adv) this.adv.coins++; // Aventure : pièces ramassées
             this.score += C.COIN_SCORE;
             this.stat(s, 'coins');
             this.events.push({ k: 'coin', p: s.playerId, x: Math.round(f.x), y: Math.round(f.y) });
@@ -1257,6 +1340,7 @@ class Game {
       }
       dead.set(small, { killer: big, eaten: true });
       if (big.playerId) this.eatRewards(big, small);
+      if (this.adv && big.playerId && enemy(small)) this.adv.eats++; // Aventure : serpents mangés
       big.mass += small.mass * C.EAT_GAIN * this.growth(big);
       this.stat(big, 'eats');
       this.hit(big, 'eat', 20 + Math.floor(small.mass / 2), small.head.x, small.head.y);
@@ -1326,6 +1410,7 @@ class Game {
       this.coinExpire = Math.max(this.coinExpire || 0, this.time + 25);
     }
 
+    if (s.playerId && this.adv && this.phase === 'wave') this.adv.deaths++; // Aventure : une vie perdue
     if (s.playerId) {
       const pl = this.players.get(s.playerId);
       if (pl) {
@@ -1374,17 +1459,20 @@ class Game {
     if (this.phase === 'break' && this.time >= this.phaseEnd) {
       this.wave++;
       this.phase = 'wave';
-      if (this.mode === 'raid') this.spawnTitan(); else this.spawnWave();
-    } else if (this.phase === 'wave' && botsAlive === 0 && this.mode !== 'raid') {
+      if (this.mode === 'raid') this.spawnTitan();
+      else if (this.mode === 'adventure') this.startAdventure();
+      else this.spawnWave();
+    } else if (this.phase === 'wave' && botsAlive === 0 && this.mode !== 'raid'
+      && !(this.mode === 'adventure' && this.adv.def.kind !== 'egg')) { // vagues seulement là où elles comptent
       this.bestWave = this.wave;
       this.phase = 'break';
       this.phaseEnd = this.time + C.WAVE_BREAK;
       this.lives = Math.min(C.MAX_LIVES, this.lives + 1);
       this.score += 250 * this.wave;
       this.events.push({ k: 'clear', w: this.wave });
-      if (this.mode === 'egg') {
+      if (this.egg) {
         this.egg.hp = Math.min(this.egg.max, this.egg.hp + 10); // l'œuf se remet un peu
-        if (this.wave >= C.EGG_WAVES) { this.win("L'œuf a éclos !"); return; }
+        if (this.wave >= this.eggWaves) { this.win("L'œuf a éclos !"); return; }
       }
       this.offerAll(this.wave % 5 === 0); // rogue-like : un pouvoir à choisir ; après un boss, un légendaire
     }
@@ -1559,6 +1647,7 @@ class Game {
         // Événement en cours : genre, secondes restantes, centre (pluie de pièces)
         ev: this.event ? [this.event.k, Math.ceil(this.event.until - this.time), Math.round(this.event.x), Math.round(this.event.y)] : null,
         mo: this.mode, // mode de jeu
+        lv: this.mode === 'adventure' ? this.level : undefined, // niveau d'aventure
         md: this.modeState(),
       },
       lb,
@@ -1570,22 +1659,30 @@ class Game {
   // État du mode, pour l'affichage (objectif, éléments sur la carte)
   modeState() {
     const t = this.time;
-    if (this.mode === 'tether') return { tl: this.links || [], max: C.TETHER_MAX };
-    if (this.egg) return { egg: [Math.round(this.egg.x), Math.round(this.egg.y), this.egg.r, this.egg.hp, this.egg.max] };
+    const md = {};
+    if (this.mode === 'tether') { md.tl = this.links || []; md.max = C.TETHER_MAX; }
+    if (this.egg) md.egg = [Math.round(this.egg.x), Math.round(this.egg.y), this.egg.r, this.egg.hp, this.egg.max, this.eggWaves];
     if (this.raid) {
       const ti = this.titan();
-      const wp = [];
+      md.wp = [];
       if (ti) for (const w of this.raid.weak) {
         if (t < w.down) continue;
         const q = ti.parts[Math.min(ti.parts.length - 1, Math.floor(w.f * ti.parts.length))];
-        wp.push(Math.round(q.x), Math.round(q.y));
+        md.wp.push(Math.round(q.x), Math.round(q.y));
       }
-      return { raid: [this.raid.hp, this.raid.max, this.raid.phase], wp, tid: ti ? ti.id : 0 };
+      md.raid = [this.raid.hp, this.raid.max, this.raid.phase, this.raid.name || 'Titan'];
     }
     if (this.rescue) {
-      return { rs: [this.rescue.saved, this.rescue.goal, C.BASE_R], cg: this.rescue.cages.flatMap((c) => [Math.round(c.x), Math.round(c.y), c.hits]) };
+      md.rs = [this.rescue.saved, this.rescue.goal, C.BASE_R];
+      md.cg = this.rescue.cages.flatMap((c) => [Math.round(c.x), Math.round(c.y), c.hits]);
     }
-    return null;
+    if (this.adv) {
+      const A = this.adv, k = A.def.kind;
+      const prog = k === 'length' ? Math.floor(A.maxLen) : k === 'eat' ? A.eats : k === 'coins' ? A.coins
+        : k === 'survive' ? (this.phase === 'wave' ? Math.floor(t - A.start) : 0) : k === 'egg' ? this.wave : 0;
+      md.adv = [A.def.id, k, prog, A.def.n || 0, this.phase === 'wave' ? Math.floor(t - A.start) : 0, A.deaths];
+    }
+    return Object.keys(md).length ? md : null;
   }
 
   snapshotFor(pid, events) {

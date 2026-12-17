@@ -231,7 +231,12 @@ wss.on('connection', (ws) => {
       if (!room) {
         room = { code, game: new Game(), clients: new Set() };
         if (msg.lobby) room.game.toLobby(); // multijoueur : on se retrouve d'abord dans le salon
-        else if (msg.mode) room.game.setSoloMode(msg.mode); // solo : mode choisi sur l'accueil
+        else if (msg.mode === 'adventure' && !P.levelUnlocked(profiles[P.cleanCode(msg.code)], msg.level)) {
+          rooms.delete(code);
+          ws.send(JSON.stringify({ t: 'error', msg: "Ce niveau n'est pas encore débloqué." }));
+          ws.close();
+          return;
+        } else if (msg.mode) room.game.setSoloMode(msg.mode, msg.level); // solo : mode choisi sur l'accueil
         rooms.set(code, room);
       }
       if (room.game.players.size >= C.MAX_PLAYERS) {
@@ -267,6 +272,8 @@ wss.on('connection', (ws) => {
       ws.room.game.pickBoon(ws.pid, msg.i); // rogue-like : choix d'un pouvoir
     } else if (msg.t === 'mode' && ws.room) {
       ws.room.game.setMode(ws.pid, msg.m);
+    } else if (msg.t === 'level' && ws.room) {
+      if (P.levelUnlocked(profiles[ws.profile], msg.l)) ws.room.game.setLevel(ws.pid, msg.l);
     } else if (msg.t === 'role' && ws.room) {
       ws.room.game.setRole(ws.pid, msg.r);
     } else if (msg.t === 'start' && ws.room) {

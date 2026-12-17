@@ -1144,3 +1144,78 @@ body.hasObj #feed { top: calc(70px + var(--safe-t)); }
 .soloModeItem small { font-size: 13px; color: var(--mute); line-height: 1.3; }
 .soloModeItem.on { border-color: var(--gold); background: #2a2410; }
 .soloModeItem.on svg { color: var(--gold); }
+
+/* ---------- Aventure ---------- */
+.btn.advBtn { background: linear-gradient(180deg, #1f6b4f, #134a37); border-color: rgba(95,240,181,.6); }
+.btn.advBtn svg { color: var(--ally); }
+.advPanel { width: min(720px, 100%); gap: 12px; }
+.advChapters { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.advChapters button {
+  flex: 1; min-width: 120px; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; text-align: left;
+  padding: 8px 12px; border-radius: 14px; border: 2px solid var(--line); background: #0f1628; color: var(--ink); cursor: pointer; font: inherit;
+}
+.advChapters button svg { grid-row: 1 / span 2; width: 24px; height: 24px; color: var(--cc); }
+.advChapters button span { font: 400 17px var(--display); }
+.advChapters button small { font-size: 12px; color: var(--mute); font-weight: 800; }
+.advChapters button.on { border-color: var(--cc); background: #13202a; }
+.advChapters button:disabled { opacity: .45; cursor: default; }
+.advIntro { margin: 0; font-style: italic; }
+.advPath {
+  position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; align-items: center; padding: 10px 4px;
+}
+.advPath::before { /* le chemin qui relie les niveaux */
+  content: ''; position: absolute; left: 8%; right: 8%; top: 42px; height: 6px; border-radius: 99px;
+  background: repeating-linear-gradient(90deg, #26304a 0 14px, transparent 14px 22px);
+}
+.advNode {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0;
+  color: var(--ink); cursor: pointer; font: inherit; padding: 0;
+}
+.advNode:nth-child(even) { transform: translateY(10px); }
+.advNode .num {
+  width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; font: 400 26px var(--display);
+  background: #1b2440; border: 3px solid var(--line); box-shadow: 0 4px 0 #05070f;
+}
+.advNode .num svg { width: 26px; height: 26px; }
+.advNode.done .num { background: #134a37; border-color: var(--ally); }
+.advNode.boss .num { width: 72px; height: 72px; background: #4a1820; border-color: #ff4d5e; color: #ffc23d; }
+.advNode.boss.done .num { background: #3a2c0c; border-color: var(--gold); }
+.advNode.locked .num { opacity: .5; color: var(--mute); }
+.advNode.sel .num { outline: 3px solid var(--gold); outline-offset: 3px; }
+.advNode .stars { display: flex; gap: 1px; }
+.advNode .stars svg, .rcStars svg { width: 16px; height: 16px; color: #3a4562; }
+.advNode .stars svg.on, .rcStars svg.on { color: var(--gold); }
+.advDetail { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 16px; background: #0f1628; border: 2px solid var(--line); }
+.advDetail h3 { margin: 0; font: 400 22px var(--display); }
+.advDetail p { margin: 0; color: #d6dde8; }
+.advStarList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.advStarList li { display: flex; align-items: center; gap: 8px; color: var(--mute); font-weight: 800; font-size: 14px; }
+.advStarList li svg { width: 18px; height: 18px; color: #3a4562; }
+.advStarList li.on { color: var(--ink); }
+.advStarList li.on svg { color: var(--gold); }
+.advReward { font-size: 13px; color: var(--gold) !important; font-weight: 800; }
+@media (max-width: 600px) {
+  .advPath { grid-template-columns: repeat(3, 1fr); row-gap: 18px; }
+  .advPath::before { display: none; }
+  .advNode:nth-child(even) { transform: none; }
+  .advChapters button { min-width: 104px; padding: 6px 10px; }
+}
+/* Écran de fin : étoiles d'aventure */
+.rcStars { display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rcStars svg { width: 44px; height: 44px; filter: drop-shadow(0 3px 0 #05070f); }
+.rcStars svg.on { animation: starPop .5s ease-out backwards; }
+.rcStars svg.on:nth-child(2) { animation-delay: .25s; }
+.rcStars svg.on:nth-child(3) { animation-delay: .5s; }
+.rcStars em { flex-basis: 100%; text-align: center; font-style: normal; font-weight: 800; color: var(--gold); }
+@keyframes starPop { 0% { transform: scale(0) rotate(-40deg); } 70% { transform: scale(1.3); } }
+/* Salon : niveaux d'aventure */
+.lobbyLevels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.lobbyLevels button {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 10px; border: 2px solid var(--line);
+  background: #0f1628; color: var(--ink); font: 400 14px var(--display); cursor: pointer; text-align: left;
+}
+.lobbyLevels button span { font: 800 11px var(--text); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobbyLevels button svg { width: 16px; height: 16px; color: var(--gold); }
+.lobbyLevels button.on { border-color: var(--gold); background: #2a2410; }
+.lobbyLevels button:disabled:not(.on) { opacity: .4; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .rcStars svg.on { animation: none; } }

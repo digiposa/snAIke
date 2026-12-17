@@ -316,7 +316,7 @@ export class Room extends DurableObject {
               server.close(1000, 'banned');
               return;
             }
-            if (r.status === 200) { profile = r.data; conn.profile = pcode; }
+            if (r.status === 200) { profile = r.data; conn.profile = pcode; conn.profileData = r.data; }
           } catch { /* profil indisponible : on joue sans progression */ }
         }
         // Connexion Google obligatoire (quand elle est configurée)
@@ -330,7 +330,12 @@ export class Room extends DurableObject {
           if (!this.game) {
             this.game = new Game();
             if (msg.lobby) this.game.toLobby(); // multijoueur : on se retrouve d'abord dans le salon
-            else if (msg.mode) this.game.setSoloMode(msg.mode); // solo : mode choisi sur l'accueil
+            else if (msg.mode === 'adventure' && !P.levelUnlocked(profile, msg.level)) {
+              this.game = null;
+              server.send(JSON.stringify({ t: 'error', msg: "Ce niveau n'est pas encore débloqué." }));
+              server.close(1000, 'locked');
+              return;
+            } else if (msg.mode) this.game.setSoloMode(msg.mode, msg.level); // solo : mode choisi sur l'accueil
           }
         }
         if (this.game.players.size >= C.MAX_PLAYERS) {
@@ -353,6 +358,8 @@ export class Room extends DurableObject {
         this.game.pickBoon(conn.pid, msg.i); // rogue-like : choix d'un pouvoir
       } else if (msg.t === 'mode' && conn.pid) {
         this.game.setMode(conn.pid, msg.m); // l'hôte choisit le mode dans le salon
+      } else if (msg.t === 'level' && conn.pid) { // Aventure à plusieurs : niveau débloqué par l'hôte
+        if (P.levelUnlocked(conn.profileData, msg.l)) this.game.setLevel(conn.pid, msg.l);
       } else if (msg.t === 'role' && conn.pid) {
         this.game.setRole(conn.pid, msg.r);
       } else if (msg.t === 'start' && conn.pid) {

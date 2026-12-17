@@ -841,3 +841,85 @@ test('modes en solo : œuf, Titan et Sauvetage jouables seul ; pas l’Attelage'
   const r = new Game(seeded(102)); r.setSoloMode('raid');
   assert.strictEqual(r.raid.max, 10, 'Titan un peu moins solide en solo');
 });
+
+// ---------- Aventure ----------
+const ADV = require('../src/adventure');
+const P = require('../src/progress');
+
+function advGame(seed, level) {
+  const g = new Game(seeded(seed));
+  g.boonsOn = false;
+  assert.ok(g.setSoloMode('adventure', level));
+  const a = g.addPlayer('Toi');
+  for (let i = 0; i < C.TICK_HZ * (C.FIRST_WAVE_DELAY + 1); i++) g.step(DT); // fin de la préparation
+  assert.strictEqual(g.phase, 'wave');
+  return { g, a, s: () => g.snakes.get(a.snakeId) };
+}
+
+test('Aventure : réussir un niveau donne 1 à 3 étoiles (sans mourir, défi bonus)', () => {
+  const { g, a, s } = advGame(110, 'f1');
+  s().mass = 160; // objectif : 150 de long
+  g.step(DT);
+  assert.strictEqual(g.phase, 'over');
+  const ev = g.takeEvents().find((e) => e.k === 'over');
+  assert.ok(ev.win && ev.st === 3, 'vite et sans mourir : 3 étoiles');
+  assert.deepStrictEqual(g.takeStats(a.id).adv, { id: 'f1', stars: 3 });
+
+  const b = advGame(111, 'f1');
+  b.g.adv.deaths = 1;
+  b.g.time += 100; // trop lent pour la 3e étoile
+  b.s().mass = 160;
+  b.g.step(DT);
+  assert.strictEqual(b.g.takeStats(b.a.id).adv.stars, 1);
+});
+
+test('Aventure : chaque type de niveau a son objectif', () => {
+  // Manger des serpents
+  let { g } = advGame(112, 'f2');
+  assert.ok([...g.snakes.values()].filter((x) => x.isBot && !x.ambient).length >= 6, 'des serpents à manger');
+  g.adv.eats = 8; g.step(DT);
+  assert.strictEqual(g.phase, 'over');
+  // Ramasser des pièces
+  ({ g } = advGame(113, 'f3'));
+  for (let i = 0; i < C.TICK_HZ * 2; i++) g.step(DT);
+  assert.ok(g.food.some((f) => f.coin), 'des pièces apparaissent');
+  g.adv.coins = 40; g.step(DT);
+  assert.strictEqual(g.phase, 'over');
+  // Protéger l'œuf 3 vagues
+  ({ g } = advGame(114, 'f4'));
+  assert.ok(g.egg && g.eggWaves === 3);
+  // Survivre 2 minutes
+  ({ g } = advGame(115, 'f5'));
+  g.time = g.adv.start + 120; g.step(DT);
+  assert.ok(g.phase === 'over' || g.takeEvents().some((e) => e.k === 'over'));
+  // Boss : la Reine des ronces
+  ({ g } = advGame(116, 'f6'));
+  const q = g.titan();
+  assert.ok(q && q.name === 'Reine des ronces' && g.raid.max === 8);
+});
+
+test('Aventure : récompenses et déblocage des niveaux', () => {
+  const p = P.newProfile('BOA-ADV234');
+  assert.ok(P.levelUnlocked(p, 'f1') && !P.levelUnlocked(p, 'f2'));
+  const st = { eats: 0, cuts: 0, pickups: 0, bestWave: 1, maxLen: 160, maxCombo: 0, score: 100, adv: { id: 'f1', stars: 2 } };
+  let r = P.credit(p, st);
+  assert.strictEqual(r.adv.coins, ADV.LEVEL.f1.reward + 2 * ADV.STAR_COINS);
+  assert.strictEqual(p.adv.f1, 2);
+  assert.ok(P.levelUnlocked(p, 'f2'), 'niveau suivant débloqué');
+  r = P.credit(p, { ...st, adv: { id: 'f1', stars: 2 } });
+  assert.strictEqual(r.adv.coins, 0, 'pas de deuxième récompense pour les mêmes étoiles');
+  r = P.credit(p, { ...st, adv: { id: 'f1', stars: 3 } });
+  assert.strictEqual(r.adv.coins, ADV.STAR_COINS, 'la nouvelle étoile rapporte');
+  r = P.credit(p, { ...st, adv: { id: 'zz', stars: 3 } });
+  assert.ok(!r.adv, 'niveau inconnu ignoré');
+});
+
+test('fin de partie créditée une seule fois (rien en plus en quittant juste après)', () => {
+  const { g, a, s } = advGame(120, 'f1');
+  s().mass = 160; g.step(DT);
+  assert.strictEqual(g.phase, 'over');
+  assert.ok(g.takeStats(a.id).adv, 'crédit de fin de partie');
+  for (let i = 0; i < 10; i++) g.step(DT);
+  assert.strictEqual(g.takeStats(a.id), null, 'rien de plus en quittant');
+  assert.strictEqual(g.peekStats(a.id), null);
+});

@@ -32,6 +32,12 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
   boutique) et **Frénésie** (15 s, tout le monde va plus vite, la nourriture compte double).
 - **Finir une vague rend une vie** (max 9) et donne un bonus. Toutes les 5 vagues, un boss : le
   *Léviathan*, ou l'*Hydre* (vagues 10, 20…) qui se divise quand on la coupe.
+- **Aventure** (bouton sur l'accueil ; contenu dans `src/adventure.js`) : des chapitres de niveaux
+  courts, chacun avec un objectif (longueur, serpents à manger, pièces, œuf, survie, boss) et
+  3 étoiles (réussi, sans perdre de vie, défi bonus). Chapitre 1 « La Forêt » : 5 niveaux et la
+  Reine des ronces. Le niveau suivant se débloque en réussissant le précédent ; pièces à la
+  première réussite et pour chaque nouvelle étoile ; étoiles calculées et enregistrées par le
+  serveur. Jouable à plusieurs : l'hôte choisit le niveau dans le salon (mode Aventure).
 - **Modes coopératifs** (prototypes, choisis par l'hôte dans le salon ; catalogue dans `src/modes.js`) :
   *Attelage* (un rayon entre les têtes coupe les ennemis), *Défends l'œuf* (10 vagues à protéger
   l'œuf au centre), *Raid du Titan* (boss impossible à couper, points faibles, 3 phases),
