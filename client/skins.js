@@ -403,6 +403,66 @@ function modelBeeHead(M) {
   };
 }
 
+// ---------- Tête de bonbon Tripo ----------
+// Repère du modèle : face vers +Z, hauteur 0 → 0,87. Bouche : le sourire, vers y ≈ 0,16 à l'avant.
+// Le grand nœud bleu (« ailes » dans Tripo) est noué à l'arrière de la tête, penché pour se voir de dessus.
+const CANDY_GLB = {
+  url: 'models/candy-head.glb',
+  cut: { y0: 0.16, z0: 0.45, slope: 0.12 },
+  hinge: { y: 0.2, z: -0.28 },
+  scale: 2.75,
+};
+const CANDY_BOW_GLB = { url: 'models/candy-bow.glb', scale: 2.3, at: [-1.05, 1.15] };
+
+// Nœud : centré sur sa boîte, face vers +Z dans le modèle
+function prepareBow(gltf) {
+  const { geometry, material } = firstMesh(gltf);
+  geometry.computeBoundingBox();
+  const b = geometry.boundingBox;
+  geometry.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
+  return { geometry, material: toon({ map: material.map }) };
+}
+
+function modelCandyHead(M) {
+  const Mo = MOUTH();
+  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, CANDY_GLB, Mo.palate, Mo.floor);
+  const tz = 0.24;
+  const tongueMesh = mesh(G.box, Mo.tongue);
+  tongueMesh.scale.set(0.13, 0.012, 0.22);
+  tongueMesh.position.set(0, M.planeY(tz) - hy + 0.01, tz - hz);
+  tongueMesh.rotation.x = Math.atan(CANDY_GLB.cut.slope);
+  jaw.add(tongueMesh);
+  let animate = null;
+  const B = PROC.candy.bowModel;
+  if (B) {
+    const pivot = new Group(); // le nœud se balance autour de son centre
+    pivot.position.set(CANDY_BOW_GLB.at[0], CANDY_BOW_GLB.at[1], 0);
+    const lean = new Group();
+    lean.rotation.y = Math.PI / 2; // face du nœud vers l'avant…
+    lean.rotation.order = 'YXZ';
+    lean.rotation.x = -0.95; // … puis penché en arrière pour qu'on le voie de dessus
+    lean.scale.setScalar(CANDY_BOW_GLB.scale);
+    const m = new Mesh(B.geometry, B.material);
+    m.castShadow = true;
+    lean.add(m);
+    pivot.add(lean);
+    g.add(pivot);
+    animate = (now, s) => {
+      const k = s.b ? 0.02 : 0.006;
+      pivot.rotation.x = 0.12 * Math.sin(now * k);
+      pivot.position.y = CANDY_BOW_GLB.at[1] + 0.05 * Math.sin(now * k * 1.7);
+    };
+  }
+  return {
+    group: g, upper, jaw,
+    setOpen(o) {
+      upper.rotation.x = -o * 0.5;
+      jaw.rotation.x = o * 0.6;
+    },
+    animate,
+  };
+}
+
 // Charge les modèles 3D ; tant qu'ils ne sont pas là, les têtes construites par le code servent.
 export async function loadModels() {
   const jobs = [
@@ -425,6 +485,8 @@ export async function loadModels() {
     }],
     [BEE_TAIL_GLB.url, (g) => { PROC.bee.tailModel = prepareTail(g); }],
     [BEE_WINGS_GLB.url, (g) => { PROC.bee.wingsModel = prepareWings(g, true); }],
+    [CANDY_GLB.url, (g) => { PROC.candy.model = prepareHead(g, CANDY_GLB.cut); }],
+    [CANDY_BOW_GLB.url, (g) => { PROC.candy.bowModel = prepareBow(g); }],
   ];
   await Promise.all(jobs.map(async ([url, use]) => {
     try { use(await loadGLB(url)); } catch (e) { console.warn('Modèle 3D indisponible :', url, e.message); }
@@ -432,6 +494,7 @@ export async function loadModels() {
   dragon.version++;
   robot.version++;
   PROC.bee.version = (PROC.bee.version || 0) + 1;
+  PROC.candy.version = (PROC.candy.version || 0) + 1;
 }
 
 // ---------- Robot Tripo ----------
@@ -904,6 +967,14 @@ const PROC = {
     ],
   }),
 };
+
+// Bonbon : la tête modèle (Tripo) et son grand nœud remplacent la tête construite par le code
+{
+  const candy = PROC.candy;
+  const procHead = candy.head;
+  candy.model = null;
+  candy.head = (h, bot, v) => (candy.model ? modelCandyHead(candy.model) : procHead(h, bot, v));
+}
 
 // Abeille : la tête modèle (Tripo) remplace la tête construite par le code dès qu'elle est chargée
 {
