@@ -1253,6 +1253,11 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       } else if (e.k === 'wave' && latest && latest.team && latest.team.mo === 'adventure' && e.w === 1) {
         const l = ADV_LEVEL[latest.team.lv];
         banner(`C'EST PARTI !<small>${l ? esc(l.text) : ''}</small>`, 3500);
+      } else if (e.k === 'wave' && e.fin) {
+        banner(`BOSS FINAL<small>Le Roi des serpents ! Fonce sur ses points faibles lumineux</small>`, 3500);
+      } else if (e.k === 'wave' && e.ch) {
+        banner(`MANCHE ${e.w}${latest && latest.team.mo === 'classic' ? ' / 10' : ''}<small>${e.w % 5 === 0 ? "Une Hydre parmi les champions… coupe-la, elle se divise !"
+          : `${e.ch} champion${e.ch > 1 ? 's' : ''} à dévorer · grossis d'abord, puis suis les flèches`}</small>`, 3000);
       } else if (e.k === 'wave') {
         banner(`VAGUE ${e.w}<small>${e.w % 10 === 0 ? "Une Hydre approche… coupe-la, elle se divise !" : e.w % 5 === 0 ? 'Un Léviathan approche…' : solo ? 'Bonne chance !' : 'Restez groupés !'}</small>`);
       } else if (e.k === 'cut') {
@@ -1348,6 +1353,8 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         sound.play(e.t === 'rain' ? 'rain' : 'frenzy');
       } else if (e.k === 'evEnd') {
         if (e.t === 'rain' && rainCoins) feed(`Pluie de pièces : ${rainCoins} pièce${rainCoins > 1 ? 's' : ''} pour toi !`, 'good');
+      } else if (e.k === 'clear' && latest && ['classic', 'endless'].includes(latest.team.mo)) {
+        banner(`MANCHE ${e.w} RÉUSSIE !<small>+1 vie · bonus ${250 * e.w} pts · tu repars d'une taille neuve</small>`);
       } else if (e.k === 'clear') {
         banner(`VAGUE ${e.w} TERMINÉE<small>+1 vie${solo ? '' : " d'équipe"} · bonus ${250 * e.w} pts</small>`);
       }
@@ -1668,13 +1675,16 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     const advL = t.mo === 'adventure' && ADV_LEVEL[t.lv];
     $('waveLine').textContent = advL ? `${CHAPTERS.find((c) => c.id === advL.chapter).name.replace(/^(La|Le|Les) /, '')} ${advL.index + 1}`
       : t.w === 0 ? 'Préparation' : t.mo === 'raid' ? 'Raid du Titan'
-      : t.mo === 'egg' ? `Vague ${t.w}/10` : `Vague ${t.w}`;
+      : t.mo === 'egg' ? `Vague ${t.w}/5` : t.mo === 'classic' ? (t.w > 10 ? 'Boss final' : `Manche ${t.w}/10`)
+      : t.mo === 'endless' ? `Manche ${t.w}` : `Vague ${t.w}`;
     updateObjective(t, s.me);
     const choosing = (t.ch || []).filter((n) => n !== myName);
+    const run = t.mo === 'classic' || t.mo === 'endless';
     $('phaseLine').textContent = t.ph === 'break' && choosing.length && !s.me.of
       ? `${choosing.join(', ')} choisi${choosing.length > 1 ? 'ssent' : 't'} un pouvoir…`
       : t.ph === 'break'
-      ? `Prochaine vague dans ${t.pe}s`
+      ? `Prochaine ${run ? 'manche' : 'vague'} dans ${t.pe}s`
+      : t.ph === 'wave' && run ? (t.mo === 'classic' && t.w > 10 ? 'Abats le Roi des serpents !' : `${t.bl} champion${t.bl > 1 ? 's' : ''} à battre`)
       : t.ph === 'wave' ? `${t.bl} ennemi${t.bl > 1 ? 's' : ''} restant${t.bl > 1 ? 's' : ''}` : 'Partie terminée';
     const team = solo ? '' : " d'équipe";
     const lives = $('livesLine');
@@ -2102,11 +2112,12 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.textAlign = 'center';
+    let myLen = 0;
     if (st) {
       // Au-dessus de chaque serpent : sa longueur (le plus long mange le plus petit), puis son nom.
       // Ennemis : vert = plus petit que moi (mangeable), rouge = aussi long ou plus (danger).
       const titan = ((st.me && st.me.bo) || {}).titan || 0; // Titan : ma taille compte 1,3 ou 1,6 fois
-      const myLen = mine ? mine.m * (mine.f & 8 ? 2 : 1) * (titan > 1 ? 1.3 : titan ? 1.15 : 1) * (mine.ro === 'g' ? 1.3 : 1) : 0; // Géant : double ; Gardien
+      myLen = mine ? mine.m * (mine.f & 8 ? 2 : 1) * (titan > 1 ? 1.3 : titan ? 1.15 : 1) * (mine.ro === 'g' ? 1.3 : 1) : 0; // Géant : double ; Gardien
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(5,7,15,0.9)';
@@ -2119,15 +2130,17 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         if (s.t) col = myLen && s.m < myLen ? '#5ff0b5' : '#ff4d5e';
         if (s.al) col = '#ff9de2'; // bébé allié (Sauvetage)
         if (s.ti) col = '#ff4d5e'; // le Titan
+        if (s.ch) col = myLen && s.m < myLen ? '#5ff0b5' : '#ff4d5e'; // champion : mangeable ou pas
         ctx.font = '400 19px "Lilita One", system-ui, sans-serif';
         ctx.fillStyle = s.t || isMe ? col : '#f2f4fa';
         const num = s.f & 8 ? `${fmt(s.m)} ×2` : fmt(s.m);
         ctx.strokeText(num, pr.x, pr.y);
         ctx.fillText(num, pr.x, pr.y);
+        if (s.ch) drawCrown(pr.x, pr.y - (settings.names ? 40 : 24));
         if (!settings.names) continue;
-        const label = s.ti ? 'TITAN' : s.ro ? `${s.n} · ${s.ro === 'g' ? 'Gardien' : 'Éclaireur'}` : s.n;
+        const label = s.ti ? (st.team.mo === 'classic' ? 'ROI DES SERPENTS' : 'TITAN') : s.ch ? `CHAMPION · ${s.n}` : s.ro ? `${s.n} · ${s.ro === 'g' ? 'Gardien' : 'Éclaireur'}` : s.n;
         ctx.font = '800 12px Nunito, system-ui, sans-serif';
-        ctx.fillStyle = s.al ? '#ff9de2' : s.t ? '#ffb3ba' : isMe ? '#ffc23d' : '#5ff0b5';
+        ctx.fillStyle = s.ch ? '#ffc23d' : s.al ? '#ff9de2' : s.t ? '#ffb3ba' : isMe ? '#ffc23d' : '#5ff0b5';
         ctx.strokeText(label, pr.x, pr.y - 18);
         ctx.fillText(label, pr.x, pr.y - 18);
       }
@@ -2178,36 +2191,11 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     }
     // Pluie de pièces : flèche dorée au bord de l'écran quand la zone est hors champ
     const ev = st && st.team.ev;
-    if (ev && ev[0] === 'rain' && mine) {
-      const pr = world.project(ev[2], ev[3], 0);
-      const m = 56;
-      const inside = pr.front && pr.x > m && pr.x < W - m && pr.y > m && pr.y < H - m;
-      if (!inside) {
-        const hp = world.project(mine.p[0], mine.p[1], 0);
-        let dx = pr.x - hp.x, dy = pr.y - hp.y;
-        if (!pr.front) { dx = ev[2] - mine.p[0]; dy = ev[3] - mine.p[1]; } // derrière la caméra : direction au sol
-        const ang = Math.atan2(dy, dx);
-        // Point au bord de l'écran dans cette direction
-        const cx = W / 2, cy = H / 2;
-        const kx = Math.abs(Math.cos(ang)) > 1e-6 ? (W / 2 - m) / Math.abs(Math.cos(ang)) : Infinity;
-        const ky = Math.abs(Math.sin(ang)) > 1e-6 ? (H / 2 - m) / Math.abs(Math.sin(ang)) : Infinity;
-        const d = Math.min(kx, ky);
-        const ax = cx + Math.cos(ang) * d, ay = cy + Math.sin(ang) * d;
-        const pulse = 1 + 0.12 * Math.sin(now / 160);
-        ctx.save();
-        ctx.translate(ax, ay); ctx.rotate(ang); ctx.scale(pulse, pulse);
-        ctx.beginPath();
-        ctx.moveTo(22, 0); ctx.lineTo(-12, -17); ctx.lineTo(-5, 0); ctx.lineTo(-12, 17); ctx.closePath();
-        ctx.fillStyle = '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 4;
-        ctx.stroke(); ctx.fill();
-        ctx.restore();
-        const dist = Math.hypot(ev[2] - mine.p[0], ev[3] - mine.p[1]);
-        ctx.font = '400 15px "Lilita One", system-ui, sans-serif';
-        ctx.fillStyle = '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 4;
-        const lx = ax - Math.cos(ang) * 34, ly = ay - Math.sin(ang) * 34 + 5;
-        ctx.strokeText(`${Math.round(dist / 10)} m`, lx, ly);
-        ctx.fillText(`${Math.round(dist / 10)} m`, lx, ly);
-      }
+    if (ev && ev[0] === 'rain' && mine) edgeArrow(ev[2], ev[3], mine, '#ffc23d');
+    // Manches : flèches vers les champions hors champ (verte si on peut le manger, rouge sinon)
+    if (st && mine && st.team.cp) {
+      const cp = st.team.cp;
+      for (let i = 0; i < cp.length; i += 4) edgeArrow(cp[i], cp[i + 1], mine, cp[i + 3] ? '#ff4d5e' : cp[i + 2] < myLen ? '#5ff0b5' : '#ff4d5e', true);
     }
 
     // Barre du combo qui se vide
@@ -2254,6 +2242,51 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     }
   }
 
+  // Flèche au bord de l'écran vers un point hors champ, avec la distance
+  function edgeArrow(x, y, mine, color, crown) {
+    const now = performance.now();
+    const pr = world.project(x, y, 0);
+    const m = 56, mt = Math.min(140, H * 0.22), mb = 70; // en haut : on évite le panneau de la manche
+    if (pr.front && pr.x > m && pr.x < W - m && pr.y > mt && pr.y < H - mb) return;
+    const hp = world.project(mine.p[0], mine.p[1], 0);
+    let dx = pr.x - hp.x, dy = pr.y - hp.y;
+    if (!pr.front) { dx = x - mine.p[0]; dy = y - mine.p[1]; } // derrière la caméra : direction au sol
+    const ang = Math.atan2(dy, dx);
+    const cx = W / 2, cy = (mt + H - mb) / 2;
+    const kx = Math.abs(Math.cos(ang)) > 1e-6 ? (W / 2 - m) / Math.abs(Math.cos(ang)) : Infinity;
+    const ky = Math.abs(Math.sin(ang)) > 1e-6 ? ((H - mb - mt) / 2) / Math.abs(Math.sin(ang)) : Infinity;
+    const d = Math.min(kx, ky);
+    const ax = cx + Math.cos(ang) * d, ay = cy + Math.sin(ang) * d;
+    const pulse = 1 + 0.12 * Math.sin(now / 160);
+    ctx.save();
+    ctx.translate(ax, ay); ctx.rotate(ang); ctx.scale(pulse, pulse);
+    ctx.beginPath();
+    ctx.moveTo(22, 0); ctx.lineTo(-12, -17); ctx.lineTo(-5, 0); ctx.lineTo(-12, 17); ctx.closePath();
+    ctx.fillStyle = color; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 4;
+    ctx.stroke(); ctx.fill();
+    ctx.restore();
+    const dist = Math.hypot(x - mine.p[0], y - mine.p[1]);
+    const lx = ax - Math.cos(ang) * 34, ly = ay - Math.sin(ang) * 34 + 5;
+    ctx.font = '400 15px "Lilita One", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = color; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 4;
+    ctx.strokeText(`${Math.round(dist / 10)} m`, lx, ly);
+    ctx.fillText(`${Math.round(dist / 10)} m`, lx, ly);
+    if (crown) drawCrown(lx, ly - 22, 0.8);
+  }
+
+  // Petite couronne dorée (champions)
+  function drawCrown(x, y, k = 1) {
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(k, k);
+    ctx.beginPath();
+    ctx.moveTo(-12, 6); ctx.lineTo(-13, -7); ctx.lineTo(-6, -1); ctx.lineTo(0, -10); ctx.lineTo(6, -1); ctx.lineTo(13, -7); ctx.lineTo(12, 6);
+    ctx.closePath();
+    ctx.fillStyle = '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+    ctx.stroke(); ctx.fill();
+    ctx.restore();
+  }
+
   function drawMinimap(st, mine) {
     const S = mini.width, c = S / 2, k = (S / 2 - 6) / worldR;
     mctx.clearRect(0, 0, S, S);
@@ -2263,6 +2296,9 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     const bh = st.team.bh;
     mctx.fillStyle = 'rgba(255,90,90,0.9)';
     for (let i = 0; i < bh.length; i += 2) mctx.fillRect(c + bh[i] * k - 1.5, c + bh[i + 1] * k - 1.5, 3, 3);
+    const cp = st.team.cp || [];
+    mctx.fillStyle = '#ffc23d';
+    for (let i = 0; i < cp.length; i += 4) { mctx.beginPath(); mctx.arc(c + cp[i] * k, c + cp[i + 1] * k, cp[i + 3] ? 6 : 4.5, 0, Math.PI * 2); mctx.fill(); }
     const md = st.team.md || {};
     if (md.egg) { mctx.fillStyle = '#ffe7a8'; mctx.beginPath(); mctx.arc(c + md.egg[0] * k, c + md.egg[1] * k, 6, 0, Math.PI * 2); mctx.fill(); }
     if (md.rs) {

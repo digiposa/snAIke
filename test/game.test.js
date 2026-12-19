@@ -1058,3 +1058,91 @@ test("Défends l'œuf : on gagne en 5 vagues, et mourir ne fait pas perdre", () 
   assert.strictEqual(g.phase, 'over');
   assert.ok(g.takeEvents().some((e) => e.k === 'over' && e.win), 'victoire');
 });
+
+// ---------- Manches (Classique, Infini) ----------
+test("manches : taille de départ fixe, champions à battre, la manche s'arrête quand ils sont mangés", () => {
+  const g = calm(170);
+  const a = g.addPlayer('A');
+  const s = g.snakes.get(a.snakeId);
+  s.mass = 5000; // gros à la fin de la manche précédente…
+  g.wave = 3; g.phase = 'wave';
+  g.spawnWave();
+  assert.ok(Math.abs(s.mass - g.roundSize(3) * C.ROUND_START) < 1e-6, '… on repart de la taille de départ de la manche');
+  const champs = [...g.snakes.values()].filter((x) => x.champion);
+  assert.strictEqual(champs.length, 1);
+  assert.ok(champs.every((c) => c.mass > s.mass * 1.4), 'les champions sont bien plus gros au départ');
+  const preys = [...g.snakes.values()].filter((x) => x.roundBot && x.mass < s.mass);
+  assert.ok(preys.length >= 6, 'beaucoup de petits à manger pour grossir');
+  // La taille des ennemis ne dépend pas du joueur : même manche, joueur minuscule → mêmes tailles
+  assert.ok(Math.abs(g.roundSize(3) - C.ROUND_BASE * C.ROUND_GROWTH ** 2) < 1e-9);
+  g.updatePhase();
+  assert.strictEqual(g.botsAlive, 1, 'il reste 1 champion');
+  for (const c of champs) g.killSnake(c, s, false, true);
+  g.updatePhase();
+  assert.strictEqual(g.phase, 'break', 'champions mangés : manche réussie');
+  assert.ok(preys.filter((p) => p.alive).every((p) => p.ambient), 'les petits restent, en rôdeurs');
+});
+
+test('Classique : 10 manches puis le boss final ; Infini : pas de fin', () => {
+  const g = calm(171);
+  g.boonsOn = false;
+  const a = g.addPlayer('A');
+  g.wave = C.ROUNDS + 1; g.phase = 'wave';
+  g.spawnWave();
+  const roi = g.titan();
+  assert.ok(roi && roi.name === 'Roi des serpents', 'boss final');
+  for (let i = 0; i < g.raid.max; i++) {
+    const w = g.raid.weak.find((x) => g.time >= x.down);
+    if (!w) { g.time += 3.1; i--; continue; }
+    const s = g.snakes.get(a.snakeId); s.ghostUntil = 0;
+    g.hitWeakPoint(s, roi, Math.floor(w.f * roi.parts.length));
+  }
+  assert.strictEqual(g.phase, 'over');
+  assert.ok(g.takeEvents().some((e) => e.k === 'over' && e.win), 'victoire');
+  const e = calm(172);
+  e.setSoloMode('endless');
+  e.addPlayer('B');
+  e.wave = C.ROUNDS + 1; e.phase = 'wave';
+  e.spawnWave();
+  assert.ok(!e.titan() && [...e.snakes.values()].some((x) => x.champion), 'Infini : encore des champions');
+});
+
+test('le boss final ne se mange pas : il ne tombe que par ses points faibles', () => {
+  const g = calm(174);
+  g.boonsOn = false;
+  const a = g.addPlayer('A');
+  g.wave = C.ROUNDS + 1; g.phase = 'wave';
+  g.spawnWave();
+  const roi = g.titan(), s = g.snakes.get(a.snakeId);
+  s.mass = roi.mass * 3; s.ghostUntil = 0; s.shieldUntil = 0;
+  roi.ghostUntil = 0;
+  // la tête du Roi touche la tête du joueur, bien plus gros
+  roi.parts.forEach((p, i) => { p.x = s.head.x + 5 + i * 8; p.y = s.head.y; });
+  g.rebuildGrid(); g.collide();
+  assert.ok(roi.alive, 'le Roi est toujours là');
+});
+
+test('un champion vient défier le joueur qui a presque sa taille', () => {
+  const g = calm(175);
+  const a = g.addPlayer('A');
+  const s = g.snakes.get(a.snakeId);
+  const c = new Snake(g.nextId++, { name: 'Champion', hue: 0, isBot: true, mass: 200, x: s.head.x + 1500, y: s.head.y, angle: 0 });
+  c.champion = true;
+  g.snakes.set(c.id, c);
+  s.mass = 50;
+  assert.strictEqual(g.champRoam(c, c.head), null, 'trop petit : il ne vient pas');
+  s.mass = 180;
+  const ang = g.champRoam(c, c.head);
+  assert.ok(ang !== null && Math.cos(ang) < 0, 'prêt : il vient vers lui');
+});
+
+test('les champions et les boss rebondissent sur la bordure au lieu de mourir', () => {
+  const g = calm(173);
+  g.addPlayer('A');
+  const c = new Snake(g.nextId++, { name: 'Champion', hue: 0, isBot: true, mass: 300, x: C.WORLD_R + 50, y: 0, angle: 0 });
+  c.champion = true;
+  g.snakes.set(c.id, c);
+  g.rebuildGrid(); g.collide();
+  assert.ok(c.alive, 'toujours en vie');
+  assert.ok(Math.abs(Math.cos(c.angle) + 1) < 1e-6, 'repart vers le centre');
+});

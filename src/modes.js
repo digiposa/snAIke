@@ -5,7 +5,9 @@
 
 const MODES = [
   { id: 'classic', name: 'Classique', icon: 'i-snake',
-    desc: 'Des vagues de serpents de plus en plus forts, des pouvoirs à choisir entre chaque vague.' },
+    desc: '10 manches puis un boss final. À chaque manche, grossis en mangeant les petits, puis dévore les champions !' },
+  { id: 'endless', name: 'Infini', icon: 'i-star',
+    desc: 'Les manches ne s’arrêtent jamais et les champions grossissent toujours : jusqu’où irez-vous ?' },
   { id: 'tether', name: 'Attelage', icon: 'i-link',
     desc: 'Un rayon relie vos têtes : tout serpent qui le traverse est coupé net. Restez proches, sinon le lien casse !' },
   { id: 'egg', name: "Défends l'œuf", icon: 'i-egg',
@@ -21,6 +23,6 @@ const MODES = [
 ];
 const MODE_IDS = MODES.map((m) => m.id);
 // Modes jouables seul (l'Attelage et Gardien / Éclaireur demandent au moins deux joueurs)
-const SOLO_MODES = ['classic', 'egg', 'raid', 'rescue'];
+const SOLO_MODES = ['classic', 'endless', 'egg', 'raid', 'rescue'];
 
 module.exports = { MODES, MODE_IDS, SOLO_MODES };

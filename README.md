@@ -1,7 +1,7 @@
 # snAIke 🐍
 
 Jeu de serpent multijoueur **coopératif** dans le navigateur, dans l'esprit des jeux « .io ».
-Les joueurs humains forment une équipe et affrontent des **vagues de serpents contrôlés par l'IA**.
+Les joueurs humains forment une équipe et affrontent des **manches de serpents contrôlés par l'IA**.
 
 ## Règles
 
@@ -16,8 +16,16 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 - Les **coéquipiers se traversent** : pas de tir allié.
 - Un serpent mangé laisse un peu de nourriture ; un serpent écrasé contre la bordure en laisse
   beaucoup. Chaque ennemi mangé rapporte des points à l'équipe.
-- Les bots d'une vague se **calent sur le plus gros joueur** : des proies (25-60 %), des rivaux
-  (80-115 %) et des chasseurs (115-180 %, de plus en plus nombreux) qui traquent les joueurs.
+- **Classique = 10 manches puis un boss final** (le *Roi des serpents*, qu'on abat sur ses points
+  faibles ; il ne se mange pas). **Infini** : les manches ne s'arrêtent jamais. Chaque manche a une
+  taille de référence **fixe** (150 en manche 1, ×1,29 par manche ; elle ne suit jamais la taille
+  du joueur). Au début de chaque manche, chaque joueur **repart d'une taille neuve** (60 % de la
+  référence, + bonus de la boutique) ; les pouvoirs choisis restent. La manche contient des proies
+  (15-40 %), quelques rivaux (45-75 %) et **1 à 3 champions** (85-105 %, couronne dorée, flèche au
+  bord de l'écran : verte quand on peut le manger). La manche est gagnée quand tous les champions
+  sont mangés. Un champion ne grossit pas, ne fuit pas et rebondit sur la bordure ; quand un joueur
+  atteint 75 % de sa taille, il vient rôder autour de lui pour le défier. Manches 5 et 10 : un des
+  champions est une Hydre. Les autres modes gardent des vagues calées sur la taille de l'équipe.
 - Des **bots rôdeurs** (12) peuplent toujours la carte (un sur trois à la taille de l'équipe) ; ils
   réapparaissent quand ils meurent et ne comptent pas pour finir une vague.
 - Au-delà de 570 de long, un serpent ne s'allonge plus mais **continue d'épaissir**.
@@ -30,8 +38,7 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
 - **Événements** toutes les 1 à 1,5 min environ, en alternance : **Pluie de pièces** (10 s, des
   pièces tombent à un endroit indiqué par une flèche dorée ; chacune est une vraie pièce de la
   boutique) et **Frénésie** (15 s, tout le monde va plus vite, la nourriture compte double).
-- **Finir une vague rend une vie** (max 9) et donne un bonus. Toutes les 5 vagues, un boss : le
-  *Léviathan*, ou l'*Hydre* (vagues 10, 20…) qui se divise quand on la coupe.
+- **Finir une manche (ou une vague) rend une vie** (max 9) et donne un bonus.
 - **Aventure** (bouton sur l'accueil ; contenu dans `src/adventure.js`) : des chapitres de niveaux
   courts, chacun avec un objectif (longueur, serpents à manger, pièces, œuf, survie, boss) et
   3 étoiles (réussi, sans perdre de vie, défi bonus). Chapitres : « La Forêt » (Reine des ronces), « Le Désert » (sables mouvants,
@@ -41,7 +48,7 @@ Les joueurs humains forment une équipe et affrontent des **vagues de serpents c
   première réussite et pour chaque nouvelle étoile ; étoiles calculées et enregistrées par le
   serveur. Jouable à plusieurs : l'hôte choisit le niveau dans le salon (mode Aventure).
 - **Modes coopératifs** (prototypes, choisis par l'hôte dans le salon ; catalogue dans `src/modes.js`) :
-  *Attelage* (un rayon entre les têtes coupe les ennemis), *Défends l'œuf* (10 vagues à protéger
+  *Attelage* (un rayon entre les têtes coupe les ennemis), *Défends l'œuf* (5 vagues à protéger
   l'œuf au centre), *Raid du Titan* (boss impossible à couper, points faibles, 3 phases),
   *Gardien et Éclaireur* (rôles asymétriques, pièces à rapporter), *Sauvetage* (cages, bébés alliés
   à ramener à la base). Victoire : +150 pièces. Le classement ne compte que le mode Classique.

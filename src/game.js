@@ -46,6 +46,13 @@ const C = Object.freeze({
   EXPECT_GROWTH: 1.35, // … × 1,35 par vague. Au-delà de 1,5 fois, on grandit de moins en moins
   MAX_MASS: 1e8, // filet de sécurité
   RESPAWN_SHARE: 0.35, // on réapparaît avec 35 % de la taille du plus gros de l'équipe (ou de la sienne)
+  // Classique et Infini : des manches. Chaque manche a une taille de référence fixe (elle ne suit
+  // jamais la taille du joueur) : ses champions font à peu près cette taille, on repart d'environ
+  // 60 % de cette taille, on grossit en mangeant les petits, puis on dévore les champions.
+  ROUNDS: 10, // Classique : 10 manches, puis le boss final
+  ROUND_BASE: 150, // taille des champions en manche 1…
+  ROUND_GROWTH: 1.29, // … × 1,29 par manche (environ 415 en manche 5, 1 500 en manche 10)
+  ROUND_START: 0.6, // taille de départ du joueur, en part de la taille des champions
   MAX_PLAYERS: 8,
   VIEW_R: 1500,
   // Bonus à ramasser (joueurs seulement)
@@ -458,7 +465,7 @@ class Game {
     const angle = Math.atan2(-pos.y, -pos.x) + (this.rng() - 0.5);
     const s = new Snake(this.nextId++, {
       name: pl.name, hue: pl.hue, skin: pl.skin, variant: pl.variant, playerId: pl.id,
-      mass: Math.max(C.START_MASS + pl.perks.startMass, this.respawnMass(pl)), magnetR: pl.perks.magnetR, bonusDur: pl.perks.bonusDur,
+      mass: Math.max(C.START_MASS + pl.perks.startMass, this.isRun() && this.wave > 0 ? this.startSize(pl) * 0.8 : this.respawnMass(pl)), magnetR: pl.perks.magnetR, bonusDur: pl.perks.bonusDur,
       x: pos.x, y: pos.y, angle, ghostUntil: this.time + C.SPAWN_GHOST + pl.perks.ghost, compact: true,
       speedUp: pl.perks.speed, turboUp: pl.perks.turbo,
     });
@@ -494,6 +501,48 @@ class Game {
     return s;
   }
 
+  // ---------- Manches (Classique, Infini) ----------
+
+  isRun() { return this.mode === 'classic' || this.mode === 'endless'; }
+  roundSize(n = this.wave) { return C.ROUND_BASE * C.ROUND_GROWTH ** (Math.max(1, n) - 1); }
+  startSize(pl, n = this.wave) { return this.roundSize(n) * C.ROUND_START + pl.perks.startMass; }
+
+  // Une manche : des proies (petites), quelques rivaux, et les champions à battre. La taille de tout
+  // le monde suit une courbe fixe ; chaque joueur repart de la taille de départ de la manche.
+  spawnRound() {
+    const n = this.wave, Cn = this.roundSize(n);
+    const np = Math.max(1, this.players.size), k = 1 + 0.35 * (np - 1);
+    for (const pl of this.players.values()) { // chaque manche repart d'une taille de départ
+      const s = pl.snakeId && this.snakes.get(pl.snakeId);
+      if (s) s.mass = this.startSize(pl);
+    }
+    if (this.mode === 'classic' && n > C.ROUNDS) { // boss final
+      const hp = 10 + 4 * (np - 1);
+      this.raid = { hp, max: hp, phase: 1, weak: [], nextMinion: 0, nextCharge: 0, titanId: 0, early: true, final: true,
+        name: 'Roi des serpents', title: 'Le Roi des serpents', skin: 'galaxy' };
+      this.events.push({ k: 'wave', w: n, fin: 1 });
+      this.spawnTitan();
+      return;
+    }
+    const r = () => this.rng();
+    const preys = Math.min(18, Math.round((6 + n) * k));
+    const rivals = Math.min(8, Math.round((1 + n / 3) * k));
+    const champs = (n <= 3 ? 1 : n <= 7 ? 2 : 3) + (np > 2 ? 1 : 0);
+    for (let i = 0; i < preys; i++) this.spawnBot(Cn * (0.15 + r() * 0.25), 0.1).roundBot = true;
+    for (let i = 0; i < rivals; i++) this.spawnBot(Cn * (0.45 + r() * 0.3), 0.4).roundBot = true;
+    const flashy = ['dragon', 'robot', 'tiger', 'shark', 'skeleton', 'lava', 'galaxy', 'frost'];
+    for (let i = 0; i < champs; i++) {
+      const mass = Cn * (0.85 + r() * 0.2);
+      const hydra = n % 5 === 0 && i === 0; // manches 5, 10… : un des champions est une Hydre
+      const aggr = Math.min(0.8, 0.15 + n * 0.07); // chasse quand il te croise, de plus en plus au fil des manches
+      const c = this.spawnBot(mass, aggr, hydra ? 'Hydre' : null, false, hydra ? 'jungle' : flashy[Math.floor(r() * flashy.length)]);
+      c.champion = true; c.spawnMass = mass;
+      if (hydra) { c.hydra = true; c.boss = true; }
+    }
+    for (const pl of this.players.values()) pl.stats.bestWave = Math.max(pl.stats.bestWave, n);
+    this.events.push({ k: 'wave', w: n, ch: champs });
+  }
+
   // Taille de référence de l'équipe : le plus gros joueur vivant (au moins une taille de départ)
   teamRef() {
     let m = 0;
@@ -506,6 +555,7 @@ class Game {
   // Une vague : des proies (plus petites), des rivaux (même taille) et des chasseurs (plus gros),
   // tous calés sur la taille de l'équipe. Plus les vagues avancent, plus il y a de chasseurs.
   spawnWave() {
+    if (this.isRun()) { this.spawnRound(); return; }
     const n = Math.max(1, this.players.size);
     const w = this.wave;
     const egg = !!this.egg; // Défends l'œuf : des vagues plus douces (il faut aussi protéger l'œuf)
@@ -611,7 +661,7 @@ class Game {
     const skin = this.rng() < 0.5 ? SKINS[1 + Math.floor(this.rng() * (SKINS.length - 1))] : 'classic';
     // Un rôdeur sur trois est un « costaud » de la taille de l'équipe : entre les vagues aussi, il y a du danger
     if (this.rng() < 0.33) {
-      const mass = this.teamRef() * (0.5 + this.rng() * 0.8);
+      const mass = (this.isRun() ? this.roundSize(Math.max(1, w)) * 0.6 : this.teamRef()) * (0.5 + this.rng() * 0.8);
       this.spawnBot(mass, 0.6, null, true, skin).spawnMass = mass;
     } else {
       this.spawnBot(8 + this.rng() * (22 + w * 6), Math.min(0.5, 0.05 + w * 0.03), null, true, skin);
@@ -621,7 +671,7 @@ class Game {
   // Croissance d'un bot : normale jusqu'à 60 % de sa taille visée, puis de plus en plus lente
   // (35 % à la taille visée, 10 % au-delà de 1,5 fois). Joueurs et Léviathan : toujours normale.
   // Taille attendue d'un joueur à cette vague : la croissance reste exponentielle mais douce
-  expected() { return C.EXPECT_BASE * C.EXPECT_GROWTH ** Math.max(1, this.wave); }
+  expected() { return this.isRun() ? this.roundSize() : C.EXPECT_BASE * C.EXPECT_GROWTH ** Math.max(1, this.wave); }
 
   growth(s) {
     if (!s.isBot) { // joueur : pleine croissance jusqu'à 1,5 fois la taille attendue, puis de moins en moins
@@ -630,6 +680,7 @@ class Game {
       const x = s.mass / this.expected();
       return x <= 1.5 ? 1 : Math.max(0.25, 1 - (x - 1.5) * 0.5);
     }
+    if (s.champion) return 0; // un champion ne grossit pas : la cible ne s'éloigne pas
     if (s.boss) return 1;
     const cap = Math.max(C.BOT_CAP + this.wave * C.BOT_CAP_WAVE, (s.spawnMass || 0) * 1.3);
     const x = s.mass / cap;
@@ -789,6 +840,7 @@ class Game {
     else if (this.mode === 'roles') this.updateRoles(dt);
     else if (this.mode === 'rescue') this.updateRescue();
     else if (this.mode === 'adventure') this.updateAdventure(dt);
+    else if (this.raid) this.updateRaid(); // boss final du Classique
   }
 
   // Fin de partie gagnée (modes avec un objectif) : récompense et retour au salon
@@ -974,7 +1026,7 @@ class Game {
   // --- Raid : le Titan, ses points faibles, ses phases et ses sbires
   spawnTitan() {
     const R0 = this.raid;
-    const mass = R0.early ? Math.max(900, this.teamRef() * 4) : Math.max(C.RAID_MASS, this.teamRef() * 4);
+    const mass = R0.final ? this.roundSize(C.ROUNDS) * 3 : R0.early ? Math.max(900, this.teamRef() * 4) : Math.max(C.RAID_MASS, this.teamRef() * 4);
     const ti = this.spawnBot(mass, 0.6, R0.name || 'Titan', false, R0.skin || 'lava');
     ti.titan = true; ti.boss = true; ti.spawnMass = mass;
     this.raid.titanId = ti.id;
@@ -1013,7 +1065,7 @@ class Game {
     }
     this.coinExpire = Math.max(this.coinExpire || 0, this.time + 25);
     this.killSnake(ti, null, false, false);
-    this.win('Le Titan est vaincu !');
+    this.win(this.raid.final ? 'Le Roi des serpents est vaincu !' : 'Le Titan est vaincu !');
   }
 
   updateRaid() {
@@ -1243,7 +1295,7 @@ class Game {
       aggr: s.aggr, skin: s.skin, ghostUntil: this.time + 1,
     });
     nh.parts = tail.slice(0, lengthFor(m)).map((p) => ({ x: p.x, y: p.y, s: nh }));
-    nh.hydra = true; nh.boss = true; nh.spawnMass = m;
+    nh.hydra = true; nh.boss = true; nh.spawnMass = m; nh.champion = s.champion;
     this.snakes.set(nh.id, nh);
     this.events.push({ k: 'split', x: Math.round(tail[0].x), y: Math.round(tail[0].y) });
   }
@@ -1318,6 +1370,7 @@ class Game {
     if (this.zones && this.inQuicksand(s.parts[0])) v *= 0.55; // sables mouvants
     if (this.blizzard && this.blizzard.on) v *= 0.65; // blizzard
     if (s.slowUntil > this.time) v *= 0.5; // traînée gelée
+    if (s.champion) v *= 0.9; // champions : plus lourds, on peut les rattraper
     if (this.egg && s.isBot && !s.ambient && !s.ally) v *= 0.85; // ceux qui foncent sur l'œuf : le temps de les intercepter
     return this.event && this.event.k === 'frenzy' ? v * C.FRENZY_SPEED : v;
   }
@@ -1427,7 +1480,7 @@ class Game {
       if (dead.has(a)) continue;
       const h = a.parts[0];
       if (h.x * h.x + h.y * h.y > R * R) {
-        if (a.isSafe(t)) { // repoussé au lieu de mourir pendant l'invulnérabilité ou sous bouclier
+        if (a.isSafe(t) || a.titan || a.champion) { // repoussé au lieu de mourir (invulnérabilité, bouclier, boss et champions)
           a.angle = a.targetAngle = Math.atan2(-h.y, -h.x);
           continue;
         }
@@ -1461,7 +1514,7 @@ class Game {
       // Tête contre tête (ou presque), ou je fonce dans plus gros que moi : le plus long mange
       // (Géant : la taille compte double)
       const [big, small] = a.eff(t) > other.eff(t) ? [a, other] : [other, a];
-      if (small.isSafe(t)) continue; // protégé : il ne se passe rien
+      if (small.isSafe(t) || small.titan) continue; // protégé (un Titan ne tombe que par ses points faibles)
       const reflex = lv(small, 'reflex');
       if (reflex && t >= (small.reflexReady || 0)) { // Réflexe : on esquive par un Dash
         small.fx[FX.DASH] = t + 1;
@@ -1570,7 +1623,7 @@ class Game {
     let botsAlive = 0, humansAlive = 0;
     for (const s of this.snakes.values()) {
       if (!s.isBot) humansAlive++;
-      else if (!s.ambient && !s.ally) botsAlive++; // seuls les bots de la vague comptent pour la finir
+      else if (!s.ambient && !s.ally && (!this.isRun() || s.champion || s.titan)) botsAlive++; // seuls les bots de la vague comptent (manches : les champions)
     }
     botsAlive += (this.spawnQueue || []).length; // (et ceux qui ne sont pas encore arrivés)
     this.botsAlive = botsAlive;
@@ -1602,6 +1655,7 @@ class Game {
       this.lives = Math.min(C.MAX_LIVES, this.lives + 1);
       this.score += 250 * this.wave;
       this.events.push({ k: 'clear', w: this.wave });
+      if (this.isRun()) for (const s of this.snakes.values()) if (s.roundBot) s.ambient = true; // les petits restent, en rôdeurs
       if (this.egg) {
         this.egg.hp = Math.min(this.egg.max, this.egg.hp + C.EGG_HEAL); // l'œuf se remet un peu
         if (this.wave >= this.eggWaves) { this.win("L'œuf a éclos !"); return; }
@@ -1634,6 +1688,7 @@ class Game {
     let hit = false;
     this.grid.query(x, y, r + this.maxR + 10, (p) => {
       if (p.s === b) return false;
+      if (b.champion && !p.s.isBot) return false; // un champion n'évite pas les joueurs : c'est un bagarreur
       if (p.s.eff(this.time) < b.mass && !p.s.isSafe(this.time)) return false; // plus petit : c'est une proie
       const rr = p.s.r + r + 8;
       const dx = p.x - x, dy = p.y - y;
@@ -1660,6 +1715,20 @@ class Game {
     pl.sprintReady = this.time + C.SPRINT_CD;
     this.events.push({ k: 'sprint', p: pid });
     return true;
+  }
+
+  // Quand un joueur a presque sa taille, le champion vient le défier : il rôde autour de lui.
+  champRoam(b, h) {
+    let best = null, bd = Infinity;
+    for (const s of this.snakes.values()) {
+      if (s.isBot || !s.alive || s.eff(this.time) < b.mass * 0.75) continue; // il vient défier ceux qui sont prêts
+      const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
+      if (d < bd) { bd = d; best = s; }
+    }
+    if (!best || bd < 700) return null;
+    const side = b.id % 2 ? 1 : -1; // on vise à côté du joueur, pas droit sur lui
+    const a = Math.atan2(best.head.y - h.y, best.head.x - h.x) + side * 0.5;
+    return a;
   }
 
   think(b) {
@@ -1695,7 +1764,7 @@ class Game {
     // Défends l'œuf : les bots de la vague foncent sur l'œuf (sauf proie toute proche)
     const toEgg = this.mode === 'egg' && this.egg && !b.ambient
       && !(prey && Math.hypot(prey.head.x - h.x, prey.head.y - h.y) < 250);
-    if (threat && !b.titan) {
+    if (threat && !b.titan && !b.champion) { // (les champions ne fuient pas : on peut aller les chercher)
       desired = Math.atan2(h.y - threat.head.y, h.x - threat.head.x);
     } else if (toEgg) {
       desired = Math.atan2(this.egg.y - h.y, this.egg.x - h.x);
@@ -1709,6 +1778,8 @@ class Game {
       if (d < 300 && b.mass > 22 && !b.sprintAt && t >= (b.nextSprint || 0) && this.rng() < b.aggr * 0.25) {
         this.botSprint(b, 0.5 + this.rng() * 0.5, C.BOT_WINDUP);
       }
+    } else if (b.champion && (b.roam = this.champRoam(b, h))) {
+      desired = b.roam; // un champion rôde autour des joueurs : on n'a pas à traverser la carte pour le trouver
     } else {
       // 2) Nourriture
       if (!b.foodTarget || b.foodTarget.eaten || t > b.foodRetarget) {
@@ -1776,7 +1847,7 @@ class Game {
           | (s.sprintAt && this.time < s.sprintAt ? 32 : 0), // 32 : bot qui prend son élan (il va foncer)
         sp: Math.round(this.speedOf(s)), // vitesse réelle (prédiction côté client)
         ...(s.role ? { ro: s.role === 'guard' ? 'g' : 's' } : {}), ...(s.ally ? { al: 1 } : {}), ...(s.titan ? { ti: 1 } : {}),
-        ...(s.hidden ? { hid: 1 } : {}), ...(s.turnMul && s.turnMul !== 1 && !s.isBot ? { tm: s.turnMul } : {}),
+        ...(s.hidden ? { hid: 1 } : {}), ...(s.champion ? { ch: 1 } : {}), ...(s.turnMul && s.turnMul !== 1 && !s.isBot ? { tm: s.turnMul } : {}),
       });
     }
     const allies = [];
@@ -1801,6 +1872,9 @@ class Game {
         // Événement en cours : genre, secondes restantes, centre (pluie de pièces)
         ev: this.event ? [this.event.k, Math.ceil(this.event.until - this.time), Math.round(this.event.x), Math.round(this.event.y)] : null,
         mo: this.mode, // mode de jeu
+        // Champions de la manche (et le boss final) : position et taille, pour les flèches
+        cp: this.isRun() ? [...this.snakes.values()].filter((s) => s.champion || s.titan)
+          .flatMap((s) => [Math.round(s.head.x), Math.round(s.head.y), Math.round(s.mass), s.titan ? 1 : 0]) : [],
         lv: this.mode === 'adventure' ? this.level : undefined, // niveau d'aventure
         md: this.modeState(),
       },
