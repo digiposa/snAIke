@@ -9,7 +9,7 @@ const MODES = [
   { id: 'tether', name: 'Attelage', icon: 'i-link',
     desc: 'Un rayon relie vos têtes : tout serpent qui le traverse est coupé net. Restez proches, sinon le lien casse !' },
   { id: 'egg', name: "Défends l'œuf", icon: 'i-egg',
-    desc: "Les ennemis foncent sur l'œuf de dragon au centre. Protégez-le pendant 10 vagues pour qu'il éclose." },
+    desc: "Les ennemis foncent sur l'œuf de dragon au centre. Protégez-le pendant 5 vagues pour qu'il éclose. Vous réapparaissez toujours : seul l'œuf compte !" },
   { id: 'raid', name: 'Raid du Titan', icon: 'i-trophy',
     desc: "Un serpent titanesque, impossible à couper. Visez ses points faibles dorés et évitez tout le reste !" },
   { id: 'roles', name: 'Gardien et Éclaireur', icon: 'i-shield',

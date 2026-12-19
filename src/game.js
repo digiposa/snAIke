@@ -76,7 +76,8 @@ const C = Object.freeze({
   GUARD_R: 400, // portée du Garde du corps
   // Modes coopératifs
   TETHER_MAX: 850, // Attelage : au-delà, le lien casse
-  EGG_HP: 100, EGG_R: 85, EGG_WAVES: 10, // Défends l'œuf
+  EGG_HP: 150, EGG_R: 85, EGG_WAVES: 5, EGG_HEAL: 15, // Défends l'œuf (5 vagues : une victoire à portée)
+  EGG_TRICKLE: 1.5, // les ennemis arrivent un par un (secondes entre deux), après les 3 premiers
   RAID_MASS: 2500, // Raid : taille du Titan (au moins)
   BANK_R: 170, // Gardien et Éclaireur : distance pour rapporter les pièces
   RESCUE_GOAL: 10, CAGES: 4, BASE_R: 260, // Sauvetage
@@ -507,25 +508,36 @@ class Game {
   spawnWave() {
     const n = Math.max(1, this.players.size);
     const w = this.wave;
-    const modeK = this.mode === 'rescue' ? 0.7 : 1; // Sauvetage : un peu moins d'ennemis
+    const egg = !!this.egg; // Défends l'œuf : des vagues plus douces (il faut aussi protéger l'œuf)
+    const modeK = this.mode === 'rescue' ? 0.7 : egg ? 0.6 : 1; // moins d'ennemis
     const count = Math.min(C.MAX_BOTS, Math.round((3 + w * 2.5) * (1 + 0.35 * (n - 1)) * modeK));
-    const aggr = Math.min(0.85, 0.1 + w * 0.07);
+    const aggr = egg ? Math.min(0.5, 0.1 + w * 0.05) : Math.min(0.85, 0.1 + w * 0.07);
     const ref = this.teamRef();
-    const hunters = Math.max(1, Math.round(count * Math.min(0.5, C.HUNTER_SHARE + (w - 1) * C.HUNTER_SHARE_WAVE)));
-    const rivals = Math.round(count * C.RIVAL_SHARE);
+    // Chasseurs (plus gros que l'équipe) : aucun les 3 premières vagues de l'œuf, puis 15 % au plus
+    const hunters = egg ? (w <= 3 ? 0 : Math.round(count * Math.min(0.15, (w - 3) * 0.04)))
+      : Math.max(1, Math.round(count * Math.min(0.5, C.HUNTER_SHARE + (w - 1) * C.HUNTER_SHARE_WAVE)));
+    const rivals = Math.round(count * (egg ? 0.3 : C.RIVAL_SHARE));
     const r = () => this.rng();
+    const wave = [];
     for (let i = 0; i < count; i++) {
       let mass, a = aggr;
       if (i < hunters) { mass = ref * (1.2 + r() * 0.4 + Math.min(0.6, w * 0.03)); a = Math.max(0.75, aggr); }
-      else if (i < hunters + rivals) mass = ref * (0.8 + r() * 0.35);
-      else mass = Math.max(10, ref * (0.25 + r() * 0.35));
-      this.spawnBot(mass, a).spawnMass = mass;
+      else if (i < hunters + rivals) mass = ref * (egg ? 0.6 + r() * 0.3 : 0.8 + r() * 0.35);
+      else mass = Math.max(10, ref * (0.25 + r() * (egg ? 0.3 : 0.35)));
+      wave.push([mass, a]);
     }
+    // Œuf : 3 ennemis tout de suite, les autres au compte-gouttes (on n'est pas submergé d'un coup)
+    const now = egg ? wave.splice(0, 3) : wave;
+    for (const [mass, a] of now) this.spawnBot(mass, a).spawnMass = mass;
+    this.spawnQueue = egg ? wave : [];
+    this.nextQueued = this.time + C.EGG_TRICKLE;
     if (w % 10 === 0) { // l'Hydre : se divise quand on la coupe
       const m = Math.max(120 + w * 25, ref * 2.2);
       const hy = this.spawnBot(m, 0.9, 'Hydre', false, 'jungle');
       hy.boss = true; hy.hydra = true; hy.spawnMass = m;
-    } else if (w % 5 === 0) this.spawnBot(Math.max(120 + w * 25, ref * 2.2), 0.9, 'Léviathan').boss = true;
+    } else if (w % 5 === 0) { // (œuf : un Léviathan plus raisonnable pour la vague finale)
+      this.spawnBot(egg ? Math.max(100, ref * 1.3) : Math.max(120 + w * 25, ref * 2.2), egg ? 0.5 : 0.9, 'Léviathan').boss = true;
+    }
     for (const pl of this.players.values()) pl.stats.bestWave = Math.max(pl.stats.bestWave, w);
     this.events.push({ k: 'wave', w });
   }
@@ -717,6 +729,7 @@ class Game {
   setupMode() {
     this.links = []; this.egg = null; this.raid = null; this.rescue = null; this.adv = null;
     this.mods = {}; this.zones = null; this.wind = null; this.blizzard = null; this.trail = null;
+    this.spawnQueue = []; // Défends l'œuf : ennemis qui arrivent au compte-gouttes
     this.ambientTarget = C.AMBIENT_BOTS;
     this.eggWaves = C.EGG_WAVES;
     if (this.mode === 'egg') this.egg = { x: 0, y: 0, r: C.EGG_R, hp: C.EGG_HP, max: C.EGG_HP };
@@ -941,11 +954,16 @@ class Game {
   // --- Défends l'œuf : un ennemi qui l'atteint l'abîme (et disparaît)
   updateEgg() {
     const e = this.egg;
+    if (this.spawnQueue && this.spawnQueue.length && this.phase === 'wave' && this.time >= this.nextQueued) {
+      const [mass, a] = this.spawnQueue.shift(); // le suivant arrive
+      this.spawnBot(mass, a).spawnMass = mass;
+      this.nextQueued = this.time + C.EGG_TRICKLE;
+    }
     for (const b of [...this.snakes.values()]) {
       if (!enemy(b) || b.ambient || !b.alive) continue;
       const h = b.head;
       if (Math.hypot(h.x - e.x, h.y - e.y) > e.r + b.r) continue;
-      const dmg = Math.max(4, Math.min(25, Math.round(4 + Math.sqrt(b.mass) / 3)));
+      const dmg = Math.max(6, Math.min(18, Math.round(6 + Math.sqrt(b.mass) / 4))); // (sans défense, l'œuf tombe)
       e.hp = Math.max(0, e.hp - dmg);
       this.events.push({ k: 'eggHit', d: dmg, x: Math.round(h.x), y: Math.round(h.y) });
       this.killSnake(b, null, true, false);
@@ -1300,6 +1318,7 @@ class Game {
     if (this.zones && this.inQuicksand(s.parts[0])) v *= 0.55; // sables mouvants
     if (this.blizzard && this.blizzard.on) v *= 0.65; // blizzard
     if (s.slowUntil > this.time) v *= 0.5; // traînée gelée
+    if (this.egg && s.isBot && !s.ambient && !s.ally) v *= 0.85; // ceux qui foncent sur l'œuf : le temps de les intercepter
     return this.event && this.event.k === 'frenzy' ? v * C.FRENZY_SPEED : v;
   }
 
@@ -1553,6 +1572,7 @@ class Game {
       if (!s.isBot) humansAlive++;
       else if (!s.ambient && !s.ally) botsAlive++; // seuls les bots de la vague comptent pour la finir
     }
+    botsAlive += (this.spawnQueue || []).length; // (et ceux qui ne sont pas encore arrivés)
     this.botsAlive = botsAlive;
 
     if (this.phase === 'lobby') return; // salon : on attend que l'hôte lance la partie
@@ -1583,20 +1603,21 @@ class Game {
       this.score += 250 * this.wave;
       this.events.push({ k: 'clear', w: this.wave });
       if (this.egg) {
-        this.egg.hp = Math.min(this.egg.max, this.egg.hp + 10); // l'œuf se remet un peu
+        this.egg.hp = Math.min(this.egg.max, this.egg.hp + C.EGG_HEAL); // l'œuf se remet un peu
         if (this.wave >= this.eggWaves) { this.win("L'œuf a éclos !"); return; }
       }
       this.offerAll(this.wave % 5 === 0); // rogue-like : un pouvoir à choisir ; après un boss, un légendaire
     }
 
     for (const pl of this.players.values()) {
-      if (!pl.snakeId && this.time >= pl.respawnAt && this.lives > 0) {
-        this.lives--;
+      const freeLives = this.mode === 'egg'; // Défends l'œuf : seul l'œuf compte, on réapparaît toujours
+      if (!pl.snakeId && this.time >= pl.respawnAt && (this.lives > 0 || freeLives)) {
+        if (!freeLives) this.lives--;
         this.spawnPlayer(pl);
         humansAlive++;
       }
     }
-    if (this.players.size > 0 && humansAlive === 0 && this.lives === 0) {
+    if (this.players.size > 0 && humansAlive === 0 && this.lives === 0 && this.mode !== 'egg') { // (œuf : on ne perd que si l'œuf tombe)
       this.phase = 'over';
       this.phaseEnd = this.time + C.GAMEOVER_DELAY;
       this.events.push({ k: 'over', w: this.wave, sc: Math.floor(this.score) });

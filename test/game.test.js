@@ -1020,3 +1020,41 @@ test("sprint des bots : un élan visible d'abord, plus lent qu'avant, puis une r
   assert.strictEqual(g.speedOf(bot), C.BOT_SPRINT_SPEED);
   assert.ok(bot.nextSprint - g.time >= C.BOT_SPRINT_CD, 'récupération avant le prochain sprint');
 });
+
+test("Défends l'œuf : vagues plus douces (pas de chasseurs au début, arrivée au compte-gouttes)", () => {
+  const { g, pls, snake } = coop(160, 'egg');
+  snake(pls[0]).mass = 200; snake(pls[1]).mass = 150;
+  assert.strictEqual(g.egg.max, C.EGG_HP);
+  g.wave = 2;
+  g.phase = 'wave';
+  g.spawnWave();
+  const bots = () => [...g.snakes.values()].filter((s) => s.isBot && !s.ambient);
+  assert.strictEqual(bots().length, 3, '3 ennemis tout de suite');
+  assert.ok(g.spawnQueue.length > 0, 'les autres arrivent ensuite');
+  assert.ok(bots().every((b) => b.mass <= 200 * 0.91), 'pas de chasseur plus gros que l’équipe');
+  g.updatePhase();
+  assert.strictEqual(g.botsAlive, 3 + g.spawnQueue.length, 'la vague compte aussi ceux qui arrivent');
+  const left = g.spawnQueue.length;
+  g.time = g.nextQueued; g.updateEgg();
+  assert.strictEqual(g.spawnQueue.length, left - 1, 'un de plus arrive');
+  const b = bots()[0]; b.boosting = false;
+  assert.ok(g.speedOf(b) < C.BASE_SPEED, "ceux qui visent l'œuf sont un peu plus lents");
+});
+
+test("Défends l'œuf : on gagne en 5 vagues, et mourir ne fait pas perdre", () => {
+  const { g, pls, snake } = coop(161, 'egg');
+  assert.strictEqual(g.eggWaves, 5);
+  const lives = g.lives;
+  for (const pl of pls) g.killSnake(snake(pl), null, false);
+  g.lives = 0;
+  g.time += 5; g.updatePhase();
+  assert.notStrictEqual(g.phase, 'over', 'tout le monde mort : la partie continue');
+  assert.ok(pls.every((pl) => pl.snakeId), 'tout le monde réapparaît, même sans vies');
+  void lives;
+  // Vague 5 finie : l'œuf éclot
+  g.wave = 5; g.phase = 'wave'; g.spawnQueue = [];
+  for (const s of [...g.snakes.values()]) if (s.isBot && !s.ambient) g.killSnake(s, null, true);
+  g.updatePhase();
+  assert.strictEqual(g.phase, 'over');
+  assert.ok(g.takeEvents().some((e) => e.k === 'over' && e.win), 'victoire');
+});
