@@ -218,6 +218,8 @@ export class Profile extends DurableObject {
 
 // ---------- Classement (une seule instance) ----------
 
+const BOARD_VERSION = 2;
+
 export class Leaderboard extends DurableObject {
   // Clés : « all » et « day:AAAA-MM-JJ » pour le solo (historique), « multi:all » et « multi:day:… » pour le multi
   async lists(mode, day) {
@@ -232,6 +234,11 @@ export class Leaderboard extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const day = P.dayKey();
+    // Version du classement : la changer vide tout (2 = Classique en 10 manches, les anciens scores sans fin ne comptent plus)
+    if ((await this.ctx.storage.get('version')) !== BOARD_VERSION) {
+      await this.ctx.storage.deleteAll();
+      await this.ctx.storage.put('version', BOARD_VERSION);
+    }
     if (url.pathname === '/submit') {
       const e = await request.json();
       const { m, ...entry } = e;
