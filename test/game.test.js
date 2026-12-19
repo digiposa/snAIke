@@ -670,14 +670,25 @@ test("la taille ne s'emballe plus : croissance freinée au-delà de la taille at
   const E = g.expected();
   sa.mass = E;
   assert.strictEqual(g.growth(sa), 1, 'pleine croissance à la taille attendue');
-  sa.mass = E * 3;
-  assert.ok(g.growth(sa) < 0.2, 'presque plus de croissance à 3 fois la taille attendue');
+  sa.mass = E * 2.5;
+  assert.ok(g.growth(sa) < 1 && g.growth(sa) > 0.25, 'croissance freinée au-delà de 1,5 fois la taille attendue');
+  sa.mass = E * 3.2;
+  assert.ok(g.growth(sa) >= 0.25, 'jamais bloqué : on grandit toujours un peu (25 % au moins)');
   sa.mass = E * 1000;
   assert.ok(g.teamRef() <= E * 4 + 1e-6, 'les bots de la vague suivante ne suivent pas une taille absurde');
-  // Partie simulée : un joueur qui mange un chasseur 1,5 fois plus gros à chaque fois ne s'emballe pas
+  // Partie simulée : le joueur mange 30 chasseurs (1,5 fois la taille de référence, plafonnée à 4 fois
+  // la taille attendue) : il grossit toujours, mais en ligne droite, pas en exponentielle
   sa.mass = E;
-  for (let i = 0; i < 200; i++) sa.mass += sa.mass * 1.5 * C.EAT_GAIN * g.growth(sa);
-  assert.ok(sa.mass < E * 3.5, `taille contenue (${Math.round(sa.mass / E * 10) / 10} × la taille attendue)`);
+  const sizes = [];
+  for (let i = 0; i < 30; i++) {
+    const before = sa.mass;
+    sa.mass += Math.min(sa.mass, E * 4) * 1.5 * C.EAT_GAIN * g.growth(sa);
+    assert.ok(sa.mass > before, 'chaque repas fait grandir');
+    sizes.push(sa.mass);
+  }
+  const lastStep = sizes[29] - sizes[28];
+  assert.ok(lastStep <= E * 4 * 1.5 * C.EAT_GAIN * 0.25 + 1e-6, 'gain par repas borné : croissance linéaire');
+  assert.ok(sa.mass < E * 30, `taille raisonnable après 30 chasseurs (${Math.round(sa.mass / E)} × la taille attendue)`);
 });
 
 test("salon multijoueur : on attend l'hôte, il lance la partie, on y revient à la fin", () => {

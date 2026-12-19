@@ -613,8 +613,10 @@ class Game {
 
   growth(s) {
     if (!s.isBot) { // joueur : pleine croissance jusqu'à 1,5 fois la taille attendue, puis de moins en moins
-      const x = s.mass / this.expected(); // (plus rien au-delà de 3,2 fois : sinon ça repart en exponentielle)
-      return x <= 1.5 ? 1 : Math.max(0, 1 - (x - 1.5) * 0.6);
+      // Jamais moins de 25 % : on ne reste pas bloqué à un chiffre. Pas d'emballement pour autant,
+      // car les bots ne suivent la taille du joueur que jusqu'à 4 fois la taille attendue (teamRef).
+      const x = s.mass / this.expected();
+      return x <= 1.5 ? 1 : Math.max(0.25, 1 - (x - 1.5) * 0.5);
     }
     if (s.boss) return 1;
     const cap = Math.max(C.BOT_CAP + this.wave * C.BOT_CAP_WAVE, (s.spawnMass || 0) * 1.3);
