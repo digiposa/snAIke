@@ -1122,6 +1122,23 @@ test('le boss final ne se mange pas : il ne tombe que par ses points faibles', (
   assert.ok(roi.alive, 'le Roi est toujours là');
 });
 
+test("le Roi des serpents tombé : victoire, jamais de manche 12 (même par une Explosion)", () => {
+  const g = calm(176);
+  g.boonsOn = false;
+  const a = g.addPlayer('A');
+  g.wave = C.ROUNDS + 1; g.phase = 'wave';
+  g.spawnWave();
+  const roi = g.titan(), s = g.snakes.get(a.snakeId);
+  s.head.x = roi.head.x + 30; s.head.y = roi.head.y;
+  g.explode(s);
+  assert.ok(roi.alive, "l'Explosion ne détruit pas le Roi");
+  g.killSnake(roi, s, false, false); // et s'il tombe quand même d'une autre façon…
+  g.updatePhase();
+  assert.strictEqual(g.phase, 'over');
+  assert.strictEqual(g.wave, C.ROUNDS + 1);
+  assert.ok(g.takeEvents().some((e) => e.k === 'over' && e.win), '… c\'est la victoire');
+});
+
 test('un champion vient défier le joueur qui a presque sa taille', () => {
   const g = calm(175);
   const a = g.addPlayer('A');

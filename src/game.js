@@ -1274,7 +1274,7 @@ class Game {
     const h = s.head, R2 = C.EXPLODE_R * C.EXPLODE_R;
     const hits = [];
     for (const b of this.snakes.values()) {
-      if (!b.isBot || !b.alive || b.isSafe(this.time)) continue;
+      if (!b.isBot || !b.alive || b.isSafe(this.time) || b.titan) continue; // (un Titan ne tombe que par ses points faibles)
       const idx = b.parts.findIndex((p) => (p.x - h.x) ** 2 + (p.y - h.y) ** 2 < R2);
       if (idx >= 0) hits.push([b, idx]);
     }
@@ -1647,6 +1647,8 @@ class Game {
       if (this.mode === 'raid') this.spawnTitan();
       else if (this.mode === 'adventure') this.startAdventure();
       else this.spawnWave();
+    } else if (this.phase === 'wave' && this.raid && this.raid.final && !this.titan()) {
+      this.win('Le Roi des serpents est vaincu !'); // boss final tombé (quelle que soit la façon) : victoire, jamais une manche de plus
     } else if (this.phase === 'wave' && botsAlive === 0 && this.mode !== 'raid'
       && !(this.mode === 'adventure' && this.adv.def.kind !== 'egg')) { // vagues seulement là où elles comptent
       this.bestWave = this.wave;
