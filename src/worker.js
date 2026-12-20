@@ -93,24 +93,25 @@ async function api(request, env, url) {
     }
     const acc = env.ACCOUNTS.get(env.ACCOUNTS.idFromName(`google:${sub}`));
     const linked = await (await acc.fetch('https://account/get')).json();
-    if (linked.code) {
+    if (linked.code) { // compte déjà relié : on charge son profil, quel que soit l'appareil
+      await profileCall(env, linked.code, '/google', { sub, owner: true }); // (retient le compte sur les anciens profils)
       const r = await profileCall(env, linked.code, '/view');
       return json({ ...r.data, linked: 'existing' }, r.status);
     }
-    // Pas encore de profil sur cet appareil : on en crée un pour ce compte Google
+    // Premier passage de ce compte : on relie le profil de l'appareil (s'il n'appartient à personne), sinon un nouveau
     let code = P.cleanCode(body.code);
-    if (!code) {
+    let r = code ? await profileCall(env, code, '/google', { sub }) : { status: 404 };
+    if (r.status === 404 || r.status === 409) {
       code = P.newCode();
       await profileCall(env, code, '/init', { code });
-    }
-    let r = await profileCall(env, code, '/action', { op: 'google' });
-    if (r.status === 404) { // code local inconnu : nouveau profil
-      code = P.newCode();
-      await profileCall(env, code, '/init', { code });
-      r = await profileCall(env, code, '/action', { op: 'google' });
+      r = await profileCall(env, code, '/google', { sub });
     }
     if (r.status !== 200) return json(r.data, r.status);
-    await acc.fetch('https://account/set', { method: 'POST', body: JSON.stringify({ code }) });
+    const set = await (await acc.fetch('https://account/set', { method: 'POST', body: JSON.stringify({ code }) })).json();
+    if (set.code !== code) { // un autre appareil a relié ce compte juste avant : on prend son profil
+      const v = await profileCall(env, set.code, '/view');
+      return json({ ...v.data, linked: 'existing' }, v.status);
+    }
     return json({ ...r.data.profile, linked: 'new' });
   }
   if (url.pathname === '/api/profile/new' && request.method === 'POST') {
@@ -186,6 +187,12 @@ export class Profile extends DurableObject {
       await this.ctx.storage.put('p', p);
       return json(view);
     }
+    if (url.pathname === '/google') { // appelé seulement par /api/google : relie ce profil à un compte Google
+      const r = P.linkGoogle(p, String(body.sub || ''), !!body.owner);
+      if (!r.ok) return json({ error: r.error }, 409);
+      if (r.changed) await this.ctx.storage.put('p', p);
+      return json({ ok: true, profile: P.publicView(p) });
+    }
     if (url.pathname === '/adminView') return json({ ...P.publicView(p), code: p.code, banInfo: p.banned || null });
     if (url.pathname === '/admin') { // appelé seulement par l'API d'administration
       const r = body.op === 'ban' ? P.ban(p, body.reason) : body.op === 'unban' ? P.unban(p)
@@ -202,7 +209,6 @@ export class Profile extends DurableObject {
           : body.op === 'redeem' ? P.redeem(p, body.gift, body.amount)
             : body.op === 'rename' ? P.rename(p, body.name)
               : body.op === 'daily' ? P.claimDaily(p)
-                : body.op === 'google' ? (p.google = true, { ok: true })
             : P.equip(p, String(body.skin || ''), String(body.variant || ''));
       if (r.ok) await this.ctx.storage.put('p', p);
       return json({ ...r, profile: P.publicView(p) }, r.ok ? 200 : 400);
@@ -276,10 +282,11 @@ export class Leaderboard extends DurableObject {
 export class Account extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === '/set') {
+    if (url.pathname === '/set') { // le premier profil relié reste (deux appareils en même temps : un seul gagne)
       const { code } = await request.json();
-      await this.ctx.storage.put('code', code);
-      return json({ ok: true });
+      const had = await this.ctx.storage.get('code');
+      if (!had) await this.ctx.storage.put('code', code);
+      return json({ ok: true, code: had || code });
     }
     return json({ code: (await this.ctx.storage.get('code')) || '' });
   }

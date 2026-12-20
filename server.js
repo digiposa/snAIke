@@ -117,12 +117,13 @@ async function api(req, res, url) {
     const linked = profiles[accounts[sub]];
     if (linked) return sendJson(res, 200, { ...P.publicView(linked), linked: 'existing' });
     let p = profiles[P.cleanCode(body.code)];
+    if (p && (p.gsub ? p.gsub !== sub : p.google)) p = null; // déjà relié à un autre compte : on ne le prend pas
     if (!p) { // pas encore de profil sur cet appareil : on en crée un pour ce compte Google
       let code;
       do code = P.newCode(); while (profiles[code]);
       p = profiles[code] = P.newProfile(code);
     }
-    p.google = true;
+    p.google = true; p.gsub = sub;
     accounts[sub] = p.code;
     saveProfiles();
     return sendJson(res, 200, { ...P.publicView(p), linked: 'new' });

@@ -387,6 +387,17 @@ function publicView(p, today = dayKey()) {
 // Code joueur : un mot + 6 caractères faciles à lire (pas de 0/O ni 1/I)
 const WORDS = ['DRAGON', 'ROBOT', 'COBRA', 'VIPERE', 'PYTHON', 'MAMBA', 'BOA', 'NAJA', 'KRAIT', 'TAIPAN'];
 const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+// Relie un profil à un compte Google (sub = identifiant anonyme du compte). Un profil déjà relié à un
+// autre compte, ou relié avant qu'on retienne le compte, ne change pas de main (owner : c'est le compte
+// qui pointe déjà vers ce profil, on retient alors simplement son identifiant).
+function linkGoogle(p, sub, owner = false) {
+  if (!sub) return { ok: false, error: 'Compte inconnu' };
+  if (p.gsub ? p.gsub !== sub : p.google && !owner) return { ok: false, error: 'Profil déjà relié à un autre compte' };
+  if (p.google && p.gsub === sub) return { ok: true, changed: false };
+  p.google = true; p.gsub = sub;
+  return { ok: true, changed: true };
+}
+
 function newCode(rand = Math.random) {
   let s = '';
   for (let i = 0; i < 6; i++) s += CHARS[Math.floor(rand() * CHARS.length)];
@@ -400,5 +411,5 @@ function cleanCode(code) {
 module.exports = {
   CATALOG, UPGRADES, MISSIONS, SKIN_ORDER, LEVEL_COINS,
   newProfile, xpForLevel, rewardsFor, credit, refreshMissions, missionInfo, dayKey,
-  buy, upgrade, equip, redeem, upTotal, levelUnlocked, ban, unban, resetName, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode,
+  buy, upgrade, equip, redeem, upTotal, levelUnlocked, ban, unban, resetName, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode, linkGoogle,
 };

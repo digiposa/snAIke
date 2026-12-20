@@ -218,3 +218,17 @@ test('récompenses bornées même avec des nombres énormes', () => {
   assert.ok(Number.isFinite(p.coins) && Number.isFinite(p.xp) && p.level < 200);
   assert.strictEqual(p.stats.bestScore, 0, 'un score invalide ne compte pas');
 });
+
+test('compte Google : un profil ne change jamais de main, un ancien profil retient son compte', () => {
+  const fresh = P.newProfile('ABC-123456');
+  assert.deepStrictEqual(P.linkGoogle(fresh, 'G1'), { ok: true, changed: true });
+  assert.ok(fresh.google && fresh.gsub === 'G1');
+  assert.deepStrictEqual(P.linkGoogle(fresh, 'G1'), { ok: true, changed: false }, 'même compte : rien ne change');
+  assert.strictEqual(P.linkGoogle(fresh, 'G2').ok, false, 'un autre compte ne peut pas le prendre');
+  assert.strictEqual(P.linkGoogle(fresh, 'G2', true).ok, false, '… même en se disant propriétaire');
+  const old = P.newProfile('ABC-654321'); old.google = true; // relié avant qu'on retienne le compte
+  assert.strictEqual(P.linkGoogle(old, 'G3').ok, false, 'un inconnu ne prend pas un ancien profil relié');
+  assert.ok(P.linkGoogle(old, 'G3', true).ok && old.gsub === 'G3', 'son compte, lui, le retrouve et est retenu');
+  assert.strictEqual(P.linkGoogle(P.newProfile('ABC-111111'), '').ok, false);
+  assert.ok(!('gsub' in P.publicView(fresh)), "l'identifiant du compte ne sort jamais");
+});

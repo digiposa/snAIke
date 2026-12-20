@@ -505,23 +505,42 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     $('welcomeMsg').textContent = msg;
     $('welcome').classList.remove('hidden');
   }
+  // Compte Google utilisé sur cet appareil (prénom et e-mail masqué, lus dans le jeton et gardés
+  // seulement ici, pour l'affichage : le serveur ne retient jamais l'e-mail)
+  function googleAccount(credential) {
+    try {
+      const b = credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const j = JSON.parse(decodeURIComponent(escape(atob(b + '='.repeat((4 - (b.length % 4)) % 4)))));
+      const [u, dom] = String(j.email || '').split('@');
+      return { name: j.given_name || j.name || '', email: u && dom ? `${u[0]}•••@${dom}` : '' };
+    } catch { return null; }
+  }
+  const GACC = 'snakecoop.gacc', GCHECK = 'snakecoop.gcheck';
   function signedInUi(d) {
     const g = !!(d && d.google);
     $('googleBtn').classList.toggle('hidden', g);
     $('logout').classList.toggle('hidden', !g);
     $('codeGroup').classList.toggle('hidden', g);
+    let acc = null;
+    try { acc = JSON.parse(localStorage.getItem(GACC) || 'null'); } catch { /* ignoré */ }
+    const who = acc && (acc.email || acc.name) ? ` (${[acc.name, acc.email].filter(Boolean).join(' · ')})` : '';
+    const id = d && d.code ? ` · profil n° …${d.code.slice(-3)}` : '';
     $('googleHint').textContent = g
-      ? 'Connecté avec Google : ta progression est sauvegardée sur ton compte.'
+      ? `Connecté avec Google${who}${id}. Le même compte Google retrouve ce profil sur tous tes appareils.`
       : 'Connecte-toi pour sauvegarder ta progression et la retrouver sur tous tes appareils.';
   }
   async function onGoogle({ credential }) {
+    const before = profile.code;
     const r = await profile.request('/api/google', { credential, code: profile.code });
     if (!r.ok) {
       const msg = r.data.error || 'Connexion impossible';
       $('welcomeMsg').textContent = msg; $('googleMsg').textContent = msg;
       return;
     }
+    try { localStorage.setItem(GACC, JSON.stringify(googleAccount(credential))); localStorage.setItem(GCHECK, String(Date.now())); } catch { /* ignoré */ }
     profile.set(r.data);
+    if (before && before !== r.data.code) menuMsg('Progression de ton compte Google chargée.', 5000); // cet appareil suivait un autre profil
+    signedInUi(r.data);
     $('welcome').classList.add('hidden');
     $('googleMsg').textContent = r.data.linked === 'existing' ? 'Progression de ton compte chargée.' : 'Compte Google relié.';
     sound.play('select');
@@ -557,12 +576,20 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     signedInUi(profile.data);
     if (!profile.code) askLogin(); // premier lancement sur cet appareil
     else if (profile.data && !profile.data.google) askLogin(); // ancien profil invité : à relier
+    else { // déjà connecté : de temps en temps, on revérifie en silence que l'appareil suit bien le profil du compte Google
+      const last = Number(localStorage.getItem(GCHECK) || 0);
+      if (Date.now() - last > 6 * 3600e3) {
+        try { localStorage.setItem(GCHECK, String(Date.now())); } catch { /* ignoré */ }
+        google.accounts.id.prompt();
+      }
+    }
   }
   setupGoogle();
   $('welcomeRetry').onclick = () => location.reload();
   $('logout').onclick = () => {
     if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
     profile.forget();
+    try { localStorage.removeItem(GACC); localStorage.removeItem(GCHECK); } catch { /* ignoré */ }
     $('options').classList.add('hidden');
     if (loginRequired) askLogin();
     else { $('welcomeMsg').textContent = ''; $('welcome').classList.remove('hidden'); }
