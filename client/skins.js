@@ -555,7 +555,7 @@ const LAVA_GLB = {
   hinge: { y: 0.2, z: -0.22 },
   scale: 2.8,
 };
-const LAVA_CREST_GLB = { url: 'models/lava-wings.glb', scale: 1.7, at: [-0.95, 1.05], lean: -0.55, sway: 0.08 };
+const LAVA_CREST_GLB = { url: 'models/lava-wings.glb', scale: 2.6, at: [-0.85, 1.35], lean: -0.5, sway: 0.08 };
 const LAVA_BODY_GLB = { url: 'models/lava-body.glb', scale: 2.1, stretch: 1.55 };
 
 // ---------- Squelette Tripo ----------
@@ -579,7 +579,8 @@ const GALAXY_GLB = {
   hinge: { y: 0.22, z: -0.2 },
   scale: 2.7,
 };
-const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 2.3, at: [-0.15, 1.15], lean: -0.55, sway: 0.04, spin: 0.0008 };
+// L'anneau du modèle est penché (~27° autour de Z) : on le remet à plat, puis on l'incline un peu autour de la tête
+const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 3.0, at: [0.05, 0.6], ring: { level: -0.48, tilt: [0.25, 1.0] }, spin: 0.0009 };
 const GALAXY_BODY_GLB = { url: 'models/galaxy-body.glb', scale: 2.1, stretch: 1.55 };
 
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
@@ -599,7 +600,18 @@ function modelDecoHead(M, CFG, B, BCFG) {
   jaw.add(roundTongue(M, mesh, hy, hz, 0.17, 0.13, 0.08, Math.atan(CFG.cut.slope)));
   addTeeth(M, upper, mesh, hy, hz, CFG.teeth);
   let animate = null;
-  if (B) {
+  if (B && BCFG.ring) { // anneau de planète : incliné autour de la tête, il tourne sur son axe
+    const tiltG = new Group();
+    tiltG.position.set(BCFG.at[0], BCFG.at[1], 0);
+    tiltG.rotation.set(BCFG.ring.tilt[0], 0, BCFG.ring.tilt[1]);
+    const spinG = new Group();
+    spinG.scale.setScalar(BCFG.scale);
+    const m = new Mesh(B.geometry, B.material);
+    spinG.add(m);
+    tiltG.add(spinG);
+    g.add(tiltG);
+    animate = (now, s) => { spinG.rotation.y = now * BCFG.spin * (s.b ? 3 : 1); };
+  } else if (B) {
     const pivot = new Group(); // la décoration se balance autour de son centre
     pivot.position.set(BCFG.at[0], BCFG.at[1], 0);
     const lean = new Group();
@@ -616,7 +628,6 @@ function modelDecoHead(M, CFG, B, BCFG) {
       const k = s.b ? 0.02 : 0.006;
       pivot.rotation.x = BCFG.sway * Math.sin(now * k);
       pivot.position.y = BCFG.at[1] + 0.05 * Math.sin(now * k * 1.7);
-      if (BCFG.spin) pivot.rotation.y = now * BCFG.spin * (s.b ? 3 : 1); // l'anneau tourne autour de la tête
     };
   }
   return {
@@ -675,7 +686,11 @@ export async function loadModels() {
       PROC.skeleton.bodyModel = true;
     }],
     [GALAXY_GLB.url, (g) => { PROC.galaxy.model = prepareHead(g, GALAXY_GLB.cut); }],
-    [GALAXY_RING_GLB.url, (g) => { PROC.galaxy.ringModel = prepareBow(g, true); }],
+    [GALAXY_RING_GLB.url, (g) => {
+      const R = prepareBow(g, true);
+      R.geometry.rotateZ(GALAXY_RING_GLB.ring.level); // à plat dans le plan horizontal
+      PROC.galaxy.ringModel = R;
+    }],
     [GALAXY_BODY_GLB.url, (g) => {
       PROC.galaxy.body = prepareSegment(g, GALAXY_BODY_GLB.scale, GALAXY_BODY_GLB.stretch);
       PROC.galaxy.bodyModel = true;
