@@ -563,6 +563,18 @@ const LAVA_CREST_GLB = { url: 'models/lava-wings.glb', scale: 1.7, at: [-0.95, 1
 const LAVA_BODY_GLB = { url: 'models/lava-body.glb', scale: 2.1, stretch: 1.55 };
 const LAVA_TAIL_GLB = { url: 'models/lava-tail.glb' };
 
+// ---------- Squelette Tripo ----------
+// Tête : crâne aux yeux rouges, face vers +Z, bouche vers y ≈ 0,17 à l'avant.
+// Corps : vertèbre debout (percée au centre). Queue : os de plus en plus fins, base côté -X.
+const SKELETON_GLB = {
+  url: 'models/skeleton-head.glb',
+  cut: { y0: 0.17, z0: 0.5, slope: 0.12 },
+  hinge: { y: 0.22, z: -0.2 },
+  scale: 2.7,
+};
+const SKELETON_BODY_GLB = { url: 'models/skeleton-body.glb', scale: 2.1, stretch: 1.6 };
+const SKELETON_TAIL_GLB = { url: 'models/skeleton-tail.glb' };
+
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
 function prepareBow(gltf, glow = false) {
   const { geometry, material } = firstMesh(gltf);
@@ -655,6 +667,12 @@ export async function loadModels() {
       PROC.lava.bodyModel = true;
     }],
     [LAVA_TAIL_GLB.url, (g) => { PROC.lava.tailModel = prepareTail(g, -Math.PI / 2); }],
+    [SKELETON_GLB.url, (g) => { PROC.skeleton.model = prepareHead(g, SKELETON_GLB.cut); }],
+    [SKELETON_BODY_GLB.url, (g) => {
+      PROC.skeleton.body = prepareSegment(g, SKELETON_BODY_GLB.scale, SKELETON_BODY_GLB.stretch);
+      PROC.skeleton.bodyModel = true;
+    }],
+    [SKELETON_TAIL_GLB.url, (g) => { PROC.skeleton.tailModel = prepareTail(g); }],
   ];
   await Promise.all(jobs.map(async ([url, use]) => {
     try { use(await loadGLB(url)); } catch (e) { console.warn('Modèle 3D indisponible :', url, e.message); }
@@ -665,6 +683,7 @@ export async function loadModels() {
   PROC.candy.version = (PROC.candy.version || 0) + 1;
   PROC.jungle.version = (PROC.jungle.version || 0) + 1;
   PROC.lava.version = (PROC.lava.version || 0) + 1;
+  PROC.skeleton.version = (PROC.skeleton.version || 0) + 1;
 }
 
 // ---------- Robot Tripo ----------
@@ -1193,6 +1212,25 @@ const PROC = {
   lava.tail = (...a) => {
     if (!lava.tailModel) return procTail(...a);
     const m = new Mesh(lava.tailModel.geometry, lava.tailModel.material);
+    m.castShadow = true;
+    const g = new Group();
+    g.add(m);
+    return g;
+  };
+}
+
+// Squelette : crâne, vertèbres et queue modèles (Tripo) dès qu'ils sont chargés
+{
+  const sk = PROC.skeleton;
+  const procHead = sk.head, procTail = sk.tail, procColor = sk.bodyColor, procExtras = sk.extras, procScale = sk.tailScale;
+  sk.model = null;
+  sk.head = (h, bot, v) => (sk.model ? modelDecoHead(sk.model, SKELETON_GLB, null, null) : procHead(h, bot, v));
+  sk.bodyColor = (h, bot, i, out, v) => (sk.bodyModel ? out.setScalar(i % 2 ? 0.92 : 1) : procColor(h, bot, i, out, v));
+  Object.defineProperty(sk, 'extras', { get: () => (sk.bodyModel ? [] : procExtras) }); // les côtes du modèle suffisent
+  Object.defineProperty(sk, 'tailScale', { get: () => (sk.tailModel ? [3.6, 3.2, 3.2] : procScale) });
+  sk.tail = (...a) => {
+    if (!sk.tailModel) return typeof procTail === 'function' ? procTail(...a) : null; // (pas de queue dessinée)
+    const m = new Mesh(sk.tailModel.geometry, sk.tailModel.material);
     m.castShadow = true;
     const g = new Group();
     g.add(m);

@@ -1230,3 +1230,21 @@ test('les champions et les boss rebondissent sur la bordure au lieu de mourir', 
   assert.ok(c.alive, 'toujours en vie');
   assert.ok(Math.abs(Math.cos(c.angle) + 1) < 1e-6, 'repart vers le centre');
 });
+
+test('Aventure à plusieurs : les objectifs d’équipe grandissent avec le nombre de joueurs', () => {
+  const solo = advGame(112, 'f2');
+  assert.strictEqual(solo.g.adv.goal, 8, 'seul : 8 serpents');
+  const g = new Game(seeded(113));
+  g.boonsOn = false;
+  g.toLobby();
+  const [p1] = ['Papa', 'Fiston'].map((n) => g.addPlayer(n));
+  assert.ok(g.setMode(p1.id, 'adventure') && g.setLevel(p1.id, 'f2'));
+  g.startGame(p1.id);
+  for (let i = 0; i < C.TICK_HZ * (C.FIRST_WAVE_DELAY + 1); i++) g.step(DT);
+  assert.strictEqual(g.adv.goal, 13, 'à deux : 13 serpents');
+  g.adv.eats = 12; g.step(DT);
+  assert.strictEqual(g.phase, 'wave', 'pas encore');
+  g.adv.eats = 13; g.step(DT);
+  assert.strictEqual(g.phase, 'over');
+  assert.strictEqual(g.modeState().adv[3], 13, 'la barre affiche le bon objectif');
+});

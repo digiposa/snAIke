@@ -870,6 +870,9 @@ class Game {
   startAdventure() {
     const A = this.adv, k = A.def.kind;
     A.start = this.time;
+    // À plusieurs, les objectifs d'équipe grandissent (+60 % par joueur en plus) : serpents à manger, pièces
+    const np = Math.max(1, this.players.size);
+    A.goal = k === 'eat' || k === 'coins' ? Math.round(A.def.n * (1 + 0.6 * (np - 1))) : A.def.n;
     if (A.wave0) this.wave = A.wave0 + 1; // chapitre plus avancé : des vagues plus fortes
     if (k === 'eat') this.advBots();
     if (k === 'survive' || k === 'egg') this.spawnWave();
@@ -950,14 +953,14 @@ class Game {
     if (def.kind === 'length' && A.maxLen >= def.n) done(`${def.n} de long atteint !`);
     else if (def.kind === 'eat') {
       this.advBots();
-      if (A.eats >= def.n) done(`${def.n} serpents mangés !`);
+      if (A.eats >= A.goal) done(`${A.goal} serpents mangés !`);
     } else if (def.kind === 'coins') {
       A.acc += dt;
       if (A.acc >= 0.5) {
         A.acc = 0;
         if (this.food.filter((f) => f.coin).length < 45) { const p = this.randomInDisk(C.WORLD_R * 0.7); this.spawnCoin(p.x, p.y); }
       }
-      if (A.coins >= def.n) done(`${def.n} pièces ramassées !`);
+      if (A.coins >= A.goal) done(`${A.goal} pièces ramassées !`);
     } else if (def.kind === 'survive') {
       if (t >= A.nextWave) { this.wave++; this.spawnWave(); A.nextWave = t + 25; }
       if (t - A.start >= def.n) done('Tu as tenu bon !');
@@ -1977,7 +1980,7 @@ class Game {
       const A = this.adv, k = A.def.kind;
       const prog = k === 'length' ? Math.floor(A.maxLen) : k === 'eat' ? A.eats : k === 'coins' ? A.coins
         : k === 'survive' ? (this.phase === 'wave' ? Math.floor(t - A.start) : 0) : k === 'egg' ? Math.max(0, this.wave - A.wave0) : 0;
-      md.adv = [A.def.id, k, prog, A.def.n || 0, this.phase === 'wave' ? Math.floor(t - A.start) : 0, A.deaths];
+      md.adv = [A.def.id, k, prog, A.goal || A.def.n || 0, this.phase === 'wave' ? Math.floor(t - A.start) : 0, A.deaths];
     }
     if (this.zones) md.qs = this.zones.flatMap((z) => [Math.round(z.x), Math.round(z.y), Math.round(z.r)]);
     if (this.wind && this.wind.on) md.wind = [Math.round(this.wind.dx), Math.round(this.wind.dy), Math.ceil(this.wind.until - t)];

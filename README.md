@@ -50,7 +50,8 @@ Les joueurs humains forment une équipe et affrontent des **manches de serpents 
   3 étoiles (réussi, sans perdre de vie, défi bonus). Chapitres : « La Forêt » (Reine des ronces), « Le Désert » (sables mouvants,
   tempêtes de sable ; boss le Ver des sables, qui s'enfouit et resurgit), « Les Glaces » (sol
   glissant, blizzard ; boss le Serpent de givre et sa traînée gelée). Battre un boss ouvre le
-  chapitre suivant. Le niveau suivant se débloque en réussissant le précédent ; pièces à la
+  chapitre suivant. À plusieurs, les objectifs d'équipe (serpents à manger, pièces) augmentent de 60 %
+  par joueur en plus, et le boss a plus de vie. Le niveau suivant se débloque en réussissant le précédent ; pièces à la
   première réussite et pour chaque nouvelle étoile ; étoiles calculées et enregistrées par le
   serveur. Jouable à plusieurs : l'hôte choisit le niveau dans le salon (mode Aventure).
 - **Modes coopératifs** (prototypes, choisis par l'hôte dans le salon ; catalogue dans `src/modes.js`) :
@@ -70,9 +71,9 @@ Les joueurs humains forment une équipe et affrontent des **manches de serpents 
 
 - **Pièces et XP** gagnés à chaque partie (vague atteinte, serpents mangés et coupés, bonus,
   longueur max), calculés par le serveur. Chaque niveau donne 50 pièces.
-- **Boutique** : skins en modèles Tripo (Dragon et Robot à 400 pièces ; Abeille, Bonbon, Jungle et Magma,
-  qui gardent un modèle construit par le code tant que le leur charge), 6 skins construits par le code
-  (Givre, Tigre, Requin, Squelette, Licorne, Galaxie ; 150 à 400). Têtes modèles : bouche en
+- **Boutique** : skins en modèles Tripo (Dragon et Robot à 400 pièces ; Abeille, Bonbon, Jungle, Magma et
+  Squelette, qui gardent un modèle construit par le code tant que le leur charge), 5 skins construits par
+  le code (Givre, Tigre, Requin, Licorne, Galaxie ; 150 à 400). Têtes modèles : bouche en
   dégradé (gencives roses, gorge sombre), petites dents, langue fourchue,
   variantes de couleur (dragon de glace / des ombres, robot doré / néon).
 - **13 améliorations permanentes** (jusqu'à 10 niveaux, coûts croissants), en 4 catégories :
