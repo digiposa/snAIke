@@ -1648,10 +1648,11 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     $('lobbyLevels').classList.toggle('hidden', !advMode);
     if (advMode) {
       const myAdv = advStars();
-      $('lobbyLevels').innerHTML = ADV_LEVELS.map((l) => {
-        const on = l.id === t.lv, ok = host && levelUnlocked(myAdv, l.id);
-        return `<button type="button" data-lv="${l.id}" class="${on ? 'on' : ''}"${ok ? '' : ' disabled'}>${l.boss ? '<svg><use href="#i-trophy"/></svg>' : l.index + 1}<span>${esc(l.name)}</span></button>`;
-      }).join('');
+      $('lobbyLevels').innerHTML = CHAPTERS.filter((c) => !c.soon).map((c) => `<div class="lobbyChap">${esc(c.name)}</div>`
+        + ADV_LEVELS.filter((l) => l.chapter === c.id).map((l) => { // (niveaux rangés par chapitre)
+          const on = l.id === t.lv, ok = host && levelUnlocked(myAdv, l.id);
+          return `<button type="button" data-lv="${l.id}" class="${on ? 'on' : ''}"${ok ? '' : ' disabled'} title="${esc(l.name)}">${l.boss ? '<svg><use href="#i-trophy"/></svg>' : l.index + 1}<span>${esc(l.name)}</span></button>`;
+        }).join('')).join('');
       $('lobbyModeDesc').textContent = ADV_LEVEL[t.lv] ? `${ADV_LEVEL[t.lv].name} : ${ADV_LEVEL[t.lv].text}` : mode.desc;
     }
     const roles = mode.id === 'roles';

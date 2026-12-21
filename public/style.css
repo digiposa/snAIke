@@ -1210,10 +1210,12 @@ body.hasObj #feed { top: calc(70px + var(--safe-t)); }
 .rcStars em { flex-basis: 100%; text-align: center; font-style: normal; font-weight: 800; color: var(--gold); }
 @keyframes starPop { 0% { transform: scale(0) rotate(-40deg); } 70% { transform: scale(1.3); } }
 /* Salon : niveaux d'aventure */
-.lobbyLevels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.lobbyLevels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } /* (minmax : les colonnes peuvent rétrécir) */
+.lobbyLevels .lobbyChap { grid-column: 1 / -1; margin: 6px 2px 0; font: 400 13px var(--display); color: var(--mute); letter-spacing: .5px; text-transform: uppercase; }
+.lobbyLevels .lobbyChap:first-child { margin-top: 0; }
 .lobbyLevels button {
   display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 10px; border: 2px solid var(--line);
-  background: #0f1628; color: var(--ink); font: 400 14px var(--display); cursor: pointer; text-align: left;
+  background: #0f1628; color: var(--ink); font: 400 14px var(--display); cursor: pointer; text-align: left; min-width: 0;
 }
 .lobbyLevels button span { font: 800 11px var(--text); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lobbyLevels button svg { width: 16px; height: 16px; color: var(--gold); }
