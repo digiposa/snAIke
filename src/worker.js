@@ -9,6 +9,7 @@ import { Game, C } from './game.js';
 import * as P from './progress.js';
 import * as LB from './leaderboard.js';
 import { verifyIdToken } from './google.js';
+import { BUILD } from './build.gen.js';
 import ASSETS from './assets.gen.js';
 
 const SEND_EVERY = 2; // 30 Hz de simulation, 15 Hz d'envoi
@@ -76,7 +77,7 @@ async function adminApi(request, env, url) {
 async function api(request, env, url) {
   if (url.pathname.startsWith('/api/admin/')) return adminApi(request, env, url);
   if (url.pathname === '/api/config') {
-    return json({ googleClientId: env.GOOGLE_CLIENT_ID || '' });
+    return json({ googleClientId: env.GOOGLE_CLIENT_ID || '', build: BUILD }); // version du jeu : le client se met à jour s'il est en retard
   }
   if (url.pathname === '/api/leaderboard' && request.method === 'GET') {
     const code = P.cleanCode(url.searchParams.get('code')) || '';

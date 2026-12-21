@@ -3,8 +3,11 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
+/* global __MODEL_V__ */
+const MODEL_V = typeof __MODEL_V__ !== 'undefined' ? __MODEL_V__ : {};
 export async function loadGLB(url) {
-  const res = await fetch(url);
+  // L'empreinte du fichier dans l'adresse : un modèle modifié ne sort jamais d'un ancien cache
+  const res = await fetch(MODEL_V[url] ? `${url}?v=${MODEL_V[url]}` : url);
   if (!res.ok) throw new Error(`${url} : ${res.status}`);
   return new GLTFLoader().parseAsync(await res.arrayBuffer(), '');
 }

@@ -601,6 +601,31 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     if (loginRequired && d && !d.google && !myPid) askLogin(); // profil invité chargé : à relier
   });
 
+  // ---------- Mise à jour ----------
+  // Une application installée revient d'arrière-plan sans se recharger : on compare de temps en temps
+  // la version du jeu à celle du serveur, et on recharge dès qu'on n'est pas en partie.
+  /* global __BUILD__ */
+  const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : '';
+  let newBuild = '';
+  async function checkUpdate() {
+    if (!BUILD || newBuild) return;
+    try {
+      const b = (await (await fetch('/api/config', { cache: 'no-store' })).json()).build || '';
+      if (b && b !== BUILD) { newBuild = b; applyUpdate(); }
+    } catch { /* hors ligne */ }
+  }
+  function applyUpdate() {
+    if (!newBuild || myPid) return; // jamais en pleine partie ni dans un salon
+    const KEY = 'snakecoop.reloadedFor';
+    try { if (sessionStorage.getItem(KEY) === newBuild) return; sessionStorage.setItem(KEY, newBuild); } catch { /* ignoré */ }
+    const sw = navigator.serviceWorker ? navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {}) : Promise.resolve();
+    sw.finally(() => location.reload());
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+  setTimeout(checkUpdate, 3000);
+  setInterval(checkUpdate, 10 * 60e3);
+  setInterval(applyUpdate, 4000); // (la partie finie, on applique la mise à jour en attente)
+
   // ---------- Application installable ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;

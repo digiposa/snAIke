@@ -6,3 +6,4 @@ node_modules/
 src/assets.gen.js
 public/client.js
 data/
+src/build.gen.js

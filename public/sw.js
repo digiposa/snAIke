@@ -1,8 +1,8 @@
 // Service worker : le jeu s'installe comme une application et démarre plus vite.
 // Réseau d'abord pour la page et le code (mises à jour immédiates). Modèles 3D, polices et icônes :
-// la copie en cache sert tout de suite, et une nouvelle version est téléchargée en arrière-plan pour la
-// fois suivante (un modèle mis à jour arrive donc au lancement suivant). Jamais de cache pour l'API et le jeu.
-const VERSION = 'snaike-v2'; // changer cette version vide les anciens caches
+// la copie en cache sert tout de suite (les modèles sont demandés avec l'empreinte de leur contenu :
+// un modèle modifié a une nouvelle adresse, il est donc téléchargé tout de suite). Jamais de cache pour l'API et le jeu.
+const VERSION = 'snaike-v3'; // changer cette version vide les anciens caches
 const HEAVY = /^\/(models|fonts|icons)\//;
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -21,8 +21,12 @@ self.addEventListener('fetch', (e) => {
     const cache = await caches.open(VERSION);
     if (HEAVY.test(url.pathname)) {
       const hit = await cache.match(e.request);
-      const fresh = fetch(e.request, { cache: 'no-cache' }).then((res) => {
-        if (res.ok) cache.put(e.request, res.clone());
+      const fresh = fetch(e.request, { cache: 'no-cache' }).then(async (res) => {
+        if (res.ok) {
+          await cache.put(e.request, res.clone());
+          // Modèles demandés avec leur empreinte (?v=…) : on oublie les anciennes versions du même fichier
+          if (url.search) for (const k of await cache.keys()) { const u = new URL(k.url); if (u.pathname === url.pathname && u.search !== url.search) cache.delete(k); }
+        }
         return res;
       });
       if (hit) { e.waitUntil(fresh.catch(() => {})); return hit; }
