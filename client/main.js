@@ -1329,11 +1329,19 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         burst(e.x, e.y, 45, 50);
         sound.play('gulp');
         impact(e.p === myPid ? 14 : 6, 0.05);
-        if (e.p === myPid) addPop(e.x, e.y, 'POINT FAIBLE !', '#ffc23d', 34);
+        if (e.p === myPid) addPop(e.x, e.y, e.d > 1 ? 'COUP DOUBLE !' : 'POINT FAIBLE !', '#ffc23d', e.d > 1 ? 40 : 34);
+      } else if (e.k === 'bite') {
+        burst(e.x, e.y, e.h, 40);
+        if (e.p === myPid) {
+          addPop(e.x, e.y, 'MORDU ! −50 %', '#ff4d5e', 32); impact(16, 0.06); sound.play('hurt');
+          feed('Ta longueur t’a sauvé : rattrape tes boules pour regrossir', 'bad');
+        }
+      } else if (e.k === 'minions') {
+        feed('Des sbires arrivent : mange-les pour regrossir !', 'good');
       } else if (e.k === 'raid') {
         const who = (e.n || 'Le Titan').toUpperCase(); // nom du boss (Titan, Reine des ronces, Ver des sables…)
         const of = who.replace(/^LE /, 'DU ').replace(/^LA /, 'DE LA ');
-        banner(['', `${esc(who)} APPROCHE<small>Vise ses points faibles dorés, évite tout le reste !</small>`,
+        banner(['', `${esc(who)} APPROCHE<small>Esquive sa charge, puis frappe ses points faibles quand il est étourdi</small>`,
           `${esc(who)} S'ÉNERVE<small>Charges et renforts !</small>`, `RAGE ${esc(of)} !<small>Plus que quelques coups !</small>`][e.ph], 3000);
         sound.play('wave');
       } else if (e.k === 'bank') {
@@ -1639,14 +1647,18 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
   // ---------- Modes coopératifs : objectif en haut de l'écran ----------
   let lastOver = null; // dernier événement de fin de partie (victoire ? raison ?)
   // Barre du boss : sa vie, et ce qu'il faut faire maintenant
-  function bossText([hp, max, , name, open, charging]) {
+  // (ma taille compte : au-delà de « armor » je résiste à une morsure, au-delà de « big » mes coups comptent double)
+  function bossText([hp, max, , name, open, charging, armor, big], myMass) {
     const who = `${name || 'Titan'} ${hp}/${max}`;
-    if (open) return `${who} · ÉTOURDI ${open} s : fonce sur ses points faibles dorés !`;
+    const strong = big && myMass >= big;
+    if (open) return `${who} · ÉTOURDI ${open} s : frappe ses points dorés${strong ? ' (coups ×2)' : ''} !`;
     if (charging) return `${who} · il va charger : écarte-toi !`;
-    return `${who} · esquive sa charge, puis frappe quand il est étourdi`;
+    if (!myMass) return `${who} · esquive sa charge, puis frappe quand il est étourdi`;
+    return `${who} · ${strong ? 'tu es grand : coups ×2, tu résistes à une morsure' : myMass >= armor
+      ? `tu résistes à une morsure · coups ×2 dès ${fmt(big)}` : 'trop petit, sa morsure tue : mange ses sbires'}`;
   }
 
-  function updateObjective(t, me) {
+  function updateObjective(t, me, myMass = 0) {
     const md = t.md || {};
     let text = '', k = -1, warn = false, go = false;
     if (md.adv) {
@@ -1656,7 +1668,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       else if (kind === 'coins') { text = `Pièces : ${prog} / ${n}`; k = prog / n; }
       else if (kind === 'survive') { text = `Tiens bon : ${prog} / ${n} s`; k = prog / n; }
       else if (kind === 'egg' && md.egg) { text = `Œuf : ${md.egg[3]}/${md.egg[4]} · vague ${prog}/${n}`; k = md.egg[3] / md.egg[4]; warn = k < 0.35; }
-      else if (kind === 'boss' && md.raid) { text = bossText(md.raid); k = md.raid[0] / md.raid[1]; go = !!md.raid[4]; warn = !!md.raid[5]; }
+      else if (kind === 'boss' && md.raid) { text = bossText(md.raid, myMass); k = md.raid[0] / md.raid[1]; go = !!md.raid[4]; warn = !!md.raid[5]; }
     } else if (t.mo === 'tether') {
       const l = (md.tl || []).find((x) => true);
       text = !l ? 'Attelage : il faut être au moins deux' : l[2] ? 'Lien actif : faites passer le rayon à travers les ennemis !' : 'Lien cassé : rapprochez-vous !';
@@ -1666,7 +1678,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       text = `Œuf de dragon : ${hp}/${max}`; k = hp / max; warn = k < 0.35;
     } else if (md.raid) {
       const [hp, max] = md.raid;
-      text = bossText(md.raid); k = hp / max; go = !!md.raid[4]; warn = !!md.raid[5];
+      text = bossText(md.raid, myMass); k = hp / max; go = !!md.raid[4]; warn = !!md.raid[5];
     } else if (md.rs) {
       const [saved, goal] = md.rs;
       text = `Bébés sauvés : ${saved}/${goal}`; k = saved / goal;
@@ -1719,7 +1731,8 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       : t.w === 0 ? 'Préparation' : t.mo === 'raid' ? 'Raid du Titan'
       : t.mo === 'egg' ? `Vague ${t.w}/5` : t.mo === 'classic' ? (t.w > 10 ? 'Boss final' : `Manche ${t.w}/10`)
       : t.mo === 'endless' ? `Manche ${t.w}` : `Vague ${t.w}`;
-    updateObjective(t, s.me);
+    const mineNow = s.snakes.find((x) => x.i === s.me.s);
+    updateObjective(t, s.me, mineNow ? mineNow.m : 0);
     const choosing = (t.ch || []).filter((n) => n !== myName);
     const run = t.mo === 'classic' || t.mo === 'endless';
     $('phaseLine').textContent = t.ph === 'break' && choosing.length && !s.me.of

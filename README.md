@@ -20,7 +20,10 @@ Les joueurs humains forment une équipe et affrontent des **manches de serpents 
   Raid, boss d'Aventure) : la taille ne compte pas. Le corps est blindé (on rebondit en perdant un
   peu de longueur), la tête est mortelle. Le boss annonce sa charge (cercle rouge), fonce tout droit,
   puis reste **étourdi** 4 à 5 s : ses points faibles s'ouvrent (dorés) et chaque coup lui retire
-  un point de vie (3 au plus par étourdissement). **Infini** : les manches ne s'arrêtent jamais. Chaque manche a une
+  un point de vie (3 au plus par étourdissement). Être grand compte quand même : au-delà de 12 % de
+  la taille du boss, sa morsure coupe en deux au lieu de tuer ; au-delà de 35 %, chaque coup compte
+  double. En Classique, on garde sa taille de la manche 10 pour le Roi. Ses sbires, plus petits que
+  les joueurs, arrivent dès le début : les manger fait regrossir. **Infini** : les manches ne s'arrêtent jamais. Chaque manche a une
   taille de référence **fixe** (150 en manche 1, ×1,29 par manche ; elle ne suit jamais la taille
   du joueur). Au début de chaque manche, chaque joueur **repart d'une taille neuve** (60 % de la
   référence, + bonus de la boutique) ; les pouvoirs choisis restent. La manche contient des proies

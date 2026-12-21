@@ -1171,11 +1171,17 @@ test('boss : il charge puis reste étourdi ; points faibles ouverts seulement l�
   const m = s.mass;
   g.bonk(s, roi, idx);
   assert.ok(roi.alive && s.alive && s.mass < m && s.isGhost(g.time), 'rebond, sans tuer personne');
-  // Sa tête mange même un joueur plus gros
-  s.ghostUntil = 0; s.shieldUntil = 0; roi.ghostUntil = 0;
-  roi.parts.forEach((p, i) => { p.x = s.head.x + 5 + i * 8; p.y = s.head.y; });
-  g.rebuildGrid(); g.collide();
-  assert.ok(!s.alive && roi.alive, 'la tête du boss est mortelle');
+  // Sa tête : un serpent assez long perd la moitié de sa longueur, un petit meurt (même plus gros que le boss, rien ne le mange)
+  const bite = (mass) => {
+    s.mass = mass; s.ghostUntil = 0; s.shieldUntil = 0; roi.ghostUntil = 0;
+    roi.parts.forEach((p, i) => { p.x = s.head.x + 5 + i * 8; p.y = s.head.y; });
+    g.rebuildGrid(); g.collide();
+  };
+  bite(roi.mass * 3);
+  assert.ok(s.alive && roi.alive && Math.abs(s.mass - roi.mass * 1.5) < 1e-6, 'assez long : mordu, coupé en deux');
+  assert.ok(g.takeEvents().some((e) => e.k === 'bite'));
+  bite(g.raid.armor * 0.9);
+  assert.ok(!s.alive && roi.alive, 'trop petit : la morsure tue');
   // La charge (seulement si quelqu'un est à portée), puis l'étourdissement : les points faibles s'ouvrent
   const b = g.addPlayer('B'); const sb = g.snakes.get(b.snakeId); sb.ghostUntil = 0;
   sb.parts.forEach((p) => { p.x = roi.head.x + 3000; p.y = roi.head.y; });
@@ -1188,10 +1194,30 @@ test('boss : il charge puis reste étourdi ; points faibles ouverts seulement l�
   assert.ok(g.raid.openUntil > g.time && g.takeEvents().some((e) => e.k === 'daze'), 'étourdi');
   assert.ok(g.speedOf(roi) < C.BASE_SPEED * 0.5, 'presque immobile');
   const hp = g.raid.hp;
+  sb.mass = g.raid.big * 0.9;
   assert.ok(g.hitWeakPoint(sb, roi, Math.floor(g.raid.weak[1].f * roi.parts.length)));
-  assert.strictEqual(g.raid.hp, hp - 1);
+  assert.strictEqual(g.raid.hp, hp - 1, 'coup normal');
+  sb.ghostUntil = 0; sb.mass = g.raid.big;
+  assert.ok(g.hitWeakPoint(sb, roi, Math.floor(g.raid.weak[0].f * roi.parts.length)));
+  assert.strictEqual(g.raid.hp, hp - 3, 'grand serpent : coup double');
+  sb.ghostUntil = 0;
   g.time = g.raid.openUntil + 0.1;
   assert.ok(!g.hitWeakPoint(sb, roi, Math.floor(g.raid.weak[2].f * roi.parts.length)), 'fin de l’étourdissement : refermé');
+});
+
+test('boss final : on garde sa taille de la manche 10 ; ses sbires sont mangeables', () => {
+  const g = calm(178);
+  g.boonsOn = false;
+  const a = g.addPlayer('A');
+  const s = g.snakes.get(a.snakeId);
+  s.mass = 2000;
+  g.wave = C.ROUNDS + 1; g.phase = 'wave';
+  g.spawnWave();
+  assert.strictEqual(s.mass, 2000, 'taille gardée pour le Roi');
+  g.raid.phase = 2; g.raid.nextMinion = 0; g.updateRaid();
+  const minions = [...g.snakes.values()].filter((x) => x.isBot && !x.titan && x.ghostUntil > g.time);
+  assert.ok(minions.length >= 2 && minions.every((m) => m.mass < s.mass * 0.6), 'des sbires plus petits que le joueur');
+  assert.ok(g.takeEvents().some((e) => e.k === 'minions'));
 });
 
 test('les champions et les boss rebondissent sur la bordure au lieu de mourir', () => {

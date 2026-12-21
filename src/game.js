@@ -512,11 +512,12 @@ class Game {
   spawnRound() {
     const n = this.wave, Cn = this.roundSize(n);
     const np = Math.max(1, this.players.size), k = 1 + 0.35 * (np - 1);
-    for (const pl of this.players.values()) { // chaque manche repart d'une taille de départ
+    const final = this.mode === 'classic' && n > C.ROUNDS;
+    for (const pl of this.players.values()) { // chaque manche repart d'une taille de départ…
       const s = pl.snakeId && this.snakes.get(pl.snakeId);
-      if (s) s.mass = this.startSize(pl);
+      if (s && !final) s.mass = this.startSize(pl); // … sauf le boss final : on garde sa taille de la manche 10
     }
-    if (this.mode === 'classic' && n > C.ROUNDS) { // boss final
+    if (final) { // boss final
       const hp = 10 + 4 * (np - 1);
       this.raid = { hp, max: hp, phase: 1, weak: [], nextMinion: 0, nextCharge: 0, titanId: 0, early: true, final: true,
         name: 'Roi des serpents', title: 'Le Roi des serpents', skin: 'galaxy' };
@@ -1033,6 +1034,9 @@ class Game {
     this.raid.mass = mass;
     this.raid.weak = [0.3, 0.55, 0.8].map((f) => ({ f, down: 0 }));
     this.raid.nextCharge = this.time + 4; this.raid.chargeEnd = 0; this.raid.openUntil = 0; // première charge
+    // Être grand compte quand même : au-delà de « armor », sa morsure coupe en deux au lieu de tuer ;
+    // au-delà de « big », chaque coup sur un point faible lui retire 2 vies
+    this.raid.armor = Math.round(mass * 0.12); this.raid.big = Math.round(mass * 0.35);
     this.events.push({ k: 'raid', ph: 1, n: R0.title || 'Le Titan' });
   }
 
@@ -1045,7 +1049,8 @@ class Game {
     const open = this.raid.openUntil > t; // points faibles ouverts seulement quand il est étourdi
     for (const w of this.raid.weak) {
       if (!open || t < w.down || Math.abs(idx - Math.floor(w.f * n)) > 4) continue;
-      this.raid.hp--;
+      const dmg = a.eff(t) >= this.raid.big ? 2 : 1; // un grand serpent frappe plus fort
+      this.raid.hp = Math.max(0, this.raid.hp - dmg);
       w.down = this.raid.openUntil; // fermé jusqu'au prochain étourdissement
       w.f = 0.2 + this.rng() * 0.7; // il réapparaîtra ailleurs
       a.ghostUntil = t + 0.8; // on rebondit sans risque
@@ -1053,7 +1058,7 @@ class Game {
       const p = ti.parts[idx];
       this.stat(a, 'cuts');
       this.hit(a, 'cut', 100, p.x, p.y);
-      this.events.push({ k: 'weak', p: a.playerId, x: Math.round(p.x), y: Math.round(p.y), hp: this.raid.hp });
+      this.events.push({ k: 'weak', p: a.playerId, x: Math.round(p.x), y: Math.round(p.y), hp: this.raid.hp, d: dmg });
       if (this.raid.hp <= 0) this.titanDown(ti);
       return true;
     }
@@ -1070,6 +1075,20 @@ class Game {
       a.bonkMsg = t + 2;
       this.events.push({ k: 'bonk', p: a.playerId, x: Math.round(p.x), y: Math.round(p.y) });
     }
+  }
+
+  // Morsure du boss sur un serpent assez long : il perd la moitié de sa longueur (en boules à rattraper)
+  bite(s, ti) {
+    const t = this.time, lost = s.mass * 0.5;
+    s.mass -= lost;
+    const n = 6, v = (lost * C.CHUNK_KEEP) / n, r = Math.max(14, s.r * 0.95);
+    for (let i = 0; i < n; i++) {
+      const p = s.parts[Math.min(s.parts.length - 1, Math.floor((0.3 + 0.7 * i / n) * s.parts.length))];
+      this.spawnChunk(p.x + (this.rng() - 0.5) * 60, p.y + (this.rng() - 0.5) * 60, v, r, s);
+    }
+    s.angle = s.targetAngle = Math.atan2(s.head.y - ti.head.y, s.head.x - ti.head.x); // projeté loin de la tête
+    s.ghostUntil = t + 1.2;
+    this.events.push({ k: 'bite', p: s.playerId, x: Math.round(s.head.x), y: Math.round(s.head.y), h: s.hue });
   }
 
   titanDown(ti) {
@@ -1107,11 +1126,13 @@ class Game {
       if (this.chargeAt(ti)) R.chargeEnd = ti.sprintAt + ti.sprintDur;
       else R.nextCharge = t + 0.5; // personne à portée : il s'approche d'abord
     }
-    if ((ph >= 2 || R.early) && t >= R.nextMinion) { // sbires (dès le début pour un boss d'aventure)
+    if (t >= R.nextMinion) { // sbires, dès le début : de quoi grossir pendant le combat
       R.nextMinion = t + (ph === 3 ? 8 : 11);
       const tail = ti.parts[ti.parts.length - 1];
-      for (let i = 0; i < Math.max(ph, 2); i++) {
-        const m = this.spawnBot(this.teamRef() * (0.4 + this.rng() * 0.4), 0.8);
+      // Des sbires plus petits que les joueurs : les manger fait regrossir (la longueur protège du boss)
+      if (!R.minionMsg) { R.minionMsg = 1; this.events.push({ k: 'minions' }); }
+      for (let i = 0; i < ph + 1; i++) {
+        const m = this.spawnBot(this.teamRef() * (0.25 + this.rng() * 0.3), 0.5);
         m.parts.forEach((q) => { q.x = tail.x + (this.rng() - 0.5) * 60; q.y = tail.y + (this.rng() - 0.5) * 60; });
         m.ghostUntil = t + 1.5;
       }
@@ -1555,6 +1576,7 @@ class Game {
       // (Géant : la taille compte double)
       const [big, small] = a.titan ? [a, other] : other.titan ? [other, a] : a.eff(t) > other.eff(t) ? [a, other] : [other, a];
       if (small.isSafe(t) || small.titan) continue; // protégé (un Titan ne tombe que par ses points faibles)
+      if (big.titan && small.playerId && small.mass >= this.raid.armor) { this.bite(small, big); continue; } // assez long : il survit
       const reflex = lv(small, 'reflex');
       if (reflex && t >= (small.reflexReady || 0)) { // Réflexe : on esquive par un Dash
         small.fx[FX.DASH] = t + 1;
@@ -1945,7 +1967,7 @@ class Game {
         md.wp.push(Math.round(q.x), Math.round(q.y), open ? 1 : 0);
       }
       md.raid = [this.raid.hp, this.raid.max, this.raid.phase, this.raid.name || 'Titan',
-        open ? Math.ceil(this.raid.openUntil - t) : 0, this.raid.chargeEnd ? 1 : 0];
+        open ? Math.ceil(this.raid.openUntil - t) : 0, this.raid.chargeEnd ? 1 : 0, this.raid.armor || 0, this.raid.big || 0];
     }
     if (this.rescue) {
       md.rs = [this.rescue.saved, this.rescue.goal, C.BASE_R];
