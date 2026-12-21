@@ -90,6 +90,18 @@ export class World3D {
     this.W = 1; this.H = 1; this.pxPerUnit = 1;
   }
 
+  // Décorations répétées le long du corps (feuilles, piques…)
+  makeExtras(skin, cap) {
+    return skin.extras.map((e) => {
+      const m = new InstancedMesh(e.geometry, e.material, Math.ceil(cap / e.every));
+      m.count = 0;
+      m.frustumCulled = false;
+      m.castShadow = !e.glow;
+      this.scene.add(m);
+      return { def: e, mesh: m };
+    });
+  }
+
   // Lot d'instances (corps, contour, décorations, boules) pour un skin et une variante
   batchFor(skinId, v = 0) {
     const key = v ? `${skinId}:${v}` : skinId;
@@ -111,20 +123,13 @@ export class World3D {
     // Contour façon dessin animé : même géométrie, mêmes positions, gonflée et en noir
     const outline = inst(skin.body.geometry, outlineMaterial(OUTLINE), cap);
     outline.instanceMatrix = body.instanceMatrix;
-    const extras = skin.extras.map((e) => {
-      const m = inst(e.geometry, e.material, Math.ceil(cap / e.every));
-      m.castShadow = !e.glow;
-      return { def: e, mesh: m };
-    });
+    const extras = this.makeExtras(skin, cap);
     // Grosses boules laissées par un serpent coupé : même forme et même texture que son corps
     const chunk = inst(skin.body.geometry, mat, 400);
     chunk.castShadow = true;
     const chunkOutline = inst(skin.body.geometry, outlineMaterial(OUTLINE), 400);
     chunkOutline.instanceMatrix = chunk.instanceMatrix;
-    // Avancée d'un morceau devant son centre (en rayons) : les modèles 3D sont allongés
-    skin.body.geometry.computeBoundingBox();
-    const front = Math.max(1, skin.body.geometry.boundingBox.max.x);
-    b = { key, skinId, v, skin, baseMat: skin.body.material, body, outline, extras, chunk, chunkOutline, front };
+    b = { key, skinId, v, skin, cap, baseMat: skin.body.material, body, outline, extras, chunk, chunkOutline, front: frontOf(skin) };
     this.batches[key] = b;
     return b;
   }
@@ -270,6 +275,10 @@ export class World3D {
         b.chunk.geometry = b.chunkOutline.geometry = b.skin.body.geometry;
         b.baseMat = b.skin.body.material;
         b.body.material = b.chunk.material = variantMaterial(b.baseMat, b.skinId, b.v);
+        // … ses décorations et sa longueur changent aussi
+        for (const ex of b.extras) { this.scene.remove(ex.mesh); ex.mesh.dispose(); }
+        b.extras = this.makeExtras(b.skin, b.cap);
+        b.front = frontOf(b.skin);
       }
     }
     // La bouche s'ouvre aussi devant les boules
@@ -299,11 +308,14 @@ export class World3D {
       if (!blink) {
         for (let k = 1; k < n; k++) {
           if (cnt.body >= batch.body.instanceMatrix.count) break;
-          const x = p[k * 2], z = p[k * 2 + 1];
-          // Les premiers morceaux qui dépasseraient devant la charnière de la mâchoire restent cachés :
-          // sinon on les voit dans la bouche ouverte (la tête recouvre déjà cet endroit)
-          if (k < 10 && k < n - 2 && Math.hypot(x - p[0], z - p[1]) < (batch.front + 0.9) * r) continue;
+          let x = p[k * 2], z = p[k * 2 + 1];
           const yaw = Math.atan2(p[k * 2 - 1] - z, p[k * 2 - 2] - x);
+          // Corps en modèle 3D (morceaux allongés) : les premiers morceaux dépasseraient devant la charnière
+          // de la mâchoire et se verraient dans la bouche ouverte. On les recule juste derrière (jamais de trou).
+          if (batch.skin.bodyModel && k < 12) {
+            const dx = x - p[0], dz = z - p[1], d = Math.hypot(dx, dz), lim = (batch.front + 0.55) * r;
+            if (d < lim && d > 1e-6) { x = p[0] + (dx / d) * lim; z = p[1] + (dz / d) * lim; }
+          }
           const t = k / (n - 1);
           const taper = t > TAPER_FROM ? 1 - ((t - TAPER_FROM) / (1 - TAPER_FROM)) * TAPER : 1;
           let rr = r * taper;
@@ -596,6 +608,12 @@ const TAIL_SCALE = [3.2, 1.75, 2.9];
 const BITE_PITCH = 0.45; // inclinaison de la tête (radians) bouche grande ouverte
 const BITE_LIFT = 0.42; // et léger soulèvement, en fraction du rayon
 const BULGE_MS = 55; // temps pour que la bosse avance d'un segment
+
+// Avancée d'un morceau du corps devant son centre (en rayons) : les modèles 3D sont allongés
+function frontOf(skin) {
+  skin.body.geometry.computeBoundingBox();
+  return Math.max(1, skin.body.geometry.boundingBox.max.x);
+}
 
 // Tuile hexagonale du sol (même motif que l'ancienne version 2D)
 function hexTile() {

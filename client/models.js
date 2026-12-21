@@ -88,7 +88,7 @@ export function splitHead(geometry, cut) {
     g.computeVertexNormals();
     return g;
   };
-  return { upper: part(upperIdx), jaw: part(jawIdx), capUpper: cap(0.004), capJaw: cap(-0.004), planeY };
+  return { upper: part(upperIdx), jaw: part(jawIdx), capUpper: cap(0.004), capJaw: cap(-0.004), planeY, rim: ring, center: [cx, cz] };
 }
 
 function convexHull(points) {

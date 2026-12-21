@@ -10,7 +10,7 @@
 import {
   CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group,
   Mesh, MeshBasicMaterial, Shape, ShapeGeometry, SphereGeometry, TorusGeometry,
-  BoxGeometry, IcosahedronGeometry, BufferAttribute, BufferGeometry,
+  BoxGeometry, IcosahedronGeometry, BufferAttribute, BufferGeometry, Float32BufferAttribute,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ellipsoidNormals, firstMesh, loadGLB, splitBy, splitHead, tubeNormals } from './models.js';
@@ -286,11 +286,18 @@ function prepareJungleBody(gltf, scale, stretch) {
   const [ring, leaf] = splitAbove(geometry, 0.64);
   ring.computeBoundingBox();
   const b = ring.boundingBox;
-  for (const g of [ring, leaf]) {
-    g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
-    g.rotateY(Math.PI / 2);
-    g.scale(scale * stretch, scale, scale);
+  for (const g of [ring, leaf]) g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
+  // L'anneau est un cylindre à bords droits : on l'arrondit en coussin (sinon on voit une pile de disques)
+  const pos = ring.attributes.position, halfH = (b.max.y - b.min.y) / 2;
+  for (let i = 0; i < pos.count; i++) {
+    const ny = Math.min(1, Math.abs(pos.getY(i)) / halfH);
+    const k = 0.6 + 0.4 * Math.sqrt(1 - ny ** 4);
+    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i), pos.getZ(i) * k);
   }
+  ring.rotateY(Math.PI / 2);
+  // La feuille est plantée debout : vue du dessus, on ne la voyait que par la tranche. On la couche vers l'arrière.
+  leaf.rotateY(Math.PI / 2).translate(0, -halfH, 0).rotateZ(1.05).translate(0, halfH * 0.85, 0);
+  for (const g of [ring, leaf]) g.scale(scale * stretch, scale, scale);
   ellipsoidNormals(ring);
   leaf.computeVertexNormals();
   return { body: { geometry: ring, material: toon({ map: material.map }) }, leaf: { geometry: leaf, material: toon({ map: material.map }) } };
@@ -300,7 +307,8 @@ function prepareJungleBody(gltf, scale, stretch) {
 // flip : le modèle a sa base côté +X (robot) au lieu de -X (dragon).
 function prepareTail(gltf, flip = false) {
   const { geometry, material } = firstMesh(gltf);
-  if (flip) geometry.rotateY(Math.PI);
+  if (flip === true) geometry.rotateY(Math.PI);
+  else if (flip) geometry.rotateY(flip); // modèle dans un autre axe : angle donné
   geometry.computeBoundingBox();
   const b = geometry.boundingBox;
   geometry.translate(-b.min.x, -(b.min.y + b.max.y) / 2 + 0.06, -(b.min.z + b.max.z) / 2);
@@ -317,6 +325,76 @@ function prepareHead(gltf, cut) {
 
 // Monte une tête Tripo : repère du modèle (face vers +Z, sol à y = 0) → repère de la tête
 // (avant = +X, sol à -0,62), haut et mâchoire articulés autour de la charnière.
+// ---------- Intérieur de la bouche (têtes modèles) ----------
+// Dégradé du rose des gencives (bord, à l'avant) vers une gorge sombre (au fond, au centre)
+const MOUTH_COLORS = {
+  top: { rim: new Color(0xb83a63), mid: new Color(0x6e1430), throat: new Color(0x1a030a) },
+  bottom: { rim: new Color(0xe0507e), mid: new Color(0x9c1f48), throat: new Color(0x250510) },
+};
+function shadeCap(geo, center, top) {
+  if (geo.userData.shaded) return geo;
+  const pos = geo.attributes.position, c = top ? MOUTH_COLORS.top : MOUTH_COLORS.bottom;
+  let minZ = Infinity, maxZ = -Infinity, maxR = 0;
+  for (let i = 0; i < pos.count; i++) {
+    minZ = Math.min(minZ, pos.getZ(i)); maxZ = Math.max(maxZ, pos.getZ(i));
+    maxR = Math.max(maxR, Math.hypot(pos.getX(i) - center[0], pos.getZ(i) - center[1]));
+  }
+  const col = new Float32Array(pos.count * 3), tmp = new Color();
+  for (let i = 0; i < pos.count; i++) {
+    const front = (pos.getZ(i) - minZ) / (maxZ - minZ || 1); // 0 au fond, 1 devant
+    const edge = Math.hypot(pos.getX(i) - center[0], pos.getZ(i) - center[1]) / (maxR || 1); // 0 au centre, 1 au bord
+    const k = Math.min(1, 0.1 + 0.9 * Math.max(edge ** 1.5, front * 0.7)); // la gorge : au fond, au centre
+    if (k < 0.55) tmp.copy(c.throat).lerp(c.mid, k / 0.55);
+    else tmp.copy(c.mid).lerp(c.rim, (k - 0.55) / 0.45);
+    col.set([tmp.r, tmp.g, tmp.b], i * 3);
+  }
+  geo.setAttribute('color', new Float32BufferAttribute(col, 3));
+  geo.userData.shaded = true;
+  return geo;
+}
+const capMat = () => std('mouth-cap', { vertexColors: true, side: DoubleSide });
+
+// Langue arrondie et fourchue, posée sur le plancher de la bouche (repère de la mâchoire)
+const TONGUE_GEO = new SphereGeometry(1, 14, 8);
+function roundTongue(M, mesh, hy, hz, tz, len, wide, tilt) {
+  const T = std('tongue2', { color: 0xff4f80 });
+  const g = new Group();
+  const piece = (x, z, sx, sy, sz, ry) => {
+    const m = new Mesh(TONGUE_GEO, T);
+    m.position.set(x, 0, z); m.scale.set(sx, sy, sz); m.rotation.y = ry;
+    g.add(m);
+  };
+  piece(0, 0, wide, 0.016, len, 0);
+  for (const side of [-1, 1]) piece(side * wide * 0.4, len * 0.95, wide * 0.3, 0.012, len * 0.3, side * 0.45); // fourche
+  g.position.set(0, M.planeY(tz) - hy + 0.014, tz - hz);
+  g.rotation.x = tilt;
+  return g;
+}
+
+// Petites dents le long de l'avant de la mâchoire du haut, et deux crocs un peu plus grands
+function addTeeth(M, upper, mesh, hy, hz, opts = {}) {
+  if (!M.rim) return;
+  const [cx, cz] = M.center;
+  const front = M.rim.filter(([, z]) => z > cz + (opts.reach ?? 0.35) * (Math.max(...M.rim.map((p) => p[1])) - cz));
+  if (front.length < 2) return;
+  front.sort((a, b) => a[0] - b[0]);
+  const minX = front[0][0], maxX = front[front.length - 1][0];
+  const n = opts.count ?? 7, tooth = std('tooth', { color: 0xfffbea, roughness: 0.25 });
+  for (let i = 0; i < n; i++) {
+    const x = minX + (maxX - minX) * (0.08 + 0.84 * i / (n - 1));
+    let best = front[0]; // point du bord le plus proche en x
+    for (const p of front) if (Math.abs(p[0] - x) < Math.abs(best[0] - x)) best = p;
+    const z = cz + (best[1] - cz) * 0.93;
+    const fangSize = i === 1 || i === n - 2 ? 1.8 : 1; // deux crocs
+    const t = mesh(G.cone, tooth);
+    const sz = (opts.size ?? 0.022) * fangSize;
+    t.scale.set(sz * 0.8, sz * 2.2, sz * 0.8);
+    t.rotation.x = Math.PI; // pointe vers le bas
+    t.position.set(x, M.planeY(z) - hy - sz * 1.1, z - hz);
+    upper.add(t);
+  }
+}
+
 function mountHead(M, cfg, palate, floor, tc = 0) {
   const g = new Group();
   const wrap = new Group();
@@ -335,22 +413,20 @@ function mountHead(M, cfg, palate, floor, tc = 0) {
     m.castShadow = true;
     return m;
   };
-  upper.add(mesh(M.upper, tint(M.material, tc)), mesh(M.capUpper, palate));
-  jaw.add(mesh(M.jaw, tint(M.material, tc)), mesh(M.capJaw, floor));
+  // Bouche : dégradé gencives → gorge (sauf une bouche spéciale, comme celle du robot)
+  const fancy = palate === 'fancy';
+  upper.add(mesh(M.upper, tint(M.material, tc)), mesh(fancy ? shadeCap(M.capUpper, M.center, true) : M.capUpper, fancy ? capMat() : palate));
+  jaw.add(mesh(M.jaw, tint(M.material, tc)), mesh(fancy ? shadeCap(M.capJaw, M.center, false) : M.capJaw, fancy ? capMat() : floor));
   return { g, upper, jaw, mesh, hy, hz };
 }
 
 function modelDragonHead(M, v = 0) {
   const tc = tintFor('dragon', v);
   const Mo = MOUTH();
-  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, DRAGON_GLB, Mo.palate, Mo.floor, tc);
+  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, DRAGON_GLB, 'fancy', 'fancy', tc);
   // Langue posée sur le plancher de la bouche, crocs aux coins des lèvres
-  const tz = 0.17, tilt = Math.atan(DRAGON_GLB.cut.slope);
-  const tongueMesh = mesh(G.box, Mo.tongue);
-  tongueMesh.scale.set(0.07, 0.012, 0.3);
-  tongueMesh.position.set(0, M.planeY(tz) - hy + 0.008, tz - hz);
-  tongueMesh.rotation.x = tilt;
-  jaw.add(tongueMesh);
+  const tz = 0.12, tilt = Math.atan(DRAGON_GLB.cut.slope);
+  jaw.add(roundTongue(M, mesh, hy, hz, tz, 0.14, 0.05, tilt));
   for (const x of [-1, 1]) {
     const f = mesh(G.cone, Mo.tooth);
     f.scale.set(0.03, 0.08, 0.03);
@@ -416,13 +492,11 @@ const BEE_WINGS_GLB = {
 
 function modelBeeHead(M) {
   const Mo = MOUTH();
-  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, BEE_GLB, Mo.palate, Mo.floor);
+  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, BEE_GLB, 'fancy', 'fancy');
   // Petite langue rose posée dans la bouche
   const tz = 0.22;
-  const tongueMesh = mesh(G.box, Mo.tongue);
-  tongueMesh.scale.set(0.14, 0.014, 0.22);
-  tongueMesh.position.set(0, M.planeY(tz) - hy + 0.01, tz - hz);
-  jaw.add(tongueMesh);
+  jaw.add(roundTongue(M, mesh, hy, hz, tz - 0.06, 0.12, 0.08, Math.atan(BEE_GLB.cut.slope)));
+  addTeeth(M, upper, mesh, hy, hz, { count: 5 });
   // Ailes qui vrombissent, sur l'arrière de la tête (modèle Tripo, sinon ailes simples)
   let animate;
   if (PROC.bee.wingsModel) animate = addModelWings(g, PROC.bee.wingsModel, 0, BEE_WINGS_GLB);
@@ -469,31 +543,42 @@ const JUNGLE_GLB = {
   url: 'models/jungle-head.glb',
   cut: { y0: 0.2, z0: 0.45, slope: 0.1 },
   hinge: { y: 0.22, z: -0.25 },
-  scale: 2.6,
+  scale: 2.9,
 };
-const JUNGLE_COLLAR_GLB = { url: 'models/jungle-wings.glb', scale: 2.5, at: [-0.75, 0.75], lean: -0.45, sway: 0.06 };
-const JUNGLE_BODY_GLB = { url: 'models/jungle-body.glb', scale: 2.15, stretch: 1.55 };
+const JUNGLE_COLLAR_GLB = { url: 'models/jungle-wings.glb', scale: 2.1, at: [-1.05, 0.35], lean: -1.05, sway: 0.05 };
+const JUNGLE_BODY_GLB = { url: 'models/jungle-body.glb', scale: 2.1, stretch: 1.6 };
 const JUNGLE_TAIL_GLB = { url: 'models/jungle-tail.glb' };
 
+// ---------- Magma Tripo ----------
+// Tête : roche à fissures de lave, face vers +Z, bouche vers y ≈ 0,17 à l'avant, flammes sur le crâne.
+// Crête (« ailes » dans Tripo) : trois flammes, dressées derrière la tête. Corps : coussin de roche.
+// Queue : dans l'axe Z (base côté +Z, flamme côté -Z) : on la tourne pour la mettre dans l'axe X.
+const LAVA_GLB = {
+  url: 'models/lava-head.glb',
+  cut: { y0: 0.17, z0: 0.45, slope: 0.1 },
+  hinge: { y: 0.2, z: -0.22 },
+  scale: 2.8,
+};
+const LAVA_CREST_GLB = { url: 'models/lava-wings.glb', scale: 1.7, at: [-0.95, 1.05], lean: -0.55, sway: 0.08 };
+const LAVA_BODY_GLB = { url: 'models/lava-body.glb', scale: 2.1, stretch: 1.55 };
+const LAVA_TAIL_GLB = { url: 'models/lava-tail.glb' };
+
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
-function prepareBow(gltf) {
+function prepareBow(gltf, glow = false) {
   const { geometry, material } = firstMesh(gltf);
   geometry.computeBoundingBox();
   const b = geometry.boundingBox;
   geometry.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
-  return { geometry, material: toon({ map: material.map }) };
+  // glow : des flammes, qui brillent par elles-mêmes (pas d'ombre propre)
+  return { geometry, material: glow ? new MeshBasicMaterial({ map: material.map }) : toon({ map: material.map }) };
 }
 
 // Tête modèle avec une décoration accrochée derrière (nœud du bonbon, collerette de la jungle)
 function modelDecoHead(M, CFG, B, BCFG) {
   const Mo = MOUTH();
-  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, CFG, Mo.palate, Mo.floor);
-  const tz = 0.24;
-  const tongueMesh = mesh(G.box, Mo.tongue);
-  tongueMesh.scale.set(0.13, 0.012, 0.22);
-  tongueMesh.position.set(0, M.planeY(tz) - hy + 0.01, tz - hz);
-  tongueMesh.rotation.x = Math.atan(CFG.cut.slope);
-  jaw.add(tongueMesh);
+  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, CFG, 'fancy', 'fancy');
+  jaw.add(roundTongue(M, mesh, hy, hz, 0.17, 0.13, 0.08, Math.atan(CFG.cut.slope)));
+  addTeeth(M, upper, mesh, hy, hz, CFG.teeth);
   let animate = null;
   if (B) {
     const pivot = new Group(); // la décoration se balance autour de son centre
@@ -563,6 +648,13 @@ export async function loadModels() {
       PROC.jungle.bodyModel = true;
     }],
     [JUNGLE_TAIL_GLB.url, (g) => { PROC.jungle.tailModel = prepareTail(g); }],
+    [LAVA_GLB.url, (g) => { PROC.lava.model = prepareHead(g, LAVA_GLB.cut); }],
+    [LAVA_CREST_GLB.url, (g) => { PROC.lava.crestModel = prepareBow(g, true); }],
+    [LAVA_BODY_GLB.url, (g) => {
+      PROC.lava.body = prepareSegment(g, LAVA_BODY_GLB.scale, LAVA_BODY_GLB.stretch);
+      PROC.lava.bodyModel = true;
+    }],
+    [LAVA_TAIL_GLB.url, (g) => { PROC.lava.tailModel = prepareTail(g, -Math.PI / 2); }],
   ];
   await Promise.all(jobs.map(async ([url, use]) => {
     try { use(await loadGLB(url)); } catch (e) { console.warn('Modèle 3D indisponible :', url, e.message); }
@@ -572,6 +664,7 @@ export async function loadModels() {
   PROC.bee.version = (PROC.bee.version || 0) + 1;
   PROC.candy.version = (PROC.candy.version || 0) + 1;
   PROC.jungle.version = (PROC.jungle.version || 0) + 1;
+  PROC.lava.version = (PROC.lava.version || 0) + 1;
 }
 
 // ---------- Robot Tripo ----------
@@ -1081,6 +1174,25 @@ const PROC = {
   jungle.tail = (...a) => {
     if (!jungle.tailModel) return procTail(...a);
     const m = new Mesh(jungle.tailModel.geometry, jungle.tailModel.material);
+    m.castShadow = true;
+    const g = new Group();
+    g.add(m);
+    return g;
+  };
+}
+
+// Magma : tête, crête de flammes, corps et queue modèles (Tripo) dès qu'ils sont chargés
+{
+  const lava = PROC.lava;
+  const procHead = lava.head, procTail = lava.tail, procColor = lava.bodyColor, procExtras = lava.extras, procScale = lava.tailScale;
+  lava.model = null;
+  lava.head = (h, bot, v) => (lava.model ? modelDecoHead(lava.model, LAVA_GLB, lava.crestModel, LAVA_CREST_GLB) : procHead(h, bot, v));
+  lava.bodyColor = (h, bot, i, out, v) => (lava.bodyModel ? out.setScalar(i % 2 ? 0.9 : 1) : procColor(h, bot, i, out, v));
+  Object.defineProperty(lava, 'extras', { get: () => (lava.bodyModel ? [] : procExtras) }); // les fissures de lave du modèle suffisent
+  Object.defineProperty(lava, 'tailScale', { get: () => (lava.tailModel ? [3.4, 3.0, 3.0] : procScale) });
+  lava.tail = (...a) => {
+    if (!lava.tailModel) return procTail(...a);
+    const m = new Mesh(lava.tailModel.geometry, lava.tailModel.material);
     m.castShadow = true;
     const g = new Group();
     g.add(m);

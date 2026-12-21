@@ -70,9 +70,10 @@ Les joueurs humains forment une équipe et affrontent des **manches de serpents 
 
 - **Pièces et XP** gagnés à chaque partie (vague atteinte, serpents mangés et coupés, bonus,
   longueur max), calculés par le serveur. Chaque niveau donne 50 pièces.
-- **Boutique** : skins en modèles Tripo (Dragon et Robot à 400 pièces ; Abeille, Bonbon et Jungle,
-  qui gardent un modèle construit par le code tant que le leur charge), 7 skins construits par le code
-  (Magma, Givre, Tigre, Requin, Squelette, Licorne, Galaxie ; 150 à 400),
+- **Boutique** : skins en modèles Tripo (Dragon et Robot à 400 pièces ; Abeille, Bonbon, Jungle et Magma,
+  qui gardent un modèle construit par le code tant que le leur charge), 6 skins construits par le code
+  (Givre, Tigre, Requin, Squelette, Licorne, Galaxie ; 150 à 400). Têtes modèles : bouche en
+  dégradé (gencives roses, gorge sombre), petites dents, langue fourchue,
   variantes de couleur (dragon de glace / des ombres, robot doré / néon).
 - **13 améliorations permanentes** (jusqu'à 10 niveaux, coûts croissants), en 4 catégories :
   Serpent (longueur de départ, vitesse, retour rapide, protection d'apparition, vie en plus),
