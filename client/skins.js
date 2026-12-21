@@ -10,7 +10,7 @@
 import {
   CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group,
   Mesh, MeshBasicMaterial, Shape, ShapeGeometry, SphereGeometry, TorusGeometry,
-  BoxGeometry, IcosahedronGeometry,
+  BoxGeometry, IcosahedronGeometry, BufferAttribute, BufferGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ellipsoidNormals, firstMesh, loadGLB, splitBy, splitHead, tubeNormals } from './models.js';
@@ -258,6 +258,44 @@ function prepareSegment(gltf, scale, stretch = 1, axis = 'z') {
   return { geometry, material: toon({ map: material.map }) };
 }
 
+// Coupe une géométrie en deux selon la hauteur : les triangles sous y, et ceux qui dépassent
+function splitAbove(geo, y) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const pos = g.attributes.position;
+  const low = [], high = [];
+  for (let t = 0; t < pos.count / 3; t++) {
+    const top = Math.max(pos.getY(t * 3), pos.getY(t * 3 + 1), pos.getY(t * 3 + 2));
+    (top <= y ? low : high).push(t);
+  }
+  const build = (tris) => {
+    const out = new BufferGeometry();
+    for (const [name, attr] of Object.entries(g.attributes)) {
+      const sz = attr.itemSize, n = 3 * sz;
+      const arr = new attr.array.constructor(tris.length * n);
+      tris.forEach((t, i) => { for (let k = 0; k < n; k++) arr[i * n + k] = attr.array[t * n + k]; });
+      out.setAttribute(name, new BufferAttribute(arr, sz, attr.normalized));
+    }
+    return out;
+  };
+  return [build(low), build(high)];
+}
+
+// Corps de la jungle : l'anneau d'un côté, sa feuille de l'autre (posée seulement sur un anneau sur 4)
+function prepareJungleBody(gltf, scale, stretch) {
+  const { geometry, material } = firstMesh(gltf);
+  const [ring, leaf] = splitAbove(geometry, 0.64);
+  ring.computeBoundingBox();
+  const b = ring.boundingBox;
+  for (const g of [ring, leaf]) {
+    g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
+    g.rotateY(Math.PI / 2);
+    g.scale(scale * stretch, scale, scale);
+  }
+  ellipsoidNormals(ring);
+  leaf.computeVertexNormals();
+  return { body: { geometry: ring, material: toon({ map: material.map }) }, leaf: { geometry: leaf, material: toon({ map: material.map }) } };
+}
+
 // Queue : base à l'origine, pointe vers +X (on l'oriente ensuite vers l'arrière du serpent).
 // flip : le modèle a sa base côté +X (robot) au lieu de -X (dragon).
 function prepareTail(gltf, flip = false) {
@@ -417,11 +455,25 @@ const CANDY_GLB = {
   hinge: { y: 0.2, z: -0.28 },
   scale: 2.75,
 };
-const CANDY_BOW_GLB = { url: 'models/candy-bow.glb', scale: 2.3, at: [-1.05, 1.15] };
+const CANDY_BOW_GLB = { url: 'models/candy-bow.glb', scale: 2.3, at: [-1.05, 1.15], lean: -0.95, sway: 0.12 };
 // Corps : coussin de bonbon rose à spirales blanches (debout, comme l'abeille).
 // Queue : sucre d'orge rayé qui se recourbe, base côté -X, petite boule au bout.
 const CANDY_BODY_GLB = { url: 'models/candy-body.glb', scale: 2.15, stretch: 1.55 };
 const CANDY_TAIL_GLB = { url: 'models/candy-tail.glb' };
+
+// ---------- Jungle Tripo ----------
+// Tête : face vers +Z, hauteur 0 → 1 (feuilles sur le crâne), bouche vers y ≈ 0,2 à l'avant.
+// Collerette (« ailes » dans Tripo) : couronne de feuilles et d'hibiscus, portée derrière la tête.
+// Corps : anneau tacheté debout, une feuille sur le dessus. Queue : base côté -X, feuille au bout.
+const JUNGLE_GLB = {
+  url: 'models/jungle-head.glb',
+  cut: { y0: 0.2, z0: 0.45, slope: 0.1 },
+  hinge: { y: 0.22, z: -0.25 },
+  scale: 2.6,
+};
+const JUNGLE_COLLAR_GLB = { url: 'models/jungle-wings.glb', scale: 2.5, at: [-0.75, 0.75], lean: -0.45, sway: 0.06 };
+const JUNGLE_BODY_GLB = { url: 'models/jungle-body.glb', scale: 2.15, stretch: 1.55 };
+const JUNGLE_TAIL_GLB = { url: 'models/jungle-tail.glb' };
 
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
 function prepareBow(gltf) {
@@ -432,25 +484,25 @@ function prepareBow(gltf) {
   return { geometry, material: toon({ map: material.map }) };
 }
 
-function modelCandyHead(M) {
+// Tête modèle avec une décoration accrochée derrière (nœud du bonbon, collerette de la jungle)
+function modelDecoHead(M, CFG, B, BCFG) {
   const Mo = MOUTH();
-  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, CANDY_GLB, Mo.palate, Mo.floor);
+  const { g, upper, jaw, mesh, hy, hz } = mountHead(M, CFG, Mo.palate, Mo.floor);
   const tz = 0.24;
   const tongueMesh = mesh(G.box, Mo.tongue);
   tongueMesh.scale.set(0.13, 0.012, 0.22);
   tongueMesh.position.set(0, M.planeY(tz) - hy + 0.01, tz - hz);
-  tongueMesh.rotation.x = Math.atan(CANDY_GLB.cut.slope);
+  tongueMesh.rotation.x = Math.atan(CFG.cut.slope);
   jaw.add(tongueMesh);
   let animate = null;
-  const B = PROC.candy.bowModel;
   if (B) {
-    const pivot = new Group(); // le nœud se balance autour de son centre
-    pivot.position.set(CANDY_BOW_GLB.at[0], CANDY_BOW_GLB.at[1], 0);
+    const pivot = new Group(); // la décoration se balance autour de son centre
+    pivot.position.set(BCFG.at[0], BCFG.at[1], 0);
     const lean = new Group();
-    lean.rotation.y = Math.PI / 2; // face du nœud vers l'avant…
+    lean.rotation.y = Math.PI / 2; // face vers l'avant…
     lean.rotation.order = 'YXZ';
-    lean.rotation.x = -0.95; // … puis penché en arrière pour qu'on le voie de dessus
-    lean.scale.setScalar(CANDY_BOW_GLB.scale);
+    lean.rotation.x = BCFG.lean; // … puis penchée en arrière pour qu'on la voie de dessus
+    lean.scale.setScalar(BCFG.scale);
     const m = new Mesh(B.geometry, B.material);
     m.castShadow = true;
     lean.add(m);
@@ -458,8 +510,8 @@ function modelCandyHead(M) {
     g.add(pivot);
     animate = (now, s) => {
       const k = s.b ? 0.02 : 0.006;
-      pivot.rotation.x = 0.12 * Math.sin(now * k);
-      pivot.position.y = CANDY_BOW_GLB.at[1] + 0.05 * Math.sin(now * k * 1.7);
+      pivot.rotation.x = BCFG.sway * Math.sin(now * k);
+      pivot.position.y = BCFG.at[1] + 0.05 * Math.sin(now * k * 1.7);
     };
   }
   return {
@@ -502,6 +554,15 @@ export async function loadModels() {
       PROC.candy.bodyModel = true;
     }],
     [CANDY_TAIL_GLB.url, (g) => { PROC.candy.tailModel = prepareTail(g); }],
+    [JUNGLE_GLB.url, (g) => { PROC.jungle.model = prepareHead(g, JUNGLE_GLB.cut); }],
+    [JUNGLE_COLLAR_GLB.url, (g) => { PROC.jungle.collarModel = prepareBow(g); }],
+    [JUNGLE_BODY_GLB.url, (g) => {
+      const { body, leaf } = prepareJungleBody(g, JUNGLE_BODY_GLB.scale, JUNGLE_BODY_GLB.stretch);
+      PROC.jungle.body = body;
+      PROC.jungle.leafExtra = { ...leaf, every: 4, until: 0.85, y: 0, scale: [1, 1, 1] };
+      PROC.jungle.bodyModel = true;
+    }],
+    [JUNGLE_TAIL_GLB.url, (g) => { PROC.jungle.tailModel = prepareTail(g); }],
   ];
   await Promise.all(jobs.map(async ([url, use]) => {
     try { use(await loadGLB(url)); } catch (e) { console.warn('Modèle 3D indisponible :', url, e.message); }
@@ -510,6 +571,7 @@ export async function loadModels() {
   robot.version++;
   PROC.bee.version = (PROC.bee.version || 0) + 1;
   PROC.candy.version = (PROC.candy.version || 0) + 1;
+  PROC.jungle.version = (PROC.jungle.version || 0) + 1;
 }
 
 // ---------- Robot Tripo ----------
@@ -988,7 +1050,7 @@ const PROC = {
   const candy = PROC.candy;
   const procHead = candy.head, procColor = candy.bodyColor;
   candy.model = null;
-  candy.head = (h, bot, v) => (candy.model ? modelCandyHead(candy.model) : procHead(h, bot, v));
+  candy.head = (h, bot, v) => (candy.model ? modelDecoHead(candy.model, CANDY_GLB, candy.bowModel, CANDY_BOW_GLB) : procHead(h, bot, v));
   // Corps : bandes de sucre d'orge, 2 morceaux roses puis 2 blanc crème (marqueur : voir bandMaterial)
   candy.bodyColor = (h, bot, i, out, v) => {
     if (!candy.bodyModel) return procColor(h, bot, i, out, v);
@@ -999,6 +1061,26 @@ const PROC = {
   candy.tail = () => {
     if (!candy.tailModel) return null;
     const m = new Mesh(candy.tailModel.geometry, candy.tailModel.material);
+    m.castShadow = true;
+    const g = new Group();
+    g.add(m);
+    return g;
+  };
+}
+
+// Jungle : tête, collerette, corps et queue modèles (Tripo) dès qu'ils sont chargés
+{
+  const jungle = PROC.jungle;
+  const procHead = jungle.head, procTail = jungle.tail, procColor = jungle.bodyColor, procExtras = jungle.extras;
+  jungle.model = null;
+  jungle.head = (h, bot, v) => (jungle.model ? modelDecoHead(jungle.model, JUNGLE_GLB, jungle.collarModel, JUNGLE_COLLAR_GLB) : procHead(h, bot, v));
+  // Corps : la texture du modèle, un anneau sur deux un peu plus sombre pour bien lire les segments
+  jungle.bodyColor = (h, bot, i, out, v) => (jungle.bodyModel ? out.setScalar(i % 2 ? 0.88 : 1) : procColor(h, bot, i, out, v));
+  Object.defineProperty(jungle, 'tailScale', { get: () => (jungle.tailModel ? [3.3, 2.9, 2.9] : [1.5, 0.9, 0.9]) });
+  Object.defineProperty(jungle, 'extras', { get: () => (jungle.bodyModel ? [jungle.leafExtra] : procExtras) }); // une feuille tous les 4 anneaux
+  jungle.tail = (...a) => {
+    if (!jungle.tailModel) return procTail(...a);
+    const m = new Mesh(jungle.tailModel.geometry, jungle.tailModel.material);
     m.castShadow = true;
     const g = new Group();
     g.add(m);

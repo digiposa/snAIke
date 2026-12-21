@@ -121,7 +121,10 @@ export class World3D {
     chunk.castShadow = true;
     const chunkOutline = inst(skin.body.geometry, outlineMaterial(OUTLINE), 400);
     chunkOutline.instanceMatrix = chunk.instanceMatrix;
-    b = { key, skinId, v, skin, baseMat: skin.body.material, body, outline, extras, chunk, chunkOutline };
+    // Avancée d'un morceau devant son centre (en rayons) : les modèles 3D sont allongés
+    skin.body.geometry.computeBoundingBox();
+    const front = Math.max(1, skin.body.geometry.boundingBox.max.x);
+    b = { key, skinId, v, skin, baseMat: skin.body.material, body, outline, extras, chunk, chunkOutline, front };
     this.batches[key] = b;
     return b;
   }
@@ -297,6 +300,9 @@ export class World3D {
         for (let k = 1; k < n; k++) {
           if (cnt.body >= batch.body.instanceMatrix.count) break;
           const x = p[k * 2], z = p[k * 2 + 1];
+          // Les premiers morceaux qui dépasseraient devant la charnière de la mâchoire restent cachés :
+          // sinon on les voit dans la bouche ouverte (la tête recouvre déjà cet endroit)
+          if (k < 10 && k < n - 2 && Math.hypot(x - p[0], z - p[1]) < (batch.front + 0.9) * r) continue;
           const yaw = Math.atan2(p[k * 2 - 1] - z, p[k * 2 - 2] - x);
           const t = k / (n - 1);
           const taper = t > TAPER_FROM ? 1 - ((t - TAPER_FROM) / (1 - TAPER_FROM)) * TAPER : 1;
