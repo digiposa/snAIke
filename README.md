@@ -76,9 +76,9 @@ Les joueurs humains forment une équipe et affrontent des **manches de serpents 
 
 - **Pièces et XP** gagnés à chaque partie (vague atteinte, serpents mangés et coupés, bonus,
   longueur max), calculés par le serveur. Chaque niveau donne 50 pièces.
-- **Boutique** : skins en modèles Tripo (Dragon et Robot à 400 pièces ; Abeille, Bonbon, Jungle, Magma et
-  Squelette, qui gardent un modèle construit par le code tant que le leur charge), 5 skins construits par
-  le code (Givre, Tigre, Requin, Licorne, Galaxie ; 150 à 400). Têtes modèles : bouche en
+- **Boutique** : skins en modèles Tripo (Dragon et Robot à 400 pièces ; Abeille, Bonbon, Jungle, Magma,
+  Squelette et Galaxie, qui gardent un modèle construit par le code tant que le leur charge), 4 skins
+  construits par le code (Givre, Tigre, Requin, Licorne ; 150 à 400). Têtes modèles : bouche en
   dégradé (gencives roses, gorge sombre), petites dents, langue fourchue,
   variantes de couleur (dragon de glace / des ombres, robot doré / néon).
 - **13 améliorations permanentes** (jusqu'à 10 niveaux, coûts croissants), en 4 catégories :
@@ -148,12 +148,13 @@ npm test
     en instances pour rester fluide sur mobile).
   - `skins.js` : skins Classique, Dragon et Robot. Dragon et Robot utilisent les modèles Tripo
     de `public/models/` (tête découpée au niveau de la bouche pour pouvoir l'ouvrir, morceau de
-    corps répété, queue, ailes pour le dragon, jetpack à flammes pour le robot) ; le Classique
+    corps répété, ailes pour le dragon, jetpack à flammes pour le robot ; plus de queue séparée :
+    le corps de tous les skins s'affine en pointe jusqu'à 20 % de son rayon) ; le Classique
     est construit par le code. Voir
     `docs/atelier-skins.html` pour fabriquer de nouveaux modèles.
   - Skins procéduraux (dans `skins.js`, `procSkin`) : couleurs et motif du corps, yeux,
-    accessoires de tête, décorations le long du corps, queue. À remplacer un jour par des modèles
-    Tripo, comme le Dragon et le Robot. Les bots rôdeurs portent des skins au hasard.
+    accessoires de tête, décorations le long du corps. Abeille, Bonbon, Jungle, Magma, Squelette et
+    Galaxie ont désormais leurs modèles Tripo (tête, décoration, corps). Les bots rôdeurs portent des skins au hasard.
   - `models.js` : chargement des GLB et découpe des têtes (haut / mâchoire).
   - `audio.js` : sons et musique générés par le code (Web Audio API, aucun fichier audio) :
     bouchées, coupe, bonus, vagues, mort ; musique d'écran titre calme et musique de jeu rythmée.

@@ -54,7 +54,6 @@ export class World3D {
     this.batches = {};
     this.batchFor('classic', 0); // les autres lots sont créés à la première apparition du skin
     this.heads = new Map(); // id du serpent -> { key, group, upper, jaw, animate, open, ... }
-    this.tails = new Map(); // id du serpent -> { key, group } pour les skins qui ont une queue
     this.snakeFx = new Map(); // id du serpent -> effets des bonus (bouclier, aimant)
     this.pickups = new Map(); // id du bonus -> pastille 3D
     this.bulges = new Map(); // id du serpent -> instants où il a avalé quelque chose
@@ -320,7 +319,7 @@ export class World3D {
             sx = Math.min(1, room / (batch.front * r));
           }
           const t = k / (n - 1);
-          const taper = t > TAPER_FROM ? 1 - ((t - TAPER_FROM) / (1 - TAPER_FROM)) * TAPER : 1;
+          const taper = t > TAPER_FROM ? 1 - ((t - TAPER_FROM) / (1 - TAPER_FROM)) ** 1.4 * TAPER : 1; // (en pointe : pas de queue)
           let rr = r * taper;
           if (bulges) {
             for (const t0 of bulges) {
@@ -378,37 +377,6 @@ export class World3D {
         this.snakeFx.set(s.i, fx);
       }
       if (fx) fx.update(s, y0, now);
-
-      // Queue (skins qui en ont une)
-      const oldTail = this.tails.get(s.i);
-      if (oldTail && !batch.skin.tail) { this.scene.remove(oldTail.group); this.tails.delete(s.i); }
-      if (batch.skin.tail) {
-        let tail = this.tails.get(s.i);
-        if (tail && tail.key !== key) { this.scene.remove(tail.group); tail = null; }
-        if (!tail) {
-          const group = batch.skin.tail(s.v || 0);
-          if (group) {
-            outlineGroup(group, 0.06 / (batch.skin.tailScale || TAIL_SCALE)[1], 0);
-            tail = { key, group };
-            this.scene.add(group);
-            this.tails.set(s.i, tail);
-          }
-        }
-        if (tail) {
-          // Direction moyenne des derniers morceaux, pour que la queue suive la courbe
-          const lx = p[(n - 1) * 2], ly = p[(n - 1) * 2 + 1];
-          const back = Math.min(4, n - 1);
-          const yaw = Math.atan2(ly - p[(n - 1 - back) * 2 + 1], lx - p[(n - 1 - back) * 2]);
-          const end = 1 - TAPER, rr = r * end;
-          tail.group.visible = !blink;
-          // La base (creuse) est enfoncée dans le dernier morceau du corps, donc cachée
-          const inset = rr * 1.0;
-          tail.group.position.set(lx - Math.cos(yaw) * inset, y0 * end - rr * 0.12, ly - Math.sin(yaw) * inset);
-          tail.group.rotation.y = -yaw;
-          const ts = batch.skin.tailScale || TAIL_SCALE;
-          tail.group.scale.set(r * ts[0], r * ts[1], r * ts[2]);
-        }
-      }
     }
 
     for (const [id, head] of this.heads) {
@@ -416,9 +384,6 @@ export class World3D {
     }
     for (const [id, fx] of this.snakeFx) {
       if (!seen.has(id)) { this.scene.remove(fx.group); this.snakeFx.delete(id); }
-    }
-    for (const [id, tail] of this.tails) {
-      if (!seen.has(id)) { this.scene.remove(tail.group); this.tails.delete(id); }
     }
     for (const id in this.batches) {
       const b = this.batches[id];
@@ -602,12 +567,11 @@ export class World3D {
 }
 
 const WHITE = new Color(0xffffff);
-const TAPER_FROM = 0.5; // le corps commence à s'amincir à mi-longueur
-const TAPER = 0.5; // jusqu'à 50 % du rayon au bout, en douceur
+const TAPER_FROM = 0.5; // le corps commence à s'amincir à mi-longueur…
+const TAPER = 0.8; // … jusqu'à 20 % du rayon au bout : il finit en pointe (plus de queue séparée)
 // Taille de la queue, en rayons du serpent : longueur, hauteur, largeur.
 // Sa base (creuse) doit tenir dans le dernier morceau du corps, qui est large et plat :
 // on élargit donc la queue sur les côtés pour qu'elle prolonge la forme du corps.
-const TAIL_SCALE = [3.2, 1.75, 2.9];
 const BITE_PITCH = 0.45; // inclinaison de la tête (radians) bouche grande ouverte
 const BITE_LIFT = 0.42; // et léger soulèvement, en fraction du rayon
 const BULGE_MS = 55; // temps pour que la bosse avance d'un segment

@@ -230,7 +230,6 @@ const DRAGON_GLB = {
   scale: 3.0,
 };
 const DRAGON_BODY_GLB = { url: 'models/dragon-body.glb', scale: 2.15, stretch: 1.45 };
-const DRAGON_TAIL_GLB = { url: 'models/dragon-tail.glb' };
 // Ailes : la paire est dans le plan XY (envergure en X, hauteur en Y), face vers +Z.
 const DRAGON_WINGS_GLB = { url: 'models/dragon-wings.glb', root: { x: 0.03, y: 0.42 }, scale: 4.2 };
 
@@ -484,7 +483,6 @@ function bandMaterial(mat, light = false) {
   mat.customProgramCacheKey = () => (light ? 'toon-rim-band-light' : 'toon-rim-band-dark');
   return mat;
 }
-const BEE_TAIL_GLB = { url: 'models/bee-tail.glb' };
 const BEE_WINGS_GLB = {
   url: 'models/bee-wings.glb', root: { x: 0.02, y: 0.3 }, scale: 2.4, at: [-0.9, 1.35],
   tilt: 1.15, speed: [0.05, 0.07], amp: [0.12, 0.3],
@@ -533,7 +531,6 @@ const CANDY_BOW_GLB = { url: 'models/candy-bow.glb', scale: 2.3, at: [-1.05, 1.1
 // Corps : coussin de bonbon rose à spirales blanches (debout, comme l'abeille).
 // Queue : sucre d'orge rayé qui se recourbe, base côté -X, petite boule au bout.
 const CANDY_BODY_GLB = { url: 'models/candy-body.glb', scale: 2.15, stretch: 1.55 };
-const CANDY_TAIL_GLB = { url: 'models/candy-tail.glb' };
 
 // ---------- Jungle Tripo ----------
 // Tête : face vers +Z, hauteur 0 → 1 (feuilles sur le crâne), bouche vers y ≈ 0,2 à l'avant.
@@ -547,7 +544,6 @@ const JUNGLE_GLB = {
 };
 const JUNGLE_COLLAR_GLB = { url: 'models/jungle-wings.glb', scale: 2.1, at: [-1.05, 0.35], lean: -1.05, sway: 0.05 };
 const JUNGLE_BODY_GLB = { url: 'models/jungle-body.glb', scale: 2.1, stretch: 1.6 };
-const JUNGLE_TAIL_GLB = { url: 'models/jungle-tail.glb' };
 
 // ---------- Magma Tripo ----------
 // Tête : roche à fissures de lave, face vers +Z, bouche vers y ≈ 0,17 à l'avant, flammes sur le crâne.
@@ -561,7 +557,6 @@ const LAVA_GLB = {
 };
 const LAVA_CREST_GLB = { url: 'models/lava-wings.glb', scale: 1.7, at: [-0.95, 1.05], lean: -0.55, sway: 0.08 };
 const LAVA_BODY_GLB = { url: 'models/lava-body.glb', scale: 2.1, stretch: 1.55 };
-const LAVA_TAIL_GLB = { url: 'models/lava-tail.glb' };
 
 // ---------- Squelette Tripo ----------
 // Tête : crâne aux yeux rouges, face vers +Z, bouche vers y ≈ 0,17 à l'avant.
@@ -573,7 +568,19 @@ const SKELETON_GLB = {
   scale: 2.7,
 };
 const SKELETON_BODY_GLB = { url: 'models/skeleton-body.glb', scale: 2.1, stretch: 1.6 };
-const SKELETON_TAIL_GLB = { url: 'models/skeleton-tail.glb' };
+
+// ---------- Galaxie Tripo ----------
+// Tête : face vers +Z, nébuleuse et étoiles, bouche vers y ≈ 0,18 à l'avant.
+// Anneau (« ailes » dans Tripo) : halo incliné qui tourne lentement autour de la tête. Corps : galet étoilé.
+// Pas de queue : le corps s'affine en pointe.
+const GALAXY_GLB = {
+  url: 'models/galaxy-head.glb',
+  cut: { y0: 0.18, z0: 0.5, slope: 0.1 },
+  hinge: { y: 0.22, z: -0.2 },
+  scale: 2.7,
+};
+const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 2.3, at: [-0.15, 1.15], lean: -0.55, sway: 0.04, spin: 0.0008 };
+const GALAXY_BODY_GLB = { url: 'models/galaxy-body.glb', scale: 2.1, stretch: 1.55 };
 
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
 function prepareBow(gltf, glow = false) {
@@ -609,6 +616,7 @@ function modelDecoHead(M, CFG, B, BCFG) {
       const k = s.b ? 0.02 : 0.006;
       pivot.rotation.x = BCFG.sway * Math.sin(now * k);
       pivot.position.y = BCFG.at[1] + 0.05 * Math.sin(now * k * 1.7);
+      if (BCFG.spin) pivot.rotation.y = now * BCFG.spin * (s.b ? 3 : 1); // l'anneau tourne autour de la tête
     };
   }
   return {
@@ -626,14 +634,12 @@ export async function loadModels() {
   const jobs = [
     [DRAGON_GLB.url, (g) => { dragon.model = prepareHead(g, DRAGON_GLB.cut); }],
     [DRAGON_BODY_GLB.url, (g) => { dragon.body = prepareSegment(g, DRAGON_BODY_GLB.scale, DRAGON_BODY_GLB.stretch); dragon.bodyModel = true; }],
-    [DRAGON_TAIL_GLB.url, (g) => { dragon.tailModel = prepareTail(g); }],
     [DRAGON_WINGS_GLB.url, (g) => { dragon.wingsModel = prepareWings(g); }],
     [ROBOT_GLB.head.url, (g) => { robot.model = prepareHead(g, ROBOT_GLB.head.cut); }],
     [ROBOT_GLB.body.url, (g) => {
       robot.body = prepareSegment(g, ROBOT_GLB.body.scale, ROBOT_GLB.body.stretch, 'x');
       robot.bodyModel = true;
     }],
-    [ROBOT_GLB.tail.url, (g) => { robot.tailModel = prepareTail(g, true); }],
     [ROBOT_GLB.pack.url, (g) => { robot.packModel = prepareJetpack(g); }],
     [BEE_GLB.url, (g) => { PROC.bee.model = prepareHead(g, BEE_GLB.cut); }],
     [BEE_BODY_GLB.url, (g) => {
@@ -641,7 +647,6 @@ export async function loadModels() {
       bandMaterial(PROC.bee.body.material);
       PROC.bee.bodyModel = true;
     }],
-    [BEE_TAIL_GLB.url, (g) => { PROC.bee.tailModel = prepareTail(g); }],
     [BEE_WINGS_GLB.url, (g) => { PROC.bee.wingsModel = prepareWings(g, true); }],
     [CANDY_GLB.url, (g) => { PROC.candy.model = prepareHead(g, CANDY_GLB.cut); }],
     [CANDY_BOW_GLB.url, (g) => { PROC.candy.bowModel = prepareBow(g); }],
@@ -650,7 +655,6 @@ export async function loadModels() {
       bandMaterial(PROC.candy.body.material, true);
       PROC.candy.bodyModel = true;
     }],
-    [CANDY_TAIL_GLB.url, (g) => { PROC.candy.tailModel = prepareTail(g); }],
     [JUNGLE_GLB.url, (g) => { PROC.jungle.model = prepareHead(g, JUNGLE_GLB.cut); }],
     [JUNGLE_COLLAR_GLB.url, (g) => { PROC.jungle.collarModel = prepareBow(g); }],
     [JUNGLE_BODY_GLB.url, (g) => {
@@ -659,20 +663,23 @@ export async function loadModels() {
       PROC.jungle.leafExtra = { ...leaf, every: 4, until: 0.85, y: 0, scale: [1, 1, 1] };
       PROC.jungle.bodyModel = true;
     }],
-    [JUNGLE_TAIL_GLB.url, (g) => { PROC.jungle.tailModel = prepareTail(g); }],
     [LAVA_GLB.url, (g) => { PROC.lava.model = prepareHead(g, LAVA_GLB.cut); }],
     [LAVA_CREST_GLB.url, (g) => { PROC.lava.crestModel = prepareBow(g, true); }],
     [LAVA_BODY_GLB.url, (g) => {
       PROC.lava.body = prepareSegment(g, LAVA_BODY_GLB.scale, LAVA_BODY_GLB.stretch);
       PROC.lava.bodyModel = true;
     }],
-    [LAVA_TAIL_GLB.url, (g) => { PROC.lava.tailModel = prepareTail(g, -Math.PI / 2); }],
     [SKELETON_GLB.url, (g) => { PROC.skeleton.model = prepareHead(g, SKELETON_GLB.cut); }],
     [SKELETON_BODY_GLB.url, (g) => {
       PROC.skeleton.body = prepareSegment(g, SKELETON_BODY_GLB.scale, SKELETON_BODY_GLB.stretch);
       PROC.skeleton.bodyModel = true;
     }],
-    [SKELETON_TAIL_GLB.url, (g) => { PROC.skeleton.tailModel = prepareTail(g); }],
+    [GALAXY_GLB.url, (g) => { PROC.galaxy.model = prepareHead(g, GALAXY_GLB.cut); }],
+    [GALAXY_RING_GLB.url, (g) => { PROC.galaxy.ringModel = prepareBow(g, true); }],
+    [GALAXY_BODY_GLB.url, (g) => {
+      PROC.galaxy.body = prepareSegment(g, GALAXY_BODY_GLB.scale, GALAXY_BODY_GLB.stretch);
+      PROC.galaxy.bodyModel = true;
+    }],
   ];
   await Promise.all(jobs.map(async ([url, use]) => {
     try { use(await loadGLB(url)); } catch (e) { console.warn('Modèle 3D indisponible :', url, e.message); }
@@ -684,6 +691,7 @@ export async function loadModels() {
   PROC.jungle.version = (PROC.jungle.version || 0) + 1;
   PROC.lava.version = (PROC.lava.version || 0) + 1;
   PROC.skeleton.version = (PROC.skeleton.version || 0) + 1;
+  PROC.galaxy.version = (PROC.galaxy.version || 0) + 1;
 }
 
 // ---------- Robot Tripo ----------
@@ -696,7 +704,6 @@ const ROBOT_GLB = {
     hinge: { y: 0.33, z: -0.22 },
   },
   body: { url: 'models/robot-body.glb', scale: 2.15, stretch: 1.35 },
-  tail: { url: 'models/robot-tail.glb' },
   pack: { url: 'models/robot-jetpack.glb', scale: 2.3, nozzles: [[-0.27, 0.16, 0.3], [0.27, 0.16, 0.3]] },
 };
 
@@ -1237,6 +1244,16 @@ const PROC = {
     g.add(m);
     return g;
   };
+}
+
+// Galaxie : tête, anneau et corps modèles (Tripo) ; pas de queue, le corps finit en pointe
+{
+  const gx = PROC.galaxy;
+  const procHead = gx.head, procColor = gx.bodyColor, procExtras = gx.extras;
+  gx.model = null;
+  gx.head = (h, bot, v) => (gx.model ? modelDecoHead(gx.model, GALAXY_GLB, gx.ringModel, GALAXY_RING_GLB) : procHead(h, bot, v));
+  gx.bodyColor = (h, bot, i, out, v) => (gx.bodyModel ? out.setScalar(i % 2 ? 0.9 : 1) : procColor(h, bot, i, out, v));
+  Object.defineProperty(gx, 'extras', { get: () => (gx.bodyModel ? [] : procExtras) }); // les étoiles du modèle suffisent
 }
 
 // Abeille : la tête modèle (Tripo) remplace la tête construite par le code dès qu'elle est chargée
