@@ -13,6 +13,11 @@ Les joueurs humains forment une équipe et affrontent des **manches de serpents 
     au style de son skin.
   La longueur de chaque serpent est affichée au-dessus de lui : **vert** = plus petit que toi
   (mangeable), **rouge** = aussi long ou plus (danger).
+- **Sprint** (Espace ou bouton éclair) : gratuit, 0,8 s plus vite que le Turbo avec un coup
+  d'accélérateur au départ, rechargé en 3,5 s. Lignes de vitesse et léger recul de la caméra.
+- **Séries** : manger plusieurs serpents à moins de 5 s d'intervalle annonce DOUBLE, TRIPLE,
+  QUADRUPLE, CARNAGE… avec un bonus de longueur qui grimpe et des pièces dès le TRIPLE. Chaque
+  bouchée ou coupe donne un petit arrêt sur image, un flash et une secousse.
 - Les **coéquipiers se traversent** : pas de tir allié.
 - Un serpent mangé laisse un peu de nourriture ; un serpent écrasé contre la bordure en laisse
   beaucoup. Chaque ennemi mangé rapporte des points à l'équipe.

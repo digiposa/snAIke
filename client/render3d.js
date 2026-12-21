@@ -308,13 +308,16 @@ export class World3D {
       if (!blink) {
         for (let k = 1; k < n; k++) {
           if (cnt.body >= batch.body.instanceMatrix.count) break;
-          let x = p[k * 2], z = p[k * 2 + 1];
+          const x = p[k * 2], z = p[k * 2 + 1];
           const yaw = Math.atan2(p[k * 2 - 1] - z, p[k * 2 - 2] - x);
           // Corps en modèle 3D (morceaux allongés) : les premiers morceaux dépasseraient devant la charnière
-          // de la mâchoire et se verraient dans la bouche ouverte. On les recule juste derrière (jamais de trou).
+          // de la mâchoire et se verraient dans la bouche ouverte. Ils restent à leur place mais sont
+          // raccourcis vers l'avant juste ce qu'il faut (ceux qui sont déjà dans la tête ne se dessinent pas).
+          let sx = 1;
           if (batch.skin.bodyModel && k < 12) {
-            const dx = x - p[0], dz = z - p[1], d = Math.hypot(dx, dz), lim = (batch.front + 0.55) * r;
-            if (d < lim && d > 1e-6) { x = p[0] + (dx / d) * lim; z = p[1] + (dz / d) * lim; }
+            const room = Math.hypot(x - p[0], z - p[1]) - 0.55 * r; // place libre derrière la charnière
+            if (room < 0.15 * r) continue;
+            sx = Math.min(1, room / (batch.front * r));
           }
           const t = k / (n - 1);
           const taper = t > TAPER_FROM ? 1 - ((t - TAPER_FROM) / (1 - TAPER_FROM)) * TAPER : 1;
@@ -327,7 +330,7 @@ export class World3D {
           }
           q.setFromAxisAngle(UP, -yaw);
           pos.set(x, y0 * taper + (r - rr) * 0.1, z);
-          sc.set(rr, rr, rr);
+          sc.set(rr * sx, rr, rr); // (sx : morceau raccourci vers l'avant, près de la tête)
           m.compose(pos, q, sc);
           batch.body.setMatrixAt(cnt.body, m);
           batch.skin.bodyColor(s.h, bot, k, col, s.v);

@@ -994,19 +994,21 @@ test('chapitres : le premier niveau du Désert se débloque en battant la Reine 
   assert.ok(ADV.levelUnlocked({ d6: 2 }, 'i1'));
 });
 
-test('sprint du joueur : vitesse du Turbo pendant 1 s, gratuit, puis recharge', () => {
+test('sprint du joueur : coup d’accélérateur puis grande vitesse, gratuit, puis recharge', () => {
   const g = calm(150);
   const a = g.addPlayer('A');
   const s = g.snakes.get(a.snakeId);
   const m = s.mass;
   assert.ok(g.sprint(a.id));
   g.moveSnake(s, DT);
-  assert.ok(s.boosting && Math.abs(g.speedOf(s) - C.BOOST_SPEED) < 1e-9, 'vitesse du Turbo');
+  assert.ok(s.boosting && Math.abs(g.speedOf(s) - C.SPRINT_SPEED * C.SPRINT_KICK) < 1e-9, 'coup d’accélérateur au départ');
+  g.time += C.SPRINT_KICK_T + 0.01;
+  assert.ok(Math.abs(g.speedOf(s) - C.SPRINT_SPEED) < 1e-9 && C.SPRINT_SPEED > C.BOOST_SPEED, 'puis plus vite que le Turbo');
   assert.strictEqual(s.mass, m, 'ne coûte pas de longueur');
   assert.ok(!g.sprint(a.id), 'pas de deuxième sprint tout de suite');
-  g.time += C.SPRINT_DUR + 0.01; g.moveSnake(s, DT);
+  g.time += C.SPRINT_DUR; g.moveSnake(s, DT);
   assert.ok(!s.boosting, 'le sprint se termine');
-  g.time += C.SPRINT_CD; assert.ok(g.sprint(a.id), 'rechargé');
+  g.time += C.SPRINT_CD - C.SPRINT_DUR; assert.ok(g.sprint(a.id), 'rechargé');
   assert.ok(g.snapshotFor(a.id, []).me.sr > 0, 'la recharge est envoyée au client');
 });
 
@@ -1247,4 +1249,23 @@ test('Aventure à plusieurs : les objectifs d’équipe grandissent avec le nomb
   g.adv.eats = 13; g.step(DT);
   assert.strictEqual(g.phase, 'over');
   assert.strictEqual(g.modeState().adv[3], 13, 'la barre affiche le bon objectif');
+});
+
+test('séries : DOUBLE, TRIPLE… donnent un bonus de longueur qui grimpe et des pièces', () => {
+  const g = calm(179);
+  const a = g.addPlayer('A');
+  const s = g.snakes.get(a.snakeId);
+  const prey = { mass: 100 };
+  s.mass = 500;
+  g.streak(s, prey);
+  assert.ok(!g.takeEvents().some((e) => e.k === 'streak'), 'un seul serpent : pas de série');
+  const m1 = s.mass; g.streak(s, prey);
+  const ev2 = g.takeEvents().find((e) => e.k === 'streak');
+  assert.ok(ev2 && ev2.n === 2 && ev2.c === 0 && s.mass > m1, 'DOUBLE : un peu de longueur en plus');
+  const m2 = s.mass; g.streak(s, prey);
+  const ev3 = g.takeEvents().find((e) => e.k === 'streak');
+  assert.ok(ev3.n === 3 && ev3.c === 1 && s.mass - m2 > m2 - m1 - 1e-9, 'TRIPLE : plus de longueur, et une pièce');
+  assert.strictEqual(a.stats.coins, 1);
+  g.time += C.STREAK_WINDOW + 0.1; g.streak(s, prey);
+  assert.ok(!g.takeEvents().some((e) => e.k === 'streak'), 'trop tard : la série repart de zéro');
 });

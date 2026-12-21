@@ -1225,7 +1225,8 @@ const PROC = {
   const procHead = sk.head, procTail = sk.tail, procColor = sk.bodyColor, procExtras = sk.extras, procScale = sk.tailScale;
   sk.model = null;
   sk.head = (h, bot, v) => (sk.model ? modelDecoHead(sk.model, SKELETON_GLB, null, null) : procHead(h, bot, v));
-  sk.bodyColor = (h, bot, i, out, v) => (sk.bodyModel ? out.setScalar(i % 2 ? 0.92 : 1) : procColor(h, bot, i, out, v));
+  // (le corps est plus éclairé que le crâne : on l'assombrit un peu pour qu'ils aient le même ton d'os)
+  sk.bodyColor = (h, bot, i, out, v) => (sk.bodyModel ? out.setRGB(i % 2 ? 0.7 : 0.76, i % 2 ? 0.68 : 0.74, i % 2 ? 0.64 : 0.7) : procColor(h, bot, i, out, v));
   Object.defineProperty(sk, 'extras', { get: () => (sk.bodyModel ? [] : procExtras) }); // les côtes du modèle suffisent
   Object.defineProperty(sk, 'tailScale', { get: () => (sk.tailModel ? [3.6, 3.2, 3.2] : procScale) });
   sk.tail = (...a) => {

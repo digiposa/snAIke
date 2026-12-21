@@ -1246,3 +1246,7 @@ body.hasObj #feed { top: calc(70px + var(--safe-t)); }
   .sprintBtn { bottom: calc(124px + var(--safe-b)); }
 }
 body.inLobby .sprintBtn { display: none; }
+
+/* Flash blanc d'un coup réussi (hit-stop) */
+#hitFlash { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(255,255,255,.0) 30%, rgba(255,255,255,.9) 100%); }

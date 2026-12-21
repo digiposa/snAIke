@@ -1256,6 +1256,16 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
   }
   // Secousse de la caméra et petit « zoom choc »
   const fx = { shake: 0, punch: 0 };
+  // Micro-arrêt sur image (« hit-stop ») et flash blanc quand on mange ou coupe un serpent
+  let hitStopUntil = 0;
+  function hitStop(ms, flash = 0.35) {
+    if (reduceMotion) return;
+    hitStopUntil = Math.max(hitStopUntil, performance.now() + ms);
+    const el = $('hitFlash');
+    el.style.transition = 'none'; el.style.opacity = String(flash);
+    requestAnimationFrame(() => { el.style.transition = 'opacity .28s ease-out'; el.style.opacity = '0'; });
+  }
+  const STREAK_NAMES = ['', '', 'DOUBLE !', 'TRIPLE !', 'QUADRUPLE !', 'CARNAGE !'];
   function impact(shake, punch) {
     if (reduceMotion) return;
     fx.shake = Math.max(fx.shake, shake);
@@ -1284,12 +1294,22 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         const eat = e.t === 'eat';
         addPop(e.x, e.y, eat ? 'MIAM !' : 'COUPÉ !', eat ? '#ffc23d' : '#5ff0b5', eat ? 40 : 34);
         addPop(e.x, e.y, `+${fmt(e.g)}`, '#ffffff', 24, 140);
-        impact(eat ? 16 : 9, eat ? 0.07 : 0.035);
+        impact(eat ? 18 : 10, eat ? 0.08 : 0.04);
+        hitStop(eat ? 65 : 40, eat ? 0.3 : 0.18);
         if (e.c >= 2) { showCombo(e.c); sound.play('combo', { level: e.c }); }
       }
       if (e.k === 'pu' && e.p === myPid && POWERUP_INFO[e.t]) {
         sound.play(POWERUP_INFO[e.t].sound);
         if (e.t === 4) impact(12, 0.06); // Dash : ça décoiffe
+      }
+      if (e.k === 'streak' && e.p === myPid) { // série de serpents mangés
+        const name = STREAK_NAMES[e.n] || `INARRÊTABLE ×${e.n}`;
+        addPop(e.x, e.y, name, e.n >= 5 ? '#ff4d5e' : e.n >= 3 ? '#ff8c1a' : '#ffc23d', 44 + Math.min(4, e.n) * 6, 80);
+        if (e.c) addPop(e.x, e.y, `+${e.c} pièce${e.c > 1 ? 's' : ''}`, '#ffc23d', 24, 260);
+        impact(14 + e.n * 4, 0.06 + e.n * 0.015);
+        hitStop(90, 0.4);
+        burst(e.x, e.y, 45, 30 + e.n * 10);
+        sound.play('combo', { level: e.n + 3 });
       }
       if (e.k === 'coin' && e.p === myPid) {
         sound.play('coin');
@@ -1864,7 +1884,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     const age = Math.min(0.35, Math.max(0, (now - offset - L.tm + net.rtt) / 1000));
     const r = sl.r, sp = Math.min(r, SIM.R_SOFT) * 0.84; // les points envoyés sont espacés de 2 segments
     let speed = sl.sp || (sl.b ? SIM.BOOST_SPEED : SIM.BASE_SPEED); // vitesse réelle (Dash, Frénésie…)
-    if (performance.now() < sprintLocal) speed = Math.max(speed, SIM.BOOST_SPEED); // sprint demandé : on n'attend pas le serveur
+    if (performance.now() < sprintLocal) speed = Math.max(speed, SIM.SPRINT_SPEED); // sprint demandé : on n'attend pas le serveur
     const turn = turnRateFor(r) * (sl.tm || 1); // (glace : on tourne moins vite)
     const p = sl.p.slice();
     let a = sl.a;
@@ -2116,8 +2136,31 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     ctx.restore();
   }
 
+  let rush = 0; // 0 → 1 : à quel point je fonce (sprint, Turbo, Dash)
+  const speedLines = Array.from({ length: 22 }, () => ({ a: Math.random() * Math.PI * 2, d: Math.random(), w: 1 + Math.random() * 2 }));
+  // Lignes de vitesse au bord de l'écran quand je fonce
+  function drawSpeedLines(dt, ang) {
+    if (rush < 0.05 || reduceMotion) return;
+    const cx = W / 2, cy = H / 2, R = Math.hypot(W, H) / 2;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const l of speedLines) {
+      l.d += dt * 2.4;
+      if (l.d > 1) { l.d -= 1; l.a = ang + Math.PI + (Math.random() - 0.5) * 2.6; l.w = 1 + Math.random() * 2; } // surtout derrière
+      const r0 = R * (0.55 + 0.45 * l.d), r1 = r0 + R * 0.12;
+      ctx.strokeStyle = `rgba(255,255,255,${0.22 * rush * (1 - l.d)})`;
+      ctx.lineWidth = l.w;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(l.a) * r0, cy + Math.sin(l.a) * r0);
+      ctx.lineTo(cx + Math.cos(l.a) * r1, cy + Math.sin(l.a) * r1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function frame(now) {
     requestAnimationFrame(frame);
+    if (now < hitStopUntil) return; // micro-arrêt : l'image reste figée un instant (le jeu, lui, continue)
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
     lastFrame = now;
     countFps(now);
@@ -2139,10 +2182,11 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         mine = me;
       }
       if (mine) {
-        // La caméra regarde un peu devant le serpent
-        const lead = 70;
+        // La caméra regarde devant le serpent (encore plus loin quand il fonce), et suit vite
+        rush += ((mine.b || mine.f & 16 ? 1 : 0) - rush) * Math.min(1, dt * (mine.b ? 8 : 3));
+        const lead = 90 + 80 * rush;
         const tx = mine.p[0] + Math.cos(mine.a) * lead, ty = mine.p[1] + Math.sin(mine.a) * lead;
-        const k = Math.min(1, dt * 6);
+        const k = Math.min(1, dt * 9);
         cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
       } else {
         cam.x += (st.cam[0] - cam.x) * Math.min(1, dt * 4);
@@ -2164,7 +2208,9 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     if (st) zoomNow += (ZOOMS[settings.zoom] - zoomNow) * Math.min(1, dt * 6); // transition douce
     fx.shake *= Math.exp(-dt * 9); fx.punch *= Math.exp(-dt * 8);
     const sx = (Math.random() * 2 - 1) * fx.shake, sy = (Math.random() * 2 - 1) * fx.shake;
-    world.setView(cam.x + sx, cam.y + sy, (st ? cam.zoom * GAME_ZOOM * zoomNow : cam.zoom) * (1 + fx.punch));
+    if (!mine) rush *= Math.exp(-dt * 4);
+    // (en sprint, la caméra recule un peu : sensation de vitesse)
+    world.setView(cam.x + sx, cam.y + sy, (st ? cam.zoom * GAME_ZOOM * zoomNow * (1 - 0.09 * rush) : cam.zoom) * (1 + fx.punch));
     updateInput();
 
     // Géant : le serpent est dessiné 30 % plus gros
@@ -2197,6 +2243,10 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     // Calque 2D
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    if (mine && rush > 0.05) { // direction de la marche, à l'écran
+      const h0 = world.project(mine.p[0], mine.p[1], 0), h1 = world.project(mine.p[0] + Math.cos(mine.a) * 60, mine.p[1] + Math.sin(mine.a) * 60, 0);
+      drawSpeedLines(dt, Math.atan2(h1.y - h0.y, h1.x - h0.x));
+    }
     ctx.textAlign = 'center';
     let myLen = 0;
     if (st) {

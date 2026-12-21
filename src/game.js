@@ -6,10 +6,10 @@
 const C = Object.freeze({
   WORLD_R: 2400,
   TICK_HZ: 30,
-  FOOD_TARGET: 800,
+  FOOD_TARGET: 1100, // beaucoup à manger : il se passe toujours quelque chose près de soi
   FOOD_MAX: 2200,
-  BASE_SPEED: 185,
-  BOOST_SPEED: 340,
+  BASE_SPEED: 220,
+  BOOST_SPEED: 390,
   TURN_RATE: 20, // rad/s pour les joueurs : demi-tour en ~0,15 s, quelle que soit la taille
   BOT_TURN_RATE: 6.0, // rad/s pour un petit bot (voir turnRateFor) : moins agiles que les joueurs
   START_MASS: 18,
@@ -33,7 +33,7 @@ const C = Object.freeze({
   WAVE_BREAK: 6,
   GAMEOVER_DELAY: 8,
   MAX_BOTS: 30,
-  AMBIENT_BOTS: 12, // bots « rôdeurs » toujours présents (ne comptent pas pour finir une vague)
+  AMBIENT_BOTS: 16, // bots « rôdeurs » toujours présents (ne comptent pas pour finir une vague)
   AMBIENT_EVERY: 1.5, // secondes entre deux apparitions de rôdeur
   BOT_CAP: 55, // taille « visée » d'un bot (hors Léviathan) en vague 0…
   BOT_CAP_WAVE: 18, // … + tant par vague. Au-delà, chaque bouchée le fait de moins en moins grandir
@@ -62,13 +62,17 @@ const C = Object.freeze({
   POWERUP_PICK: 26, // distance de ramassage en plus du rayon de la tête
   MAGNET_R: 320, // rayon d'attraction de l'aimant
   MAGNET_PULL: 460, // vitesse de la nourriture attirée
-  DASH_SPEED: 600, // Dash : bond en avant
+  DASH_SPEED: 680, // Dash : bond en avant
   // Sprints : celui des bots est annoncé (élan) puis plus rare ; celui du joueur se recharge
-  BOT_SPRINT_SPEED: 300,
+  BOT_SPRINT_SPEED: 345,
   BOT_WINDUP: 0.45, // secondes d'élan (le bot ralentit et s'entoure d'un éclair rouge) avant de foncer
   BOT_SPRINT_CD: 3.5, // récupération entre deux sprints (+ jusqu'à 1 s au hasard)
-  SPRINT_DUR: 1, // sprint du joueur : durée…
-  SPRINT_CD: 6, // … et recharge (vitesse du Turbo, gratuit)
+  SPRINT_DUR: 0.8, // sprint du joueur : durée…
+  SPRINT_CD: 3.5, // … et recharge (gratuit)
+  SPRINT_SPEED: 440, // plus vite que le Turbo…
+  SPRINT_KICK: 1.3, // … avec un coup d'accélérateur au départ (×1,3 pendant SPRINT_KICK_T s)
+  SPRINT_KICK_T: 0.18,
+  STREAK_WINDOW: 5, // série : serpents mangés à moins de 5 s d'intervalle (DOUBLE, TRIPLE…)
   // Événements pendant la partie
   EVENT_FIRST: 40, // secondes avant le premier événement (+ jusqu'à 20 au hasard)
   EVENT_EVERY: 55, // puis un toutes les 55 à 85 s
@@ -526,7 +530,7 @@ class Game {
       return;
     }
     const r = () => this.rng();
-    const preys = Math.min(18, Math.round((6 + n) * k));
+    const preys = Math.min(22, Math.round((9 + n) * k));
     const rivals = Math.min(8, Math.round((1 + n / 3) * k));
     const champs = (n <= 3 ? 1 : n <= 7 ? 2 : 3) + (np > 2 ? 1 : 0);
     for (let i = 0; i < preys; i++) this.spawnBot(Cn * (0.15 + r() * 0.25), 0.1).roundBot = true;
@@ -707,6 +711,21 @@ class Game {
     const gain = Math.floor(base * pl.combo);
     this.score += gain;
     this.events.push({ k: 'hit', p: pl.id, t: kind, c: pl.combo, g: gain, x: Math.round(x), y: Math.round(y) });
+  }
+
+  // Série : plusieurs serpents mangés d'affilée. DOUBLE, TRIPLE… : un bonus de longueur qui grimpe
+  // (+15 % de la proie par cran) et des pièces dès le TRIPLE (une par cran, 4 au plus)
+  streak(snake, prey) {
+    const pl = this.players.get(snake.playerId);
+    if (!pl) return;
+    pl.streak = this.time < (pl.streakUntil || 0) ? pl.streak + 1 : 1;
+    pl.streakUntil = this.time + C.STREAK_WINDOW;
+    const n = pl.streak;
+    if (n < 2) return;
+    snake.mass += prey.mass * C.EAT_GAIN * 0.15 * Math.min(5, n - 1) * this.growth(snake);
+    const coins = n >= 3 ? Math.min(4, n - 2) : 0;
+    pl.stats.coins += coins;
+    this.events.push({ k: 'streak', p: pl.id, n, c: coins, x: Math.round(snake.head.x), y: Math.round(snake.head.y) });
   }
 
   // Statistiques accumulées depuis le dernier crédit, sans les remettre à zéro (sauvegarde en cours de partie)
@@ -1424,7 +1443,9 @@ class Game {
   // Vitesse : Dash > accélération (Turbo, bots) > normale ; la Frénésie accélère tout le monde
   speedOf(s) {
     const t = this.time;
+    const sprinting = !s.isBot && s.sprintUntil > t;
     let v = s.has(FX.DASH, t) ? C.DASH_SPEED
+      : sprinting ? Math.max(C.SPRINT_SPEED, C.BOOST_SPEED * (1 + s.turboUp)) * (t < s.sprintUntil - C.SPRINT_DUR + C.SPRINT_KICK_T ? C.SPRINT_KICK : 1)
       : s.boosting ? (s.isBot && !s.has(FX.SPEED, t) ? C.BOT_SPRINT_SPEED : C.BOOST_SPEED * (1 + s.turboUp))
       : C.BASE_SPEED;
     if (s.sprintAt && t < s.sprintAt) v *= 0.55; // bot qui prend son élan
@@ -1591,6 +1612,7 @@ class Game {
       if (big.playerId) this.eatRewards(big, small);
       if (this.adv && big.playerId && enemy(small)) this.adv.eats++; // Aventure : serpents mangés
       big.mass += small.mass * C.EAT_GAIN * this.growth(big);
+      if (big.playerId) this.streak(big, small);
       this.stat(big, 'eats');
       this.hit(big, 'eat', 20 + Math.floor(small.mass / 2), small.head.x, small.head.y);
     }
