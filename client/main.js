@@ -341,7 +341,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         ? '<button type="button" class="btn secondary" disabled>Max</button>'
         : `<button type="button" class="btn primary" data-up="${u.id}"${coins < cost ? ' disabled' : ''}>${coinIcon}${cost}</button>`;
       const now = lvl ? u.fmt(total(lvl)) : 'Pas encore';
-      const next = lvl < u.max ? ` <span class="next">→ ${u.fmt(total(lvl + 1))}</span>` : '';
+      const next = lvl < u.max ? ` <span class="next"><svg aria-hidden="true"><use href="#i-next"/></svg>${u.fmt(total(lvl + 1))}</span>` : '';
       const head = u.cat !== cat ? `<h3 class="upCat">${(cat = u.cat)}</h3>` : '';
       return `${head}<div class="up${lvl >= u.max ? ' maxed' : ''}">
         <svg class="upIcon"><use href="#${u.icon}"/></svg>
@@ -1319,6 +1319,12 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         sound.play('hurt');
         impact(8, 0);
         $('objBar').classList.remove('hurt'); void $('objBar').offsetWidth; $('objBar').classList.add('hurt');
+      } else if (e.k === 'daze') {
+        burst(e.x, e.y, 45, 36);
+        addPop(e.x, e.y, 'ÉTOURDI !', '#ffc23d', 36);
+        sound.play('clear');
+      } else if (e.k === 'bonk') {
+        if (e.p === myPid) { addPop(e.x, e.y, 'BLINDÉ !', '#aab3c5', 28); impact(6, 0.04); feed("Son corps est blindé : attends qu'il soit étourdi après sa charge", 'bad'); }
       } else if (e.k === 'weak') {
         burst(e.x, e.y, 45, 50);
         sound.play('gulp');
@@ -1632,9 +1638,17 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
 
   // ---------- Modes coopératifs : objectif en haut de l'écran ----------
   let lastOver = null; // dernier événement de fin de partie (victoire ? raison ?)
+  // Barre du boss : sa vie, et ce qu'il faut faire maintenant
+  function bossText([hp, max, , name, open, charging]) {
+    const who = `${name || 'Titan'} ${hp}/${max}`;
+    if (open) return `${who} · ÉTOURDI ${open} s : fonce sur ses points faibles dorés !`;
+    if (charging) return `${who} · il va charger : écarte-toi !`;
+    return `${who} · esquive sa charge, puis frappe quand il est étourdi`;
+  }
+
   function updateObjective(t, me) {
     const md = t.md || {};
-    let text = '', k = -1, warn = false;
+    let text = '', k = -1, warn = false, go = false;
     if (md.adv) {
       const [, kind, prog, n] = md.adv;
       if (kind === 'length') { text = `Longueur : ${fmt(Math.min(prog, n))} / ${n}`; k = prog / n; }
@@ -1642,7 +1656,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       else if (kind === 'coins') { text = `Pièces : ${prog} / ${n}`; k = prog / n; }
       else if (kind === 'survive') { text = `Tiens bon : ${prog} / ${n} s`; k = prog / n; }
       else if (kind === 'egg' && md.egg) { text = `Œuf : ${md.egg[3]}/${md.egg[4]} · vague ${prog}/${n}`; k = md.egg[3] / md.egg[4]; warn = k < 0.35; }
-      else if (kind === 'boss' && md.raid) { text = `${md.raid[3]} : ${md.raid[0]}/${md.raid[1]}`; k = md.raid[0] / md.raid[1]; }
+      else if (kind === 'boss' && md.raid) { text = bossText(md.raid); k = md.raid[0] / md.raid[1]; go = !!md.raid[4]; warn = !!md.raid[5]; }
     } else if (t.mo === 'tether') {
       const l = (md.tl || []).find((x) => true);
       text = !l ? 'Attelage : il faut être au moins deux' : l[2] ? 'Lien actif : faites passer le rayon à travers les ennemis !' : 'Lien cassé : rapprochez-vous !';
@@ -1651,8 +1665,8 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       const [, , , hp, max] = md.egg;
       text = `Œuf de dragon : ${hp}/${max}`; k = hp / max; warn = k < 0.35;
     } else if (md.raid) {
-      const [hp, max, ph] = md.raid;
-      text = `${md.raid[3] || 'Titan'} : ${hp}/${max} · phase ${ph}`; k = hp / max;
+      const [hp, max] = md.raid;
+      text = bossText(md.raid); k = hp / max; go = !!md.raid[4]; warn = !!md.raid[5];
     } else if (md.rs) {
       const [saved, goal] = md.rs;
       text = `Bébés sauvés : ${saved}/${goal}`; k = saved / goal;
@@ -1666,6 +1680,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     if (!text || t.ph === 'lobby') { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     el.classList.toggle('warn', warn);
+    el.classList.toggle('go', go); // boss étourdi : c'est le moment
     el.classList.toggle('nobar', k < 0);
     if ($('objText').textContent !== text) $('objText').textContent = text;
     if (k >= 0) $('objFill').style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`;
@@ -2012,18 +2027,21 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         }
       }
     }
-    // Raid : points faibles dorés qui pulsent
+    // Boss : points faibles. Blindés (gris, cadenas) tant qu'il n'est pas étourdi ; ouverts (dorés, qui pulsent) ensuite
     if (md.wp) {
       const k = 1 + 0.18 * Math.sin(now / 140);
-      for (let i = 0; i < md.wp.length; i += 2) {
-        const ring = groundRing(md.wp[i], md.wp[i + 1], 60 * k, 30, 24);
+      for (let i = 0; i < md.wp.length; i += 3) {
+        const open = md.wp[i + 2];
+        const ring = groundRing(md.wp[i], md.wp[i + 1], open ? 64 * k : 46, 30, 24);
         if (!ring) continue;
-        ctx.fillStyle = 'rgba(255,194,61,.25)'; strokePts(ring); ctx.fill();
-        ctx.strokeStyle = '#ffc23d'; ctx.lineWidth = 4; strokePts(ring); ctx.stroke();
+        ctx.fillStyle = open ? 'rgba(255,194,61,.3)' : 'rgba(150,160,180,.18)'; strokePts(ring); ctx.fill();
+        ctx.strokeStyle = open ? '#ffc23d' : '#8a93a6'; ctx.lineWidth = open ? 5 : 3; strokePts(ring); ctx.stroke();
         const c = world.project(md.wp[i], md.wp[i + 1], 30);
-        ctx.font = '400 26px "Lilita One", system-ui, sans-serif';
-        ctx.fillStyle = '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5;
-        ctx.strokeText('!', c.x, c.y + 9); ctx.fillText('!', c.x, c.y + 9);
+        if (open) {
+          ctx.font = '400 26px "Lilita One", system-ui, sans-serif';
+          ctx.fillStyle = '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5;
+          ctx.strokeText('!', c.x, c.y + 9); ctx.fillText('!', c.x, c.y + 9);
+        } else drawLock(c.x, c.y);
       }
     }
     // Sauvetage : base au centre et cages
@@ -2048,10 +2066,13 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         for (let j = 0; j < 20; j += 2) { ctx.beginPath(); ctx.moveTo(base[j].x, base[j].y); ctx.lineTo(top[j].x, top[j].y); ctx.stroke(); }
         strokePts(top); ctx.stroke(); strokePts(base); ctx.stroke();
         const c = world.project(cg[i], cg[i + 1], 120);
-        ctx.font = '400 18px "Lilita One", system-ui, sans-serif';
-        ctx.fillStyle = '#ff9de2'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 4;
-        const txt = `${'●'.repeat(cg[i + 2])}${'○'.repeat(3 - cg[i + 2])}`;
-        ctx.strokeText(txt, c.x, c.y); ctx.fillText(txt, c.x, c.y);
+        for (let j = 0; j < 3; j++) { // bébés encore enfermés : pastilles pleines ; libérés : vides
+          const x = c.x + (j - 1) * 20, y = c.y - 6;
+          ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2);
+          ctx.lineWidth = 5; ctx.strokeStyle = '#05070f'; ctx.stroke();
+          ctx.lineWidth = 2.5; ctx.strokeStyle = '#ff9de2'; ctx.stroke();
+          if (j < cg[i + 2]) { ctx.fillStyle = '#ff9de2'; ctx.fill(); }
+        }
       }
     }
     ctx.restore();
@@ -2222,7 +2243,8 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     // Manches : flèches vers les champions hors champ (verte si on peut le manger, rouge sinon)
     if (st && mine && st.team.cp) {
       const cp = st.team.cp;
-      for (let i = 0; i < cp.length; i += 4) edgeArrow(cp[i], cp[i + 1], mine, cp[i + 3] ? '#ff4d5e' : cp[i + 2] < myLen ? '#5ff0b5' : '#ff4d5e', true);
+      const dazed = st.team.md && st.team.md.raid && st.team.md.raid[4]; // boss étourdi : flèche dorée, c'est le moment
+      for (let i = 0; i < cp.length; i += 4) edgeArrow(cp[i], cp[i + 1], mine, cp[i + 3] ? (dazed ? '#ffc23d' : '#ff4d5e') : cp[i + 2] < myLen ? '#5ff0b5' : '#ff4d5e', true);
     }
 
     // Barre du combo qui se vide
@@ -2302,6 +2324,18 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     if (crown) drawCrown(lx, ly - 22, 0.8);
   }
 
+  // Petit cadenas gris (point faible blindé)
+  function drawLock(x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.arc(0, -4, 5.5, Math.PI, 0); ctx.lineWidth = 6; ctx.strokeStyle = '#05070f'; ctx.stroke();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#aab3c5'; ctx.stroke();
+    ctx.beginPath(); ctx.rect(-8, -4, 16, 12); ctx.fillStyle = '#aab3c5'; ctx.lineWidth = 3; ctx.strokeStyle = '#05070f';
+    ctx.stroke(); ctx.fill();
+    ctx.restore();
+  }
+
   // Petite couronne dorée (champions)
   function drawCrown(x, y, k = 1) {
     ctx.save();
@@ -2339,7 +2373,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       for (let i = 0; i < md.qs.length; i += 3) { mctx.beginPath(); mctx.arc(c + md.qs[i] * k, c + md.qs[i + 1] * k, Math.max(3, md.qs[i + 2] * k), 0, Math.PI * 2); mctx.fill(); }
     }
     if (md.dig) { mctx.strokeStyle = '#ffc23d'; mctx.lineWidth = 2; mctx.beginPath(); mctx.arc(c + md.dig[0] * k, c + md.dig[1] * k, 6, 0, Math.PI * 2); mctx.stroke(); }
-    if (md.wp) { mctx.fillStyle = '#ffc23d'; for (let i = 0; i < md.wp.length; i += 2) mctx.fillRect(c + md.wp[i] * k - 2.5, c + md.wp[i + 1] * k - 2.5, 5, 5); }
+    if (md.wp) for (let i = 0; i < md.wp.length; i += 3) { mctx.fillStyle = md.wp[i + 2] ? '#ffc23d' : '#8a93a6'; mctx.fillRect(c + md.wp[i] * k - 2.5, c + md.wp[i + 1] * k - 2.5, 5, 5); }
     const mev = st.team.ev;
     if (mev && mev[0] === 'rain') { // zone de la pluie de pièces, qui pulse
       mctx.fillStyle = `rgba(255,194,61,${0.35 + 0.25 * Math.sin(performance.now() / 180)})`;

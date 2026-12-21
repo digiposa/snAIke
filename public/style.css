@@ -156,7 +156,6 @@ kbd {
 .missions .mbar { height: 6px; margin-top: 4px; border-radius: 99px; background: #0d1426; overflow: hidden; }
 .missions .mbar i { display: block; height: 100%; background: var(--ally); }
 .missions li.done { color: var(--ally); }
-.missions li.done .mrow span::before { content: "✓ "; }
 .profileCard .hint:empty { display: none; }
 .profileCard .hint { margin-top: 10px; }
 
@@ -641,7 +640,6 @@ kbd {
 .dailyRow span { font-size: 13px; color: var(--mute); }
 .dailyRow .go { margin-left: auto; padding: 8px 14px; border-radius: 12px; background: var(--gold); color: #3a2400; font: 400 16px var(--display); white-space: nowrap; }
 .missions .mrow span svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; color: var(--ally); }
-.missions li.done .mrow span::before { content: none; }
 .help summary { cursor: pointer; display: flex; align-items: center; gap: 8px; list-style: none; }
 .help summary::-webkit-details-marker { display: none; }
 .help summary svg { width: 22px; height: 22px; }
@@ -1041,7 +1039,8 @@ body.picking #touchHint, body.picking #banner, body.picking #toast { visibility:
 .up .upText { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .up .name .upLvl { font: 800 12px var(--text); color: var(--mute); margin-left: 4px; }
 .up .eff { font-size: 13px; font-weight: 800; color: #d6dde8; }
-.up .eff .next { color: var(--ally); }
+.up .eff .next { color: var(--ally); display: inline-flex; align-items: center; gap: 4px; }
+.up .eff .next svg { width: 14px; height: 14px; }
 .up .pips { gap: 3px; }
 .up .pips i { width: auto; flex: 1; max-width: 22px; height: 7px; }
 .up .btn { grid-column: 3; grid-row: 1; align-self: center; min-width: 92px; }
@@ -1118,6 +1117,8 @@ body.inLobby #menuBtn, body.inLobby #touchHint, body.inLobby #center { display: 
 #objBar.nobar svg { grid-row: auto; }
 #objBar.warn { border-color: #ff4d5e; }
 #objBar.warn i b { background: #ff4d5e; }
+#objBar.go { border-color: var(--gold); box-shadow: 0 0 18px rgba(255,194,61,.45); }
+#objBar.go i b { background: var(--gold); }
 #objBar.hurt { animation: objHurt .4s ease-out; }
 @keyframes objHurt { 0%, 40% { border-color: #ff4d5e; transform: translateX(-50%) scale(1.06); } }
 body.hasObj #feed { top: calc(70px + var(--safe-t)); }

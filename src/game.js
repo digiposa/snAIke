@@ -917,7 +917,7 @@ class Game {
     }
     const R = this.raid;
     if (R && R.burrow && ti) { // Ver des sables : s'enfouit, puis resurgit près d'un joueur
-      if (!ti.hidden && t >= R.nextBurrow && R.nextBurrow) {
+      if (!ti.hidden && t >= R.nextBurrow && R.nextBurrow && !(R.openUntil > t) && !R.chargeEnd) {
         ti.hidden = true; ti.ghostUntil = t + 4; R.up = t + 4;
         this.events.push({ k: 'burrow', x: Math.round(ti.head.x), y: Math.round(ti.head.y) });
       } else if (ti.hidden && t >= R.up) {
@@ -1032,6 +1032,7 @@ class Game {
     this.raid.titanId = ti.id;
     this.raid.mass = mass;
     this.raid.weak = [0.3, 0.55, 0.8].map((f) => ({ f, down: 0 }));
+    this.raid.nextCharge = this.time + 4; this.raid.chargeEnd = 0; this.raid.openUntil = 0; // première charge
     this.events.push({ k: 'raid', ph: 1, n: R0.title || 'Le Titan' });
   }
 
@@ -1041,10 +1042,11 @@ class Game {
   hitWeakPoint(a, ti, idx) {
     const t = this.time;
     const n = ti.parts.length;
+    const open = this.raid.openUntil > t; // points faibles ouverts seulement quand il est étourdi
     for (const w of this.raid.weak) {
-      if (t < w.down || Math.abs(idx - Math.floor(w.f * n)) > 4) continue;
+      if (!open || t < w.down || Math.abs(idx - Math.floor(w.f * n)) > 4) continue;
       this.raid.hp--;
-      w.down = t + 3;
+      w.down = this.raid.openUntil; // fermé jusqu'au prochain étourdissement
       w.f = 0.2 + this.rng() * 0.7; // il réapparaîtra ailleurs
       a.ghostUntil = t + 0.8; // on rebondit sans risque
       a.angle = a.targetAngle = normAngle(a.angle + Math.PI);
@@ -1056,6 +1058,18 @@ class Game {
       return true;
     }
     return a.has(FX.DASH, t); // en Dash, on traverse le Titan sans risque
+  }
+
+  // Tête contre le corps blindé du boss : on rebondit et on perd un peu de longueur
+  bonk(a, ti, idx) {
+    const t = this.time, p = ti.parts[idx];
+    a.angle = a.targetAngle = Math.atan2(a.head.y - p.y, a.head.x - p.x);
+    a.ghostUntil = t + 0.6;
+    a.mass = Math.max(C.START_MASS, a.mass * 0.92);
+    if (!(a.bonkMsg > t)) { // (un seul message de temps en temps)
+      a.bonkMsg = t + 2;
+      this.events.push({ k: 'bonk', p: a.playerId, x: Math.round(p.x), y: Math.round(p.y) });
+    }
   }
 
   titanDown(ti) {
@@ -1079,6 +1093,20 @@ class Game {
       this.events.push({ k: 'raid', ph, n: R.title || 'Le Titan' });
       this.offerAll(ph === 3); // un pouvoir à chaque nouvelle phase
     }
+    // Le combat : il annonce sa charge (cercle rouge), fonce, puis reste étourdi quelques secondes.
+    // Ses points faibles ne s'ouvrent que pendant l'étourdissement : la taille ne compte pas, il faut
+    // esquiver la charge puis contre-attaquer.
+    if (R.chargeEnd && t >= R.chargeEnd) {
+      R.chargeEnd = 0;
+      const stun = ph === 3 ? 4 : ph === 2 ? 4.5 : 5;
+      R.openUntil = t + stun;
+      R.nextCharge = R.openUntil + (ph === 3 ? 2 : ph === 2 ? 3 : 4);
+      for (const w of R.weak) w.down = 0; // tous ses points faibles s'ouvrent
+      this.events.push({ k: 'daze', x: Math.round(ti.head.x), y: Math.round(ti.head.y), d: stun });
+    } else if (!R.chargeEnd && !(R.openUntil > t) && !ti.hidden && t >= R.nextCharge) {
+      if (this.chargeAt(ti)) R.chargeEnd = ti.sprintAt + ti.sprintDur;
+      else R.nextCharge = t + 0.5; // personne à portée : il s'approche d'abord
+    }
     if ((ph >= 2 || R.early) && t >= R.nextMinion) { // sbires (dès le début pour un boss d'aventure)
       R.nextMinion = t + (ph === 3 ? 8 : 11);
       const tail = ti.parts[ti.parts.length - 1];
@@ -1092,11 +1120,21 @@ class Game {
 
   thinkTitan(b) {
     const R = this.raid, t = this.time;
-    if (R.phase >= 2 && t >= R.nextCharge) { // charge vers le joueur le plus proche
-      R.nextCharge = t + (R.phase === 3 ? 4 : 7);
-      this.botSprint(b, 1.6, 0.7); // la charge du boss est annoncée elle aussi
-      b.aggr = 1;
+    b.aggr = R.openUntil > t ? 0 : 1; // étourdi : il ne chasse plus
+  }
+
+  // Charge du boss : annoncée (0,8 s d'élan, cercle rouge), droit vers le joueur le plus proche
+  chargeAt(ti) {
+    let best = null, bd = Infinity;
+    for (const s of this.snakes.values()) {
+      if (s.isBot || !s.alive) continue;
+      const d = Math.hypot(s.head.x - ti.head.x, s.head.y - ti.head.y);
+      if (d < bd) { bd = d; best = s; }
     }
+    if (!best || bd > 950) return false; // il charge seulement quand on le voit venir
+    ti.angle = ti.targetAngle = ti.chargeAngle = Math.atan2(best.head.y - ti.head.y, best.head.x - ti.head.x);
+    this.botSprint(ti, 1.5, 0.8);
+    return true;
   }
 
   // --- Gardien et Éclaireur
@@ -1371,6 +1409,7 @@ class Game {
     if (this.blizzard && this.blizzard.on) v *= 0.65; // blizzard
     if (s.slowUntil > this.time) v *= 0.5; // traînée gelée
     if (s.champion) v *= 0.9; // champions : plus lourds, on peut les rattraper
+    if (s.titan && this.raid && this.raid.openUntil > t) v *= 0.25; // boss étourdi
     if (this.egg && s.isBot && !s.ambient && !s.ally) v *= 0.85; // ceux qui foncent sur l'œuf : le temps de les intercepter
     return this.event && this.event.k === 'frenzy' ? v * C.FRENZY_SPEED : v;
   }
@@ -1504,16 +1543,17 @@ class Game {
       const idx = other.parts.indexOf(part);
       if (other.titan && !a.isBot && this.hitWeakPoint(a, other, idx)) continue; // Raid : point faible touché
       const headZone = idx < Math.max(4, other.parts.length * C.HEAD_ZONE);
+      if (other.titan && !a.isBot && !headZone) { this.bonk(a, other, idx); continue; } // corps blindé : on rebondit
       const dashing = a.has(FX.DASH, t);
       const jaw = 1 + 0.15 * lv(a, 'jaw'); // Mâchoire d'acier : coupe plus gros que soi
-      if (!headZone && (a.eff(t) * jaw > other.eff(t) || dashing)) {
+      if (!headZone && (a.titan || a.eff(t) * jaw > other.eff(t) || dashing)) { // (la tête du boss coupe tout)
         // Ma tête dans le corps d'un plus petit (ou n'importe qui pendant un Dash) : je le coupe là
         if (!other.isSafe(t)) this.cutSnake(other, idx, a);
         continue;
       }
       // Tête contre tête (ou presque), ou je fonce dans plus gros que moi : le plus long mange
       // (Géant : la taille compte double)
-      const [big, small] = a.eff(t) > other.eff(t) ? [a, other] : [other, a];
+      const [big, small] = a.titan ? [a, other] : other.titan ? [other, a] : a.eff(t) > other.eff(t) ? [a, other] : [other, a];
       if (small.isSafe(t) || small.titan) continue; // protégé (un Titan ne tombe que par ses points faibles)
       const reflex = lv(small, 'reflex');
       if (reflex && t >= (small.reflexReady || 0)) { // Réflexe : on esquive par un Dash
@@ -1723,11 +1763,12 @@ class Game {
   champRoam(b, h) {
     let best = null, bd = Infinity;
     for (const s of this.snakes.values()) {
-      if (s.isBot || !s.alive || s.eff(this.time) < b.mass * 0.75) continue; // il vient défier ceux qui sont prêts
+      if (s.isBot || !s.alive || (!b.titan && s.eff(this.time) < b.mass * 0.75)) continue; // il vient défier ceux qui sont prêts (le boss : tout le monde)
       const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
       if (d < bd) { bd = d; best = s; }
     }
-    if (!best || bd < 700) return null;
+    if (b.titan && this.raid && this.raid.openUntil > this.time) return null; // boss étourdi
+    if (!best || bd < (b.titan ? 450 : 700)) return null;
     const side = b.id % 2 ? 1 : -1; // on vise à côté du joueur, pas droit sur lui
     const a = Math.atan2(best.head.y - h.y, best.head.x - h.x) + side * 0.5;
     return a;
@@ -1777,10 +1818,10 @@ class Game {
       const ty = ph.y + Math.sin(prey.angle) * lead;
       desired = Math.atan2(ty - h.y, tx - h.x);
       const d = Math.hypot(tx - h.x, ty - h.y);
-      if (d < 300 && b.mass > 22 && !b.sprintAt && t >= (b.nextSprint || 0) && this.rng() < b.aggr * 0.25) {
+      if (d < 300 && b.mass > 22 && !b.titan && !b.sprintAt && t >= (b.nextSprint || 0) && this.rng() < b.aggr * 0.25) {
         this.botSprint(b, 0.5 + this.rng() * 0.5, C.BOT_WINDUP);
       }
-    } else if (b.champion && (b.roam = this.champRoam(b, h))) {
+    } else if ((b.champion || b.titan) && (b.roam = this.champRoam(b, h))) {
       desired = b.roam; // un champion rôde autour des joueurs : on n'a pas à traverser la carte pour le trouver
     } else {
       // 2) Nourriture
@@ -1820,7 +1861,9 @@ class Game {
     }
     if (chosen === null) chosen = b.angle + 2.2;
     b.targetAngle = normAngle(chosen);
+    if (b.titan && this.raid && this.raid.chargeEnd) b.targetAngle = b.chargeAngle; // charge : tout droit (on peut l'esquiver)
     b.boost = t < b.boostUntil && chosen === desired;
+    if (b.titan && this.raid && this.raid.chargeEnd) b.boost = t < b.boostUntil;
   }
 
   // ---------- Réseau ----------
@@ -1875,8 +1918,8 @@ class Game {
         ev: this.event ? [this.event.k, Math.ceil(this.event.until - this.time), Math.round(this.event.x), Math.round(this.event.y)] : null,
         mo: this.mode, // mode de jeu
         // Champions de la manche (et le boss final) : position et taille, pour les flèches
-        cp: this.isRun() ? [...this.snakes.values()].filter((s) => s.champion || s.titan)
-          .flatMap((s) => [Math.round(s.head.x), Math.round(s.head.y), Math.round(s.mass), s.titan ? 1 : 0]) : [],
+        cp: [...this.snakes.values()].filter((s) => (s.champion && this.isRun()) || (s.titan && !s.hidden)) // (et les boss)
+          .flatMap((s) => [Math.round(s.head.x), Math.round(s.head.y), Math.round(s.mass), s.titan ? 1 : 0]),
         lv: this.mode === 'adventure' ? this.level : undefined, // niveau d'aventure
         md: this.modeState(),
       },
@@ -1894,13 +1937,15 @@ class Game {
     if (this.egg) md.egg = [Math.round(this.egg.x), Math.round(this.egg.y), this.egg.r, this.egg.hp, this.egg.max, this.eggWaves];
     if (this.raid) {
       const ti = this.titan();
-      md.wp = [];
+      const open = this.raid.openUntil > t;
+      md.wp = []; // x, y, ouvert (1) ou blindé (0)
       if (ti && !ti.hidden) for (const w of this.raid.weak) {
-        if (t < w.down) continue;
+        if (open && t < w.down) continue; // déjà touché pendant cet étourdissement
         const q = ti.parts[Math.min(ti.parts.length - 1, Math.floor(w.f * ti.parts.length))];
-        md.wp.push(Math.round(q.x), Math.round(q.y));
+        md.wp.push(Math.round(q.x), Math.round(q.y), open ? 1 : 0);
       }
-      md.raid = [this.raid.hp, this.raid.max, this.raid.phase, this.raid.name || 'Titan'];
+      md.raid = [this.raid.hp, this.raid.max, this.raid.phase, this.raid.name || 'Titan',
+        open ? Math.ceil(this.raid.openUntil - t) : 0, this.raid.chargeEnd ? 1 : 0];
     }
     if (this.rescue) {
       md.rs = [this.rescue.saved, this.rescue.goal, C.BASE_R];

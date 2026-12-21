@@ -13,7 +13,7 @@ const MODES = [
   { id: 'egg', name: "Défends l'œuf", icon: 'i-egg',
     desc: "Les ennemis foncent sur l'œuf de dragon au centre. Protégez-le pendant 5 vagues pour qu'il éclose. Vous réapparaissez toujours : seul l'œuf compte !" },
   { id: 'raid', name: 'Raid du Titan', icon: 'i-trophy',
-    desc: "Un serpent titanesque, impossible à couper. Visez ses points faibles dorés et évitez tout le reste !" },
+    desc: "Un serpent titanesque au corps blindé. Esquivez sa charge : étourdi, il ouvre ses points faibles dorés. Frappez vite !" },
   { id: 'roles', name: 'Gardien et Éclaireur', icon: 'i-shield',
     desc: "Le Gardien est gros, lent et impossible à couper. L'Éclaireur est rapide et ramasse les pièces, qui ne comptent que s'il les rapporte au Gardien." },
   { id: 'adventure', name: 'Aventure', icon: 'i-map',

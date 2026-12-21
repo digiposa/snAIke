@@ -16,8 +16,11 @@ Les joueurs humains forment une équipe et affrontent des **manches de serpents 
 - Les **coéquipiers se traversent** : pas de tir allié.
 - Un serpent mangé laisse un peu de nourriture ; un serpent écrasé contre la bordure en laisse
   beaucoup. Chaque ennemi mangé rapporte des points à l'équipe.
-- **Classique = 10 manches puis un boss final** (le *Roi des serpents*, qu'on abat sur ses points
-  faibles ; il ne se mange pas). **Infini** : les manches ne s'arrêtent jamais. Chaque manche a une
+- **Classique = 10 manches puis un boss final** (le *Roi des serpents*). **Combat de boss** (Roi, Titan du
+  Raid, boss d'Aventure) : la taille ne compte pas. Le corps est blindé (on rebondit en perdant un
+  peu de longueur), la tête est mortelle. Le boss annonce sa charge (cercle rouge), fonce tout droit,
+  puis reste **étourdi** 4 à 5 s : ses points faibles s'ouvrent (dorés) et chaque coup lui retire
+  un point de vie (3 au plus par étourdissement). **Infini** : les manches ne s'arrêtent jamais. Chaque manche a une
   taille de référence **fixe** (150 en manche 1, ×1,29 par manche ; elle ne suit jamais la taille
   du joueur). Au début de chaque manche, chaque joueur **repart d'une taille neuve** (60 % de la
   référence, + bonus de la boutique) ; les pouvoirs choisis restent. La manche contient des proies
