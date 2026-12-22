@@ -10,6 +10,7 @@ import * as P from './progress.js';
 import * as LB from './leaderboard.js';
 import { verifyIdToken } from './google.js';
 import { BUILD } from './build.gen.js';
+import RPG from './rpg.js';
 import ASSETS from './assets.gen.js';
 
 const SEND_EVERY = 2; // 30 Hz de simulation, 15 Hz d'envoi
@@ -133,13 +134,13 @@ async function api(request, env, url) {
     try { body = await request.json(); } catch { return json({ error: 'Requête invalide' }, 400); }
     const code = P.cleanCode(body && body.code);
     if (!code) return json({ error: 'Code joueur invalide' }, 400);
-    if (!['buy', 'upgrade', 'equip', 'redeem', 'rename', 'daily'].includes(body.op)) return json({ error: 'Action inconnue' }, 400);
+    if (!['buy', 'upgrade', 'equip', 'redeem', 'rename', 'daily', 'rpgStat', 'rpgEquip', 'rpgUnequip', 'rpgSell'].includes(body.op)) return json({ error: 'Action inconnue' }, 400);
     // Code cadeau : validé ici, contre la liste secrète GIFT_CODES (le profil ne voit que le montant)
     const gift = String(body.gift || '').trim().toUpperCase();
     const amount = body.op === 'redeem' ? P.giftAmount(env.GIFT_CODES, gift) : 0;
     if (body.op === 'redeem' && !amount) return json({ error: 'Code cadeau invalide' }, 400);
     const r = await profileCall(env, code, '/action', {
-      op: body.op, item: body.item, id: body.id, skin: body.skin, variant: body.variant, gift, amount, name: body.name,
+      op: body.op, item: body.item, id: body.id, skin: body.skin, variant: body.variant, gift, amount, name: body.name, stat: body.stat, slot: body.slot,
     });
     return json(r.data, r.status);
   }
@@ -210,6 +211,10 @@ export class Profile extends DurableObject {
           : body.op === 'redeem' ? P.redeem(p, body.gift, body.amount)
             : body.op === 'rename' ? P.rename(p, body.name)
               : body.op === 'daily' ? P.claimDaily(p)
+                : body.op === 'rpgStat' ? P.rpgStat(p, String(body.stat || ''))
+                  : body.op === 'rpgEquip' ? P.rpgEquip(p, String(body.id || ''))
+                    : body.op === 'rpgUnequip' ? P.rpgUnequip(p, String(body.slot || ''))
+                      : body.op === 'rpgSell' ? P.rpgSell(p, String(body.id || ''))
             : P.equip(p, String(body.skin || ''), String(body.variant || ''));
       if (r.ok) await this.ctx.storage.put('p', p);
       return json({ ...r, profile: P.publicView(p) }, r.ok ? 200 : 400);
@@ -345,7 +350,8 @@ export class Room extends DurableObject {
           if (!this.game) {
             this.game = new Game();
             if (msg.lobby) this.game.toLobby(); // multijoueur : on se retrouve d'abord dans le salon
-            else if (msg.mode === 'adventure' && !P.levelUnlocked(profile, msg.level)) {
+            else if ((msg.mode === 'adventure' && !P.levelUnlocked(profile, msg.level))
+              || (msg.mode === 'rpg' && !RPG.zoneOpen(profile && profile.rpg, msg.level))) { // (niveau, ou zone du RPG, pas encore ouvert)
               this.game = null;
               server.send(JSON.stringify({ t: 'error', msg: "Ce niveau n'est pas encore débloqué." }));
               server.close(1000, 'locked');
@@ -361,6 +367,7 @@ export class Room extends DurableObject {
         const look = P.allowedSkin(profile, msg.skin, msg.variant);
         const pl = this.game.addPlayer(cleanName(msg.name), look.skin, {
           variant: look.variant, perks: profile ? P.perksOf(profile) : undefined,
+          hero: (profile && profile.rpg) || RPG.newHero(), // RPG : le héros du joueur
         });
         conn.pid = pl.id;
         this.clients.add(conn);
@@ -369,6 +376,8 @@ export class Room extends DurableObject {
         this.startLoop();
       } else if (msg.t === 'in' && conn.pid) {
         this.game.setInput(conn.pid, msg.a, msg.b);
+      } else if (msg.t === 'skill' && conn.pid) {
+        this.game.useSkill(conn.pid, Number(msg.i) | 0); // RPG : compétence du héros
       } else if (msg.t === 'sprint' && conn.pid) {
         this.game.sprint(conn.pid); // sprint du joueur (rechargeable)
       } else if (msg.t === 'pick' && conn.pid) {
@@ -376,7 +385,8 @@ export class Room extends DurableObject {
       } else if (msg.t === 'mode' && conn.pid) {
         this.game.setMode(conn.pid, msg.m); // l'hôte choisit le mode dans le salon
       } else if (msg.t === 'level' && conn.pid) { // Aventure à plusieurs : niveau débloqué par l'hôte
-        if (P.levelUnlocked(conn.profileData, msg.l)) this.game.setLevel(conn.pid, msg.l);
+        const ok = this.game.mode === 'rpg' ? RPG.zoneOpen(conn.profileData && conn.profileData.rpg, msg.l) : P.levelUnlocked(conn.profileData, msg.l);
+        if (ok) this.game.setLevel(conn.pid, msg.l);
       } else if (msg.t === 'role' && conn.pid) {
         this.game.setRole(conn.pid, msg.r);
       } else if (msg.t === 'start' && conn.pid) {

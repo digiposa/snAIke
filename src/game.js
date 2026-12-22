@@ -112,6 +112,7 @@ const { variantIndex, SKIN_ORDER } = require('./progress');
 const { drawOffer } = require('./boons');
 const { MODE_IDS, SOLO_MODES } = require('./modes');
 const { LEVEL } = require('./adventure');
+const RPG = require('./rpg');
 
 // Niveau d'un pouvoir (mode rogue-like) sur un serpent : 0 pour les bots
 function lv(s, id) { return s && s.boons ? s.boons[id] || 0 : 0; }
@@ -333,6 +334,8 @@ class Game {
   setMode(pid, mode) {
     if (this.phase !== 'lobby' || pid !== this.hostId() || !MODE_IDS.includes(mode)) return false;
     this.mode = mode;
+    if (mode === 'rpg' && !RPG.ZONE[this.level]) this.level = RPG.ZONES[0].id; // RPG : la première zone par défaut
+    if (mode === 'adventure' && !LEVEL[this.level]) this.level = 'f1';
     return true;
   }
 
@@ -340,6 +343,9 @@ class Game {
   setSoloMode(mode, level) {
     if (mode === 'adventure') {
       if (!LEVEL[level]) return false;
+      this.level = level;
+    } else if (mode === 'rpg') { // RPG : la zone
+      if (!RPG.ZONE[level]) return false;
       this.level = level;
     } else if (!SOLO_MODES.includes(mode)) return false;
     this.mode = mode;
@@ -349,7 +355,7 @@ class Game {
 
   // Aventure à plusieurs : l'hôte choisit le niveau dans le salon (le serveur vérifie qu'il l'a débloqué)
   setLevel(pid, level) {
-    if (this.phase !== 'lobby' || pid !== this.hostId() || !LEVEL[level]) return false;
+    if (this.phase !== 'lobby' || pid !== this.hostId() || !(this.mode === 'rpg' ? RPG.ZONE[level] : LEVEL[level])) return false;
     this.level = level;
     return true;
   }
@@ -384,6 +390,7 @@ class Game {
       stats: { eats: 0, cuts: 0, pickups: 0, coins: 0, bestWave: this.phase === 'over' ? 0 : this.wave, maxLen: 0, maxCombo: 0 }, combo: 0,
       comboUntil: 0, snakeId: 0, kills: 0, respawnAt: 0, killedBy: null,
       boons: {}, offer: null, // rogue-like : pouvoirs de la partie, choix proposé
+      hero: JSON.parse(JSON.stringify(opts.hero || RPG.newHero())), skillReady: [0, 0], // RPG : le héros et ses compétences
       lastX: 0, lastY: 0, inputAngle: 0, inputBoost: false,
     };
     this.players.set(id, pl);
@@ -474,6 +481,7 @@ class Game {
       speedUp: pl.perks.speed, turboUp: pl.perks.turbo,
     });
     s.boons = pl.boons; // pouvoirs du joueur (même objet : un nouveau choix s'applique tout de suite)
+    if (this.rpg) this.applyHero(s, pl, true); // RPG : la longueur, ce sont les points de vie du héros
     if (this.mode === 'roles') this.applyRole(s, pl);
     if (this.mods && this.mods.ice) s.turnMul = 0.3; // sol glissant
     pl.inputAngle = angle;
@@ -503,6 +511,146 @@ class Game {
     });
     this.snakes.set(s.id, s);
     return s;
+  }
+
+  // ---------- RPG ----------
+
+  // Caractéristiques du héros sur son serpent (au départ, à chaque niveau gagné) ; full : tous ses PV
+  applyHero(s, pl, full) {
+    const hs = RPG.heroStats(pl.hero);
+    s.maxHp = hs.maxHp;
+    s.rpgDmg = hs.dmg;
+    s.speedUp = pl.perks.speed + hs.spd;
+    if (full) s.mass = hs.maxHp;
+  }
+
+  // Un monstre de la zone (niveau tiré dans sa fourchette)
+  spawnMonster(id) {
+    const d = RPG.MONSTERS[id];
+    const lvl = d.lvl[0] + Math.floor(this.rng() * (d.lvl[1] - d.lvl[0] + 1));
+    const mon = RPG.monsterAt(id, lvl);
+    const b = this.spawnBot(mon.mass, mon.aggr, mon.name, false, mon.skin);
+    if (d.hue !== undefined) b.hue = d.hue;
+    b.mon = mon; b.hp = mon.hp; b.spawnMass = mon.mass;
+    if (mon.boss) { b.boss = true; this.events.push({ k: 'rpgBoss', n: mon.name }); }
+    return b;
+  }
+
+  updateRpg(dt) {
+    const R = this.rpg, Z = R.zone, t = this.time;
+    if (this.phase !== 'wave') return;
+    // Les monstres de la zone : leur nombre est maintenu (un à la fois, toutes les 1,5 s)
+    R.acc += dt;
+    if (R.acc >= 1.5) {
+      R.acc = 0;
+      const count = {};
+      for (const s of this.snakes.values()) if (s.mon) count[s.mon.id] = (count[s.mon.id] || 0) + 1;
+      const k = 1 + 0.3 * (Math.max(1, this.players.size) - 1); // (un peu plus de monstres à plusieurs)
+      const missing = Object.entries(Z.mobs).find(([id, n]) => (count[id] || 0) < Math.round(n * k));
+      if (missing) this.spawnMonster(missing[0]);
+      if (!count[Z.elite] && t >= R.eliteAt) this.spawnMonster(Z.elite);
+      if (!count[Z.boss] && t >= R.bossAt) this.spawnMonster(Z.boss);
+    }
+    // Poison (Morsure venimeuse) : des dégâts chaque seconde
+    for (const b of [...this.snakes.values()]) {
+      if (!b.mon || !b.poison) continue;
+      if (t >= b.poison.until) { b.poison = null; continue; }
+      if (t < b.poison.next) continue;
+      b.poison.next = t + 1;
+      this.rpgDamage(b, b.poison.dps, b.poison.by, true);
+    }
+  }
+
+  // Contact entre un monstre et un joueur : la tête du joueur mord, la tête du monstre blesse
+  rpgContact(a, b, idx, dead) {
+    const t = this.time;
+    if (!a.mon && !a.isBot && b.mon) { // je mords le monstre
+      if (t < (a.biteReady || 0)) return;
+      a.biteReady = t + 0.4;
+      const charge = a.chargeUntil > t;
+      const dmg = Math.round(a.rpgDmg * (charge ? 2 : 1) * (idx < 4 ? 1.25 : 1)); // (tête contre tête : un peu plus)
+      if (a.venomUntil > t) { // Morsure venimeuse
+        a.venomUntil = 0;
+        b.poison = { until: t + 4, next: t + 1, dps: Math.max(1, Math.round(a.rpgDmg * 0.35)), by: a };
+        this.events.push({ k: 'venom', x: Math.round(b.head.x), y: Math.round(b.head.y) });
+      }
+      this.rpgDamage(b, dmg, a, false, charge);
+    } else if (a.mon && b.playerId && !b.isSafe(t)) { // le monstre me mord
+      if (t < (a.hitReady || 0) || dead.has(b)) return;
+      a.hitReady = t + 0.9;
+      b.mass -= a.mon.dmg;
+      const h = b.head;
+      this.events.push({ k: 'hurt', p: b.playerId, i: b.id, v: a.mon.dmg, x: Math.round(h.x), y: Math.round(h.y) });
+      if (b.mass < C.START_MASS) dead.set(b, { killer: a, eaten: true }); // plus de vie : mangé
+    }
+  }
+
+  // Un monstre perd des points de vie ; à zéro, il est battu (XP, or, objets, quêtes)
+  rpgDamage(b, dmg, by, poison, crit) {
+    if (!b.alive) return;
+    b.hp -= dmg;
+    this.events.push({ k: 'dmg', i: b.id, v: dmg, x: Math.round(b.head.x), y: Math.round(b.head.y), ...(poison ? { po: 1 } : {}), ...(crit ? { c: 1 } : {}) });
+    if (b.hp > 0) return;
+    this.rpgKill(b, by);
+    this.killSnake(b, by && by.alive ? by : null, false, true);
+  }
+
+  // Monstre battu : chaque joueur tout proche (coop) gagne l'XP et l'or, compte le monstre pour ses quêtes
+  // et peut trouver un objet
+  rpgKill(b, by) {
+    const m = b.mon, R = this.rpg;
+    if (m.elite) R.eliteAt = this.time + 60;
+    if (m.boss) { R.bossAt = this.time + 120; this.events.push({ k: 'rpgBossDown', n: m.name }); }
+    for (const pl of this.players.values()) {
+      const s = pl.snakeId && this.snakes.get(pl.snakeId);
+      const near = s && Math.hypot(s.head.x - b.head.x, s.head.y - b.head.y) < 1200;
+      if (!near && !(by && by.playerId === pl.id)) continue;
+      const r = pl.stats.rpg || (pl.stats.rpg = { xp: 0, gold: 0, kills: {}, items: [] });
+      r.xp += m.xp; r.gold += m.gold;
+      r.kills[m.id] = (r.kills[m.id] || 0) + 1;
+      this.events.push({ k: 'xp', p: pl.id, v: m.xp, g: m.gold, x: Math.round(b.head.x), y: Math.round(b.head.y) });
+      // Niveau gagné en pleine partie : plus fort tout de suite, et soigné
+      const ups = RPG.addXp(pl.hero, m.xp);
+      if (ups && s) { this.applyHero(s, pl, true); this.events.push({ k: 'lvl', p: pl.id, lvl: pl.hero.lvl, x: Math.round(s.head.x), y: Math.round(s.head.y) }); }
+      // Quêtes (affichage en direct ; le profil fait foi)
+      for (const q of RPG.QUESTS) {
+        if (q.target !== m.id || pl.hero.q[q.id] === 'done' || !pl.hero.zones.includes(q.zone)) continue;
+        const n = (pl.hero.q[q.id] || 0) + 1;
+        pl.hero.q[q.id] = n >= q.n ? 'done' : n;
+        if (n >= q.n) this.events.push({ k: 'quest', p: pl.id, n: q.name });
+      }
+      // Butin
+      if (this.rng() < RPG.lootChance(m)) {
+        const it = RPG.makeItem(m.lvl, RPG.lootRarity(m, () => this.rng()), () => this.rng());
+        if (r.items.length < 20) r.items.push(it);
+        this.events.push({ k: 'loot', p: pl.id, n: it.name, r: it.rar, x: Math.round(b.head.x), y: Math.round(b.head.y) });
+      }
+    }
+  }
+
+  // Ce que le joueur voit de son héros : niveau, XP, PV, dégâts, compétences (recharge, -1 : pas encore),
+  // quête en cours dans la zone
+  heroView(pl, me) {
+    const h = pl.hero, t = this.time;
+    const q = RPG.QUESTS.find((x) => x.zone === this.rpg.zone.id && h.q[x.id] !== 'done');
+    return {
+      lv: h.lvl, xp: h.xp, xn: RPG.xpFor(h.lvl), hp: me ? Math.floor(me.mass) : 0, mh: me ? me.maxHp : RPG.heroStats(h).maxHp,
+      dm: me ? me.rpgDmg : RPG.heroStats(h).dmg,
+      sk: RPG.SKILLS.map((sk, i) => (h.lvl < sk.lvl ? -1 : Math.max(0, Math.round(((pl.skillReady[i] || 0) - t) * 10) / 10))),
+      q: q ? [q.name, q.text, typeof h.q[q.id] === 'number' ? h.q[q.id] : 0, q.n] : null,
+    };
+  }
+
+  // Compétences du héros (0 : Morsure venimeuse, 1 : Charge)
+  useSkill(pid, i) {
+    const pl = this.players.get(pid), sk = RPG.SKILLS[i];
+    const s = pl && pl.snakeId && this.snakes.get(pl.snakeId);
+    if (!this.rpg || !s || !sk || pl.hero.lvl < sk.lvl || this.time < (pl.skillReady[i] || 0)) return false;
+    pl.skillReady[i] = this.time + sk.cd;
+    if (sk.id === 'venom') s.venomUntil = this.time + 3;
+    if (sk.id === 'charge') { s.fx[FX.DASH] = this.time + 0.6; s.chargeUntil = this.time + 0.8; }
+    this.events.push({ k: 'skill', p: pid, s: sk.id, x: Math.round(s.head.x), y: Math.round(s.head.y) });
+    return true;
   }
 
   // ---------- Manches (Classique, Infini) ----------
@@ -638,6 +786,8 @@ class Game {
     // Plafond de taille des bots (le Léviathan est un boss : pas de plafond)
     const baseCap = C.BOT_CAP + this.wave * C.BOT_CAP_WAVE;
     for (const s of this.snakes.values()) {
+      if (s.mon) { s.mass = s.mon.mass; continue; } // RPG : un monstre garde sa taille (sa vie, c'est sa barre de vie)
+      if (s.maxHp && s.mass > s.maxHp) s.mass = s.maxHp; // RPG : la nourriture soigne jusqu'au maximum
       if (s.isBot) { // filet de sécurité
         const cap = Math.max(baseCap, (s.spawnMass || 0) * 1.3);
         if (!s.boss && s.mass > cap * 2) s.mass = cap * 2;
@@ -751,7 +901,7 @@ class Game {
 
   updateEvent(dt) {
     const t = this.time;
-    if (this.phase === 'over' || this.phase === 'lobby' || !this.players.size) { this.event = null; return; }
+    if (this.phase === 'over' || this.phase === 'lobby' || !this.players.size || this.rpg) { this.event = null; return; }
     if (this.event && t >= this.event.until) {
       this.events.push({ k: 'evEnd', t: this.event.k });
       this.event = null;
@@ -804,6 +954,13 @@ class Game {
     this.ambientTarget = C.AMBIENT_BOTS;
     this.eggWaves = C.EGG_WAVES;
     if (this.mode === 'egg') this.egg = { x: 0, y: 0, r: C.EGG_R, hp: C.EGG_HP, max: C.EGG_HP };
+    this.rpg = null;
+    if (this.mode === 'rpg') { // RPG : une zone, ses monstres (maintenus), son élite et son boss
+      const zone = RPG.ZONE[this.level] || RPG.ZONES[0];
+      this.level = zone.id;
+      this.rpg = { zone, eliteAt: 20, bossAt: 45, acc: 0 };
+      this.ambientTarget = 0;
+    }
     if (this.mode === 'adventure') {
       const def = LEVEL[this.level] || LEVEL.f1;
       const wave0 = def.wave0 || 0; // difficulté du chapitre : on démarre à une vague plus avancée
@@ -860,6 +1017,7 @@ class Game {
     else if (this.mode === 'roles') this.updateRoles(dt);
     else if (this.mode === 'rescue') this.updateRescue();
     else if (this.mode === 'adventure') this.updateAdventure(dt);
+    else if (this.rpg) this.updateRpg(dt);
     else if (this.raid) this.updateRaid(); // boss final du Classique
   }
 
@@ -1283,6 +1441,7 @@ class Game {
   // ---------- Rogue-like : pouvoirs ----------
 
   offerAll(legendary) {
+    if (this.rpg) return; // (RPG : le héros a ses propres compétences)
     for (const pl of this.players.values()) this.offerTo(pl, legendary);
   }
 
@@ -1454,6 +1613,7 @@ class Game {
     if (this.blizzard && this.blizzard.on) v *= 0.65; // blizzard
     if (s.slowUntil > this.time) v *= 0.5; // traînée gelée
     if (s.champion) v *= 0.9; // champions : plus lourds, on peut les rattraper
+    if (s.mon) v *= s.mon.boss ? 0.8 : 0.86; // RPG : les monstres sont un peu plus lents (on peut fuir pour se soigner)
     if (s.titan && this.raid && this.raid.openUntil > t) v *= 0.25; // boss étourdi
     if (this.egg && s.isBot && !s.ambient && !s.ally) v *= 0.85; // ceux qui foncent sur l'œuf : le temps de les intercepter
     return this.event && this.event.k === 'frenzy' ? v * C.FRENZY_SPEED : v;
@@ -1564,7 +1724,7 @@ class Game {
       if (dead.has(a)) continue;
       const h = a.parts[0];
       if (h.x * h.x + h.y * h.y > R * R) {
-        if (a.isSafe(t) || a.titan || a.champion) { // repoussé au lieu de mourir (invulnérabilité, bouclier, boss et champions)
+        if (a.isSafe(t) || a.titan || a.champion || a.mon || (this.rpg && !a.isBot)) { // repoussé au lieu de mourir (invulnérabilité, bouclier, boss et champions)
           a.angle = a.targetAngle = Math.atan2(-h.y, -h.x);
           continue;
         }
@@ -1578,6 +1738,7 @@ class Game {
         const b = p.s;
         if (b === a || dead.has(b)) return false;
         if (!enemy(a) && !enemy(b)) return false; // coéquipiers (et bébés alliés) : on se traverse
+        if (a.mon && b.mon) return false; // RPG : les monstres se traversent
         if (b.isGhost(t)) return false;
         const rr = ra * 0.55 + b.r;
         const dx = p.x - h.x, dy = p.y - h.y;
@@ -1586,6 +1747,7 @@ class Game {
       });
       if (!other) continue;
       const idx = other.parts.indexOf(part);
+      if (this.rpg && (a.mon || other.mon)) { this.rpgContact(a, other, idx, dead); continue; } // RPG : morsures et dégâts
       if (other.titan && !a.isBot && this.hitWeakPoint(a, other, idx)) continue; // Raid : point faible touché
       const headZone = idx < Math.max(4, other.parts.length * C.HEAD_ZONE);
       if (other.titan && !a.isBot && !headZone) { this.bonk(a, other, idx); continue; } // corps blindé : on rebondit
@@ -1733,10 +1895,10 @@ class Game {
       this.phase = 'wave';
       if (this.mode === 'raid') this.spawnTitan();
       else if (this.mode === 'adventure') this.startAdventure();
-      else this.spawnWave();
+      else if (!this.rpg) this.spawnWave(); // (RPG : les monstres de la zone sont toujours là)
     } else if (this.phase === 'wave' && this.raid && this.raid.final && !this.titan()) {
       this.win('Le Roi des serpents est vaincu !'); // boss final tombé (quelle que soit la façon) : victoire, jamais une manche de plus
-    } else if (this.phase === 'wave' && botsAlive === 0 && this.mode !== 'raid'
+    } else if (this.phase === 'wave' && botsAlive === 0 && this.mode !== 'raid' && !this.rpg
       && !(this.mode === 'adventure' && this.adv.def.kind !== 'egg')) { // vagues seulement là où elles comptent
       this.bestWave = this.wave;
       this.phase = 'break';
@@ -1753,14 +1915,14 @@ class Game {
     }
 
     for (const pl of this.players.values()) {
-      const freeLives = this.mode === 'egg'; // Défends l'œuf : seul l'œuf compte, on réapparaît toujours
+      const freeLives = this.mode === 'egg' || !!this.rpg; // Défends l'œuf, RPG : on réapparaît toujours
       if (!pl.snakeId && this.time >= pl.respawnAt && (this.lives > 0 || freeLives)) {
         if (!freeLives) this.lives--;
         this.spawnPlayer(pl);
         humansAlive++;
       }
     }
-    if (this.players.size > 0 && humansAlive === 0 && this.lives === 0 && this.mode !== 'egg') { // (œuf : on ne perd que si l'œuf tombe)
+    if (this.players.size > 0 && humansAlive === 0 && this.lives === 0 && this.mode !== 'egg' && !this.rpg) { // (œuf : on ne perd que si l'œuf tombe)
       this.phase = 'over';
       this.phaseEnd = this.time + C.GAMEOVER_DELAY;
       this.events.push({ k: 'over', w: this.wave, sc: Math.floor(this.score) });
@@ -1777,7 +1939,7 @@ class Game {
     let hit = false;
     this.grid.query(x, y, r + this.maxR + 10, (p) => {
       if (p.s === b) return false;
-      if (b.champion && !p.s.isBot) return false; // un champion n'évite pas les joueurs : c'est un bagarreur
+      if ((b.champion || b.mon) && !p.s.isBot) return false; // un champion (ou un monstre) n'évite pas les joueurs : c'est un bagarreur
       if (p.s.eff(this.time) < b.mass && !p.s.isSafe(this.time)) return false; // plus petit : c'est une proie
       const rr = p.s.r + r + 8;
       const dx = p.x - x, dy = p.y - y;
@@ -1834,16 +1996,16 @@ class Game {
       b.nextHuntCheck = t + 1.5;
       if (!b.prey || !b.prey.alive || t > b.huntUntil) {
         b.prey = null;
-        let best = null, bestD = 650;
+        let best = null, bestD = b.mon ? b.mon.aggro : 650;
         for (const s of this.snakes.values()) {
-          if (s.isBot || s.isSafe(t) || s.eff(t) > b.mass * 0.9) continue; // seulement les plus petits
+          if (s.isBot || s.isSafe(t) || (!b.mon && s.eff(t) > b.mass * 0.9)) continue; // seulement les plus petits (un monstre : tout le monde)
           const d = Math.hypot(s.head.x - h.x, s.head.y - h.y);
           if (d < bestD) { bestD = d; best = s; }
         }
         if (best && this.rng() < b.aggr) { b.prey = best; b.huntUntil = t + 3 + this.rng() * 3; }
       }
     }
-    const prey = b.prey && b.prey.alive && t < b.huntUntil && b.prey.eff(t) < b.mass && !b.prey.isSafe(t) ? b.prey : null;
+    const prey = b.prey && b.prey.alive && t < b.huntUntil && (b.mon || b.prey.eff(t) < b.mass) && !b.prey.isSafe(t) ? b.prey : null;
     // Fuir un joueur plus gros tout proche
     let threat = null, threatD = 260 + r * 3;
     for (const s of this.snakes.values()) {
@@ -1854,7 +2016,7 @@ class Game {
     // Défends l'œuf : les bots de la vague foncent sur l'œuf (sauf proie toute proche)
     const toEgg = this.mode === 'egg' && this.egg && !b.ambient
       && !(prey && Math.hypot(prey.head.x - h.x, prey.head.y - h.y) < 250);
-    if (threat && !b.titan && !b.champion) { // (les champions ne fuient pas : on peut aller les chercher)
+    if (threat && !b.titan && !b.champion && !b.mon) { // (les champions et les monstres ne fuient pas)
       desired = Math.atan2(h.y - threat.head.y, h.x - threat.head.x);
     } else if (toEgg) {
       desired = Math.atan2(this.egg.y - h.y, this.egg.x - h.x);
@@ -1940,6 +2102,9 @@ class Game {
         sp: Math.round(this.speedOf(s)), // vitesse réelle (prédiction côté client)
         ...(s.role ? { ro: s.role === 'guard' ? 'g' : 's' } : {}), ...(s.ally ? { al: 1 } : {}), ...(s.titan ? { ti: 1 } : {}),
         ...(s.hidden ? { hid: 1 } : {}), ...(s.champion ? { ch: 1 } : {}), ...(s.turnMul && s.turnMul !== 1 && !s.isBot ? { tm: s.turnMul } : {}),
+        // RPG : niveau, vie en % et rang (0 normal, 1 élite, 2 boss) ; pour un joueur, sa vie (longueur / PV max)
+        ...(s.mon ? { rp: [s.mon.lvl, Math.max(0, Math.round((100 * s.hp) / s.mon.hp)), s.mon.boss ? 2 : s.mon.elite ? 1 : 0] }
+          : s.maxHp ? { rp: [this.players.get(s.playerId) ? this.players.get(s.playerId).hero.lvl : 1, Math.round((100 * s.mass) / s.maxHp), 0] } : {}),
       });
     }
     const allies = [];
@@ -1967,7 +2132,7 @@ class Game {
         // Champions de la manche (et le boss final) : position et taille, pour les flèches
         cp: [...this.snakes.values()].filter((s) => (s.champion && this.isRun()) || (s.titan && !s.hidden)) // (et les boss)
           .flatMap((s) => [Math.round(s.head.x), Math.round(s.head.y), Math.round(s.mass), s.titan ? 1 : 0]),
-        lv: this.mode === 'adventure' ? this.level : undefined, // niveau d'aventure
+        lv: this.mode === 'adventure' || this.mode === 'rpg' ? this.level : undefined, // niveau d'aventure (ou zone du RPG)
         md: this.modeState(),
       },
       lb,
@@ -2051,6 +2216,7 @@ class Game {
         cg: me && me.cargo ? me.cargo : 0, ro: pl.role || '', // Gardien et Éclaireur
         sr: Math.max(0, Math.round(((pl.sprintReady || 0) - this.time) * 10) / 10), // sprint : secondes avant d'être prêt
         of: pl.offer ? [pl.offer.ids, Math.max(0, Math.ceil(pl.offer.until - this.time)), pl.rerolls || 0] : null, // choix en cours
+        ...(this.rpg ? { rp: this.heroView(pl, me) } : {}),
       },
       snakes, food, pu, team: ser.team, lb: ser.lb, ev: events,
     };

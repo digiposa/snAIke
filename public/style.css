@@ -1277,3 +1277,79 @@ body.picking #objBar { display: none; }
   background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 58%, rgba(3,4,10,.42) 100%); }
 body.q-high #vignette, body.q-medium #vignette { display: block; }
 body.q-high canvas#gl { filter: saturate(1.15) contrast(1.04); }
+
+/* ---------- RPG : compétences en jeu ---------- */
+.skillBtns { position: fixed; z-index: 7; right: calc(116px + var(--safe-r)); bottom: calc(196px + var(--safe-b)); display: flex; gap: 12px; }
+.skillBtn {
+  position: relative; width: 60px; height: 60px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; touch-action: none;
+  display: grid; place-items: center; color: #6b7590; background: rgba(11,16,32,.85); box-shadow: 0 4px 0 #05070f;
+}
+.skillBtn i { position: absolute; inset: -4px; border-radius: 50%;
+  background: conic-gradient(#b197fc calc(var(--p, 1) * 360deg), #26304a 0);
+  -webkit-mask: radial-gradient(circle, transparent 60%, #000 61%); mask: radial-gradient(circle, transparent 60%, #000 61%); }
+.skillBtn svg { width: 28px; height: 28px; position: relative; }
+.skillBtn small { position: absolute; bottom: -18px; font: 800 11px var(--text); color: var(--mute); }
+.skillBtn.ready { color: #d0bfff; box-shadow: 0 4px 0 #05070f, 0 0 16px rgba(177,151,252,.55); }
+.skillBtn.locked { opacity: .35; }
+.skillBtn.locked i { display: none; }
+@media (pointer: coarse) { .skillBtn small { display: none; } }
+@media (max-width: 760px), (max-height: 520px) and (orientation: landscape) {
+  .skillBtns { right: calc(100px + var(--safe-r)); bottom: calc(136px + var(--safe-b)); gap: 10px; }
+  .skillBtn { width: 54px; height: 54px; }
+}
+@media (max-width: 600px) and (orientation: portrait) { .skillBtns { bottom: calc(128px + var(--safe-b)); } }
+body.inLobby .skillBtns { display: none; }
+
+/* ---------- RPG : le village ---------- */
+.btn.rpgBtn { background: linear-gradient(180deg, #5a3a8c, #3b2463); border-color: rgba(177,151,252,.6); }
+.btn.rpgBtn svg { color: #d0bfff; }
+.rpgPanel { width: min(760px, 100%); gap: 10px; }
+.rpgBody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rpgCard { background: #0f1628; border: 2px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rpgCard h3 { margin: 0; font: 400 18px var(--display); }
+.rpgCard h3 .hint { font: 700 12px var(--text); }
+.rpgZonesCard, .rpgHero { grid-column: 1 / -1; }
+.rpgHeroTop { display: flex; align-items: center; gap: 10px; }
+.rpgXp { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.rpgXpTxt { display: flex; justify-content: space-between; font-size: 13px; color: var(--mute); }
+.rpgXpTxt span:first-child { font: 400 17px var(--display); color: var(--ink); }
+.rpgGold { display: flex; align-items: center; gap: 4px; font: 400 20px var(--display); color: var(--gold); }
+.rpgGold svg { width: 22px; height: 22px; }
+.rpgDerived { display: flex; flex-wrap: wrap; gap: 6px; }
+.rpgDerived span { padding: 4px 10px; border-radius: 99px; background: #16203a; font-weight: 800; font-size: 13px; }
+.rpgDerived b { color: var(--gold); }
+.rpgStats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rpgStat { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border-radius: 12px; background: #16203a; min-width: 0; }
+.rpgStat div { display: flex; flex-direction: column; min-width: 0; }
+.rpgStat b { font: 400 16px var(--display); }
+.rpgStat small { color: var(--mute); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rpgStat button { flex: none; width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--gold); color: #3a2400; font: 400 20px var(--display); cursor: pointer; }
+.rpgStat button:disabled { background: #26304a; color: #6b7590; cursor: default; }
+.rpgGear { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rpgSlot, .rpgBag button { border-radius: 12px; border: 2px solid var(--line); background: #16203a; color: var(--ink); padding: 6px; min-width: 0; cursor: pointer; text-align: center; }
+.rpgSlot { min-height: 58px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.rpgSlot small { color: var(--mute); font-size: 11px; }
+.rpgSlot b, .rpgBag b { font: 400 12px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.rpgBag { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.rpgBag button { aspect-ratio: 1; padding: 3px; display: grid; place-items: center; }
+.rpgBag button svg { width: 22px; height: 22px; }
+.rpgBag .empty { opacity: .3; cursor: default; }
+.rpgBag button.sel, .rpgSlot.sel { box-shadow: 0 0 0 2px #fff; }
+.rpgItem { padding: 8px 10px; border-radius: 12px; background: #16203a; display: flex; flex-direction: column; gap: 6px; }
+.rpgItem .row2 { gap: 6px; }
+.rpgItem p { margin: 0; font-size: 13px; }
+.rpgQuests, .rpgSkills { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rpgQuests li, .rpgSkills li { padding: 7px 9px; border-radius: 12px; background: #16203a; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+.rpgQuests li b, .rpgSkills li b { font: 400 15px var(--display); }
+.rpgQuests li.done { opacity: .55; }
+.rpgQuests li b svg { width: 15px; height: 15px; color: var(--ally); vertical-align: -2px; margin-left: 4px; }
+.rpgQuests li.locked, .rpgSkills li.locked { opacity: .45; }
+.rpgQuests .qbar { height: 6px; border-radius: 99px; background: #26304a; overflow: hidden; }
+.rpgQuests .qbar i { display: block; height: 100%; background: var(--ally); }
+.rpgZones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.rpgZone { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px; background: #16203a; border: 2px solid var(--line); }
+.rpgZone b { font: 400 18px var(--display); }
+.rpgZone small { color: var(--mute); font-size: 12px; }
+.rpgZone.locked { opacity: .5; }
+@media (max-width: 600px) { .rpgBody, .rpgZones, .rpgStats { grid-template-columns: minmax(0, 1fr); } .rpgBag { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+body.rpgMode #lbPanel { display: none; }

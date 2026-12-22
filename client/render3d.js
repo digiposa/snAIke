@@ -252,7 +252,7 @@ export class World3D {
     const tex = t && this.terrains[t];
     // Calque animé : ombres de nuages (forêt, désert), reflets qui glissent (glace)
     const A = this.arena.anim;
-    const kind = t === 'ice' ? 'glint' : t === 'forest' || t === 'desert' ? 'clouds' : null;
+    const kind = t === 'ice' ? 'glint' : t === 'forest' || t === 'desert' || t === 'prairie' ? 'clouds' : null;
     this.animTex = this.animTex || {};
     if (kind && !this.animTex[kind]) {
       const at = new CanvasTexture(overlayTile(kind));

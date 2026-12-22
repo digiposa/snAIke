@@ -6,6 +6,7 @@
 
 // Ordre canonique des skins (leur index est envoyé dans les instantanés : n'ajouter qu'à la fin)
 const ADV = require('./adventure');
+const RPG = require('./rpg');
 
 const SKIN_ORDER = ['classic', 'dragon', 'robot', 'bee', 'candy', 'jungle', 'lava', 'frost', 'tiger', 'shark', 'skeleton', 'unicorn', 'galaxy'];
 
@@ -188,7 +189,85 @@ function cleanStats(st) {
     win: n(st.win, 1),
     // Aventure : niveau réussi et étoiles (1 à 3), calculés par le serveur de jeu
     adv: st.adv && ADV.LEVEL[st.adv.id] ? { id: st.adv.id, stars: Math.max(1, Math.min(3, n(st.adv.stars, 3))) } : null,
+    rpg: st.rpg ? cleanRpg(st.rpg, n) : null,
   };
+}
+
+// RPG : ce qu'une partie a rapporté au héros (borné : XP, or, monstres battus, objets trouvés)
+function cleanRpg(r, n) {
+  const kills = {};
+  for (const [id, v] of Object.entries((r && r.kills) || {})) if (RPG.MONSTERS[id]) kills[id] = n(v, 500);
+  const items = (Array.isArray(r.items) ? r.items : []).slice(0, 20).map(RPG.cleanItem).filter(Boolean);
+  return { xp: n(r.xp, 50000), gold: n(r.gold, 20000), kills, items };
+}
+
+// ---------- RPG : le héros ----------
+
+function heroOf(p) {
+  if (!p.rpg) p.rpg = RPG.newHero();
+  return p.rpg;
+}
+
+// Crédite au héros une partie RPG : XP (niveaux), or, objets, quêtes (et zones qu'elles ouvrent)
+function rpgCredit(p, r, rng = Math.random) {
+  const h = heroOf(p);
+  const out = { xp: r.xp, gold: r.gold, levels: 0, items: [], quests: [], zones: [] };
+  const take = (it) => {
+    if (h.bag.length < RPG.BAG_MAX) { h.bag.push(it); out.items.push(it); }
+    else { const g = RPG.itemPrice(it); h.gold += g; out.gold += g; } // sac plein : vendu
+  };
+  h.gold += r.gold;
+  out.levels += RPG.addXp(h, r.xp);
+  for (const it of r.items) take({ ...it, id: Math.floor(rng() * 36 ** 6).toString(36).padStart(6, '0') });
+  // Quêtes des zones ouvertes : les monstres battus les font avancer
+  for (const q of RPG.QUESTS) {
+    if (h.q[q.id] === 'done' || !h.zones.includes(q.zone)) continue;
+    const got = (h.q[q.id] || 0) + (r.kills[q.target] || 0);
+    if (got < q.n) { if (r.kills[q.target]) h.q[q.id] = got; continue; }
+    h.q[q.id] = 'done';
+    h.gold += q.gold; out.gold += q.gold;
+    out.xp += q.xp; out.levels += RPG.addXp(h, q.xp);
+    const z = RPG.ZONE[q.zone];
+    take(RPG.makeItem(z.lvl[1], q.item, rng));
+    out.quests.push(q.name);
+    for (const nz of RPG.ZONES) if (nz.need === q.id && !h.zones.includes(nz.id)) { h.zones.push(nz.id); out.zones.push(nz.name); }
+  }
+  return out;
+}
+
+// Village : répartir un point, équiper, ranger, vendre
+function rpgStat(p, stat) {
+  const h = heroOf(p);
+  if (!RPG.STATS[stat]) return { ok: false, error: 'Caractéristique inconnue' };
+  if (h.pts <= 0) return { ok: false, error: 'Plus de points à répartir' };
+  h.pts--; h.st[stat]++;
+  return { ok: true };
+}
+function rpgEquip(p, id) {
+  const h = heroOf(p);
+  const i = h.bag.findIndex((it) => it.id === id);
+  if (i < 0) return { ok: false, error: 'Objet introuvable' };
+  const it = h.bag[i];
+  if (it.lvl > h.lvl + 2) return { ok: false, error: `Il faut être niveau ${it.lvl - 2}` };
+  h.bag.splice(i, 1);
+  if (h.gear[it.slot]) h.bag.push(h.gear[it.slot]); // l'ancien retourne dans le sac
+  h.gear[it.slot] = it;
+  return { ok: true };
+}
+function rpgUnequip(p, slot) {
+  const h = heroOf(p);
+  if (!RPG.SLOTS.includes(slot) || !h.gear[slot]) return { ok: false, error: 'Rien à enlever' };
+  if (h.bag.length >= RPG.BAG_MAX) return { ok: false, error: 'Ton sac est plein' };
+  h.bag.push(h.gear[slot]); h.gear[slot] = null;
+  return { ok: true };
+}
+function rpgSell(p, id) {
+  const h = heroOf(p);
+  const i = h.bag.findIndex((it) => it.id === id);
+  if (i < 0) return { ok: false, error: 'Objet introuvable' };
+  h.gold += RPG.itemPrice(h.bag[i]);
+  h.bag.splice(i, 1);
+  return { ok: true };
 }
 
 function rewardsFor(st) {
@@ -264,6 +343,7 @@ function credit(p, st, today = dayKey()) {
       out.adv = { id: st.adv.id, stars: st.adv.stars, prev, coins };
     } else out.adv = { id: st.adv.id, stars: st.adv.stars, prev, coins: 0 };
   }
+  if (st.rpg && (st.rpg.xp || st.rpg.gold || st.rpg.items.length || Object.keys(st.rpg.kills).length)) out.rpg = rpgCredit(p, st.rpg);
   return out;
 }
 
@@ -380,7 +460,7 @@ function publicView(p, today = dayKey()) {
     owned: p.owned, equip: p.equip, up: p.up, stats: p.stats,
     missions: p.missions.map(missionInfo),
     name: p.name || '', displayName: displayName(p), daily: dailyInfo(p, today), google: !!p.google,
-    banned: !!p.banned, adv: p.adv || {},
+    banned: !!p.banned, adv: p.adv || {}, rpg: p.rpg || RPG.newHero(),
   };
 }
 
@@ -411,5 +491,5 @@ function cleanCode(code) {
 module.exports = {
   CATALOG, UPGRADES, MISSIONS, SKIN_ORDER, LEVEL_COINS,
   newProfile, xpForLevel, rewardsFor, credit, refreshMissions, missionInfo, dayKey,
-  buy, upgrade, equip, redeem, upTotal, levelUnlocked, ban, unban, resetName, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode, linkGoogle,
+  buy, upgrade, equip, redeem, upTotal, levelUnlocked, ban, unban, resetName, giftAmount, rename, cleanName, displayName, dailyInfo, claimDaily, DAILY_REWARDS, perksOf, allowedSkin, variantIndex, itemPrice, publicView, newCode, cleanCode, linkGoogle, heroOf, rpgCredit, rpgStat, rpgEquip, rpgUnequip, rpgSell,
 };

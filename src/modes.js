@@ -18,6 +18,8 @@ const MODES = [
     desc: "Le Gardien est gros, lent et impossible à couper. L'Éclaireur est rapide et ramasse les pièces, qui ne comptent que s'il les rapporte au Gardien." },
   { id: 'adventure', name: 'Aventure', icon: 'i-map',
     desc: "Les niveaux du mode Aventure, à deux : l'hôte choisit le niveau parmi ceux qu'il a débloqués." },
+  { id: 'rpg', name: 'RPG', icon: 'i-user',
+    desc: "Vos héros partent ensemble dans une zone du royaume : battez les monstres, trouvez du butin et finissez vos quêtes. L'hôte choisit la zone." },
   { id: 'rescue', name: 'Sauvetage', icon: 'i-heart',
     desc: 'Cassez les cages à coups de tête pour libérer les bébés serpents, puis ramenez-les à la base au centre. Sauvez-en 10 !' },
 ];

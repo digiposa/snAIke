@@ -64,6 +64,19 @@ Les joueurs humains forment une équipe et affrontent des **manches de serpents 
   l'œuf au centre), *Raid du Titan* (boss impossible à couper, points faibles, 3 phases),
   *Gardien et Éclaireur* (rôles asymétriques, pièces à rapporter), *Sauvetage* (cages, bébés alliés
   à ramener à la base). Victoire : +150 pièces. Le classement ne compte que le mode Classique.
+- **RPG** (bouton sur l'accueil ; contenu dans `src/rpg.js`, première version) : un héros serpent qui
+  progresse pour de bon. Le **Village** montre le héros (niveau 1 à 30, XP, or ; 3 points à répartir par
+  niveau en Force, Vitalité, Agilité), l'équipement (tête, cou, queue ; objets commun, rare, épique,
+  légendaire, à équiper ou vendre ; sac de 24 places), les quêtes, les compétences et les zones.
+  En jeu, la longueur sert de points de vie (la nourriture soigne) ; les monstres ont un niveau et une
+  barre de vie, la morsure leur retire des points (un peu plus tête contre tête), leur tête fait perdre
+  de la longueur. Zones : la Prairie (niveaux 1 à 5, boss le Grand Boa des prés) et la Forêt (5 à 10,
+  boss la Reine des ronces, ouverte en battant le Grand Boa), chacune avec ses monstres, une élite et un
+  boss qui reviennent. 4 quêtes (récompense : XP, or, un objet). Compétences : Morsure venimeuse
+  (niveau 3) et Charge (niveau 6), touches 1 et 2. Un niveau gagné en pleine partie rend plus fort et
+  soigne ; l'XP, l'or, les objets et les quêtes sont crédités au profil par le serveur (objets bornés).
+  À plusieurs (mode RPG du salon) : chaque joueur a son héros, les monstres battus comptent pour tous
+  ceux qui sont proches.
 - **Salon multijoueur** : on s'y retrouve avant la partie (code, invitation, liste des joueurs) ;
   l'hôte la lance, et tout le monde y revient à la fin. Le solo démarre directement.
 - **Rogue-like** : au début de la partie et après chaque vague, chaque joueur choisit **1 pouvoir

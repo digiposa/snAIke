@@ -73,6 +73,30 @@ function forest(g) {
   }
 }
 
+// --- La Prairie (RPG) : herbe claire et grasse, beaucoup de fleurs, quelques trèfles
+function prairie(g) {
+  const R = rng(31);
+  g.fillStyle = '#3f7a34';
+  g.fillRect(0, 0, SIZE, SIZE);
+  blob(g, R, 26, ['rgba(92,150,60,.5)', 'rgba(56,110,44,.5)', 'rgba(120,170,70,.35)'], 30, 90); // nuances d'herbe
+  g.lineCap = 'round';
+  for (let i = 0; i < 1000; i++) { // brins d'herbe
+    const x = R() * SIZE, y = R() * SIZE, h = 5 + R() * 8, a = -Math.PI / 2 + (R() - 0.5) * 0.9;
+    g.strokeStyle = R() < 0.5 ? 'rgba(150,205,100,.55)' : 'rgba(96,160,70,.6)';
+    g.lineWidth = 1.2 + R();
+    wrap(x, y, h, (px, py) => { g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(a) * h, py + Math.sin(a) * h); g.stroke(); });
+  }
+  for (let i = 0; i < 46; i++) { // fleurs
+    const x = R() * SIZE, y = R() * SIZE;
+    const c = ['#ffffff', '#ffe066', '#ff9de2', '#b197fc', '#ff8787'][Math.floor(R() * 5)];
+    wrap(x, y, 6, (px, py) => {
+      g.fillStyle = c;
+      for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; g.beginPath(); g.arc(px + Math.cos(a) * 3, py + Math.sin(a) * 3, 2.1, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = '#ffb020'; g.beginPath(); g.arc(px, py, 1.6, 0, Math.PI * 2); g.fill();
+    });
+  }
+}
+
 // --- Le Désert : sable, ondulations des dunes, cailloux, sol craquelé
 function desert(g) {
   const R = rng(23);
@@ -167,7 +191,7 @@ function ice(g) {
   }
 }
 
-const PAINTERS = { forest, desert, ice };
+const PAINTERS = { forest, desert, ice, prairie };
 
 // Tuile (canvas) d'un monde, ou null si le monde n'a pas de texture propre
 export function terrainTile(theme) {

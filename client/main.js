@@ -10,6 +10,7 @@ import { C as SIM, turnRateFor } from '../src/game.js';
 import { BY_ID as BOON, RARITY } from '../src/boons.js';
 import { MODES, SOLO_MODES } from '../src/modes.js';
 import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTexts, levelUnlocked } from '../src/adventure.js';
+import * as RPG from '../src/rpg.js';
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -661,16 +662,29 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       ['', g.eats || 0, 'Mangés'], ['', g.cuts || 0, 'Coupés'], ['combo', `×${g.maxCombo || 1}`, 'Meilleur combo'],
     ];
     if (g.coins) tiles.push(['', g.coins, 'Pièces trouvées']);
+    if (g.mode === 'rpg') { // RPG : ce qui compte pour le héros
+      const gr = g.rpg || { xp: 0, gold: 0, kills: {}, items: [] };
+      tiles.length = 0;
+      tiles.push(['', Object.values(gr.kills).reduce((a, b) => a + b, 0), 'Monstres battus'], ['', fmt(gr.xp), 'XP du héros'],
+        ['', fmt(gr.gold), 'Or'], ['', gr.items.length, 'Objets trouvés']);
+    }
     const boons = Object.entries(g.boons || {}).filter(([id]) => BOON[id]);
     $('rcBoons').innerHTML = boons.length
       ? `<span>Pouvoirs</span>${boons.map(([id, n]) => `<span class="boonChip ${BOON[id].rarity}" title="${esc(BOON[id].name)}">${boonIcon(BOON[id])}${n > 1 ? `<b>${n}</b>` : ''}</span>`).join('')}`
       : '';
     $('rcStats').innerHTML = tiles.map(([k, v, l]) => `<div class="rcStat${k && rec.has(k) ? ' isRec' : ''}"><b>${v}</b><span>${l}</span></div>`).join('');
-    $('rcMissions').innerHTML = (r.missions || []).map((m) => `<li><svg><use href="#i-check"/></svg>Mission : ${esc(m.text)} (+${m.reward})</li>`).join('');
+    const rp = r.rpg, rpLines = rp ? [
+      `<li><svg><use href="#i-shield"/></svg>Héros : +${fmt(rp.xp)} XP, +${fmt(rp.gold)} or${rp.levels ? ` · ${rp.levels} niveau${rp.levels > 1 ? 'x' : ''} gagné${rp.levels > 1 ? 's' : ''} !` : ''}</li>`,
+      ...rp.quests.map((q) => `<li><svg><use href="#i-check"/></svg>Quête réussie : ${esc(q)}</li>`),
+      ...rp.zones.map((z) => `<li><svg><use href="#i-map"/></svg>Nouvelle zone : ${esc(z)}</li>`),
+      ...rp.items.map((it) => `<li style="color:${rarity(it.rar).color}"><svg><use href="#${SLOT_ICON[it.slot]}"/></svg>${esc(it.name)}</li>`),
+    ] : [];
+    $('rcMissions').innerHTML = rpLines.join('') + (r.missions || []).map((m) => `<li><svg><use href="#i-check"/></svg>Mission : ${esc(m.text)} (+${m.reward})</li>`).join('');
     $('rcLevelUp').classList.add('hidden');
     $('rcAgain').textContent = recapInGame ? 'Continuer' : 'Rejouer';
     // Aventure (en solo) : étoiles, et retour à la carte, rejouer ou niveau suivant
     advRecap = g.mode === 'adventure' && lastMode === 'solo' ? (r.adv ? r.adv.id : lastAdv) : null;
+    rpgRecap = g.mode === 'rpg' && lastMode === 'solo' ? lastRpg : null; // RPG : rejouer la même zone, ou revenir au village
     const advShown = g.mode === 'adventure' ? (r.adv || { stars: 0 }) : null;
     $('rcStars').classList.toggle('hidden', !advShown);
     $('rcNext').classList.add('hidden');
@@ -722,9 +736,11 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
   }
   function closeRecap() { cancelAnimationFrame(recapAnim); $('recap').classList.add('hidden'); }
   let advRecap = null; // niveau d'aventure de l'écran de fin (solo)
+  let rpgRecap = null, lastRpg = null; // zone du RPG de l'écran de fin (solo) ; dernière zone jouée
   $('rcAgain').onclick = async () => {
     closeRecap();
     if (advRecap) { const id = advRecap; advRecap = null; if (myPid) await quitGame(); startAdventure(id); return; }
+    if (rpgRecap) { const z = rpgRecap; rpgRecap = null; if (myPid) await quitGame(); playAdv = null; playRpg = lastRpg = z; startSolo(true); return; }
     if (recapInGame) return; // la partie reprend toute seule
     if (lastMode === 'multi') start(); else startSolo();
   };
@@ -737,9 +753,10 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
   };
   $('rcMenu').onclick = async () => {
     closeRecap();
-    const adv = advRecap; advRecap = null;
+    const adv = advRecap, rpgZ = rpgRecap; advRecap = null; rpgRecap = null;
     if (myPid) await quitGame();
     if (adv) { advSel = null; openAdventure(); }
+    if (rpgZ) { rpgSel = null; renderRpg(); $('rpgModal').classList.remove('hidden'); } // retour au village
   };
 
   // ---------- Options (mémorisées dans le navigateur) ----------
@@ -966,7 +983,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
 
   // Solo : salle privée au code long et aléatoire, jamais affiché ni partagé.
   function startSolo(keepAdv) {
-    if (keepAdv !== true) playAdv = null; // (appelé par un bouton : partie normale)
+    if (keepAdv !== true) { playAdv = null; playRpg = null; } // (appelé par un bouton : partie normale)
     if (loginRequired && !signedIn()) { askLogin(); return; }
     menuMsg('');
     setBusy(true);
@@ -984,7 +1001,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     ws = new WebSocket(`${proto}//${location.host}/ws?room=${encodeURIComponent(room)}`);
     ws.onopen = () => ws.send(JSON.stringify({
       t: 'join', name, room, skin, variant, code: profile.code, lobby: !solo,
-      mode: solo ? (playAdv ? 'adventure' : soloMode) : undefined, level: solo && playAdv ? playAdv : undefined,
+      mode: solo ? (playAdv ? 'adventure' : playRpg ? 'rpg' : soloMode) : undefined, level: solo ? (playAdv || playRpg || undefined) : undefined,
     }));
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = () => {
@@ -1018,6 +1035,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     if (msg.t === 'welcome') {
       myPid = msg.id; worldR = msg.worldR; roomCode = msg.room;
       if (solo && playAdv) { const l = ADV_LEVEL[playAdv]; banner(`${esc(l.name)}<small>${esc(l.text)}</small>`, 4200); }
+      if (solo && playRpg) { const z = RPG.ZONE[playRpg]; banner(`${esc(z.name.toUpperCase())}<small>${esc(z.text)}</small>`, 4200); }
       $('roomCode').textContent = roomCode;
       $('roomLine').classList.toggle('hidden', solo);
       if (!solo) history.replaceState(null, '', `?room=${roomCode}`);
@@ -1148,6 +1166,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     if (myPid && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) { stepZoom(-1); return; }
     if (myPid && (e.key === '-' || e.code === 'NumpadSubtract')) { stepZoom(1); return; }
     if (e.code === 'Space' && myPid) { e.preventDefault(); doSprint(); return; } // sprint
+    if ((e.key === '1' || e.key === '2') && myPid && latest && latest.me.rp) { useSkill(+e.key - 1); return; } // RPG : compétences
     if (KEY_DIRS[e.code]) {
       if (e.code.startsWith('Arrow')) e.preventDefault();
       input.keys.add(e.code);
@@ -1303,6 +1322,29 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         sound.play(POWERUP_INFO[e.t].sound);
         if (e.t === 4) impact(12, 0.06); // Dash : ça décoiffe
       }
+      // ---- RPG ----
+      if (e.k === 'dmg') { // morsure sur un monstre : chiffre de dégâts
+        addPop(e.x, e.y, `${e.v}`, e.po ? '#8ce99a' : e.c ? '#ffc23d' : '#ffffff', e.c ? 30 : e.po ? 20 : 24);
+        if (e.i) world.flash(e.i, performance.now());
+        if (!e.po) { sound.play('pop'); impact(5, 0.02); }
+      }
+      if (e.k === 'hurt' && e.p === myPid) { addPop(e.x, e.y, `-${e.v}`, '#ff4d5e', 26); impact(9, 0.03); sound.play('hurt'); if (e.i) world.flash(e.i, performance.now()); }
+      if (e.k === 'xp' && e.p === myPid) { addPop(e.x, e.y, `+${e.v} XP`, '#74c0fc', 22, 180); if (e.g) addPop(e.x, e.y, `+${e.g} or`, '#ffc23d', 18, 360); }
+      if (e.k === 'lvl' && e.p === myPid) {
+        banner(`NIVEAU ${e.lvl} !<small>Plus fort et soigné · des points à répartir au village</small>`, 3200);
+        cartoonBurst(e.x, e.y, 1.6, 200); sound.play('record'); impact(14, 0.07);
+      }
+      if (e.k === 'quest' && e.p === myPid) { banner(`QUÊTE RÉUSSIE !<small>${esc(e.n)} · récompense au retour au village</small>`, 3400); sound.play('clear'); }
+      if (e.k === 'loot' && e.p === myPid) {
+        const R = RPG.RARITIES.find((r) => r.id === e.r) || RPG.RARITIES[0];
+        addPop(e.x, e.y, R.name.toUpperCase(), R.color, 26, 520);
+        feed(`Objet trouvé : ${e.n} (${R.name})`, 'good');
+        if (e.r !== 'common') sound.play('coin');
+      }
+      if (e.k === 'rpgBoss') { banner(`${esc(e.n.toUpperCase())}<small>Le boss de la zone est apparu !</small>`, 3200); sound.play('wave'); }
+      if (e.k === 'rpgBossDown') feed(`${e.n} est vaincu ! Il reviendra plus tard.`, 'good');
+      if (e.k === 'venom') burst(e.x, e.y, 130, 18);
+      if (e.k === 'skill' && e.p === myPid) { burst(e.x, e.y, e.s === 'venom' ? 130 : 160, 24); sound.play(e.s === 'charge' ? 'frenzy' : 'select'); if (e.s === 'charge') impact(10, 0.05); }
       if (e.k === 'streak' && e.p === myPid) { // série de serpents mangés
         const name = STREAK_NAMES[e.n] || `INARRÊTABLE ×${e.n}`;
         addPop(e.x, e.y, name, e.n >= 5 ? '#ff4d5e' : e.n >= 3 ? '#ff8c1a' : '#ffc23d', 44 + Math.min(4, e.n) * 6, 80);
@@ -1323,7 +1365,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         burst(e.x, e.y, e.h, e.vb ? 26 : 40);
         if (e.e) cartoonBurst(e.x, e.y, 1.1, e.h); // mangé : bouffées, étoiles, onde de choc
         if (!e.vb) feed(e.by ? `${e.by} a mangé ${e.v}` : `${e.v} s'est écrasé contre la bordure`, 'bad');
-        else if (e.by && !e.bb) feed(`${e.by} a mangé ${e.v} !`, 'good');
+        else if (e.by && !e.bb) feed(`${e.by} a ${latest && latest.team.mo === 'rpg' ? 'battu' : 'mangé'} ${e.v} !`, 'good');
       } else if (e.k === 'wave' && latest && latest.team && latest.team.mo === 'adventure' && e.w === 1) {
         const l = ADV_LEVEL[latest.team.lv];
         banner(`C'EST PARTI !<small>${l ? esc(l.text) : ''}</small>`, 3500);
@@ -1608,6 +1650,87 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     return ch && ch.levels[l.index + 1] ? ch.levels[l.index + 1].id : null;
   }
 
+  // ---------- RPG : le village ----------
+  let playRpg = null, rpgSel = null; // zone choisie ; objet sélectionné ('bag:<id>' ou 'gear:<emplacement>')
+  const SLOT_ICON = { head: 'i-trophy', neck: 'i-link', tail: 'i-star' };
+  const rarity = (id) => RPG.RARITIES.find((r) => r.id === id) || RPG.RARITIES[0];
+  const statLine = (st) => [st.dmg && `Dégâts +${st.dmg}`, st.hp && `PV +${st.hp}`, st.spd && `Vitesse +${st.spd} %`].filter(Boolean).join(' · ');
+  function hero() { return (profile.data && profile.data.rpg) || RPG.newHero(); }
+  function renderRpg(msg = '') {
+    const h = hero(), hs = RPG.heroStats(h), xn = RPG.xpFor(h.lvl);
+    $('rpgLvl').textContent = h.lvl;
+    $('rpgXpTxt').textContent = h.lvl >= RPG.MAX_LEVEL ? 'Niveau maximum' : `${fmt(h.xp)} / ${fmt(xn)} XP`;
+    $('rpgXpFill').style.width = `${h.lvl >= RPG.MAX_LEVEL ? 100 : Math.min(100, (100 * h.xp) / xn)}%`;
+    $('rpgGold').textContent = fmt(h.gold);
+    $('rpgDerived').innerHTML = `<span>PV <b>${hs.maxHp}</b></span><span>Dégâts <b>${hs.dmg}</b></span><span>Vitesse <b>+${Math.round(hs.spd * 100)} %</b></span>`;
+    $('rpgPts').textContent = h.pts ? `${h.pts} point${h.pts > 1 ? 's' : ''} à répartir :` : 'Chaque niveau gagné donne 3 points à répartir.';
+    $('rpgStats').innerHTML = Object.entries(RPG.STATS).map(([id, d]) => `<div class="rpgStat"><div><b>${d.name} ${h.st[id]}</b><small>${d.desc}</small></div>
+      <button type="button" data-stat="${id}"${h.pts ? '' : ' disabled'} aria-label="Un point en ${d.name}">+</button></div>`).join('');
+    // Équipement et sac
+    $('rpgGear').innerHTML = RPG.SLOTS.map((slot) => {
+      const it = h.gear[slot];
+      return `<button type="button" class="rpgSlot${rpgSel === `gear:${slot}` ? ' sel' : ''}" data-slot="${slot}"${it ? ` style="border-color:${rarity(it.rar).color}"` : ''}>
+        <small>${RPG.SLOT_NAMES[slot]}</small><b>${it ? esc(it.name) : 'Vide'}</b></button>`;
+    }).join('');
+    $('rpgBag').innerHTML = Array.from({ length: RPG.BAG_MAX }, (_, i) => {
+      const it = h.bag[i];
+      if (!it) return '<button type="button" class="empty" tabindex="-1" aria-hidden="true"></button>';
+      const c = rarity(it.rar).color;
+      return `<button type="button" data-item="${it.id}" class="${rpgSel === `bag:${it.id}` ? 'sel' : ''}" style="border-color:${c};color:${c}" aria-label="${esc(it.name)}"><svg><use href="#${SLOT_ICON[it.slot]}"/></svg></button>`;
+    }).join('');
+    const [where, key] = (rpgSel || '').split(':');
+    const it = where === 'bag' ? h.bag.find((x) => x.id === key) : where === 'gear' ? h.gear[key] : null;
+    const box = $('rpgItem');
+    box.classList.toggle('hidden', !it && !msg);
+    if (it) {
+      const R = rarity(it.rar);
+      box.innerHTML = `<b style="color:${R.color}">${esc(it.name)}</b><p>${R.name} · niveau ${it.lvl} · ${RPG.SLOT_NAMES[it.slot]}</p><p>${statLine(it.st)}</p>
+        <div class="row2">${where === 'bag'
+          ? `<button type="button" class="btn primary" data-act="equip">Équiper</button><button type="button" class="btn secondary" data-act="sell">Vendre (+${RPG.itemPrice(it)})</button>`
+          : '<button type="button" class="btn secondary" data-act="unequip">Enlever</button>'}</div>${msg ? `<p class="hint">${esc(msg)}</p>` : ''}`;
+    } else if (msg) box.innerHTML = `<p class="hint">${esc(msg)}</p>`;
+    // Quêtes
+    $('rpgQuests').innerHTML = RPG.QUESTS.map((q) => {
+      const st = h.q[q.id], open = h.zones.includes(q.zone), done = st === 'done', n = done ? q.n : st || 0;
+      return `<li class="${done ? 'done' : ''}${open ? '' : ' locked'}"><b>${esc(q.name)}${done ? '<svg><use href="#i-check"/></svg>' : ''}</b>
+        <span>${open ? esc(q.text) : `${esc(RPG.ZONE[q.zone].name)} : zone pas encore ouverte`}</span>
+        ${open && !done ? `<div class="qbar"><i style="width:${(100 * n) / q.n}%"></i></div><small>${n} / ${q.n} · récompense : ${q.xp} XP, ${q.gold} or, un objet ${rarity(q.item).name.toLowerCase()}</small>` : ''}</li>`;
+    }).join('');
+    $('rpgSkills').innerHTML = RPG.SKILLS.map((k) => `<li class="${h.lvl >= k.lvl ? '' : 'locked'}"><b>${esc(k.name)}</b>
+      <span>${esc(k.desc)}</span><small>${h.lvl >= k.lvl ? `Prête · recharge ${k.cd} s · touche ${RPG.SKILLS.indexOf(k) + 1}` : `Au niveau ${k.lvl}`}</small></li>`).join('');
+    $('rpgZones').innerHTML = RPG.ZONES.map((z) => {
+      const open = h.zones.includes(z.id), need = z.need && RPG.QUEST[z.need];
+      return `<div class="rpgZone${open ? '' : ' locked'}"><b>${esc(z.name)}</b><small>Niveaux ${z.lvl[0]} à ${z.lvl[1]}</small><span class="hint">${esc(z.text)}</span>
+        <button type="button" class="btn primary" data-zone="${z.id}"${open ? '' : ' disabled'}>${open ? 'Partir' : `Réussis « ${esc(need ? need.name : '')} »`}</button></div>`;
+    }).join('');
+  }
+  async function rpgAction(op, args) {
+    const err = await profile.action(op, args);
+    if (!err && op !== 'rpgStat') rpgSel = null;
+    renderRpg(err);
+    if (!err) sound.play('select');
+  }
+  $('rpgBtn').onclick = () => { rpgSel = null; renderRpg(); $('rpgModal').classList.remove('hidden'); sound.play('click'); };
+  $('closeRpg').onclick = () => $('rpgModal').classList.add('hidden');
+  $('rpgStats').onclick = (e) => { const b = e.target.closest('[data-stat]'); if (b && !b.disabled) rpgAction('rpgStat', { stat: b.dataset.stat }); };
+  $('rpgGear').onclick = (e) => { const b = e.target.closest('[data-slot]'); if (b && hero().gear[b.dataset.slot]) { rpgSel = `gear:${b.dataset.slot}`; renderRpg(); } };
+  $('rpgBag').onclick = (e) => { const b = e.target.closest('[data-item]'); if (b) { rpgSel = `bag:${b.dataset.item}`; renderRpg(); } };
+  $('rpgItem').onclick = (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const [, key] = (rpgSel || '').split(':');
+    if (b.dataset.act === 'equip') rpgAction('rpgEquip', { id: key });
+    else if (b.dataset.act === 'sell') rpgAction('rpgSell', { id: key });
+    else rpgAction('rpgUnequip', { slot: key });
+  };
+  $('rpgZones').onclick = (e) => {
+    const b = e.target.closest('[data-zone]');
+    if (!b || b.disabled) return;
+    $('rpgModal').classList.add('hidden');
+    playAdv = null; playRpg = lastRpg = b.dataset.zone;
+    startSolo(true);
+  };
+
   // ---------- Mode de jeu en solo (écran d'accueil) ----------
   let soloMode = localStorage.getItem('snakecoop.soloMode') || 'classic';
   if (!SOLO_MODES.includes(soloMode)) soloMode = 'classic';
@@ -1653,8 +1776,16 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     $('lobbyModes').innerHTML = MODES.map((m) => `<button type="button" role="radio" data-mode="${m.id}" aria-checked="${m.id === mode.id}"
       class="${m.id === mode.id ? 'on' : ''}"${host ? '' : ' disabled'}><svg><use href="#${m.icon}"/></svg><span>${m.name}</span></button>`).join('');
     $('lobbyModeDesc').textContent = mode.desc;
-    const advMode = mode.id === 'adventure';
-    $('lobbyLevels').classList.toggle('hidden', !advMode);
+    const advMode = mode.id === 'adventure', rpgMode = mode.id === 'rpg';
+    $('lobbyLevels').classList.toggle('hidden', !advMode && !rpgMode);
+    if (rpgMode) { // RPG : les zones ouvertes pour le héros de l'hôte
+      const h = hero();
+      $('lobbyLevels').innerHTML = `<div class="lobbyChap">Zones</div>` + RPG.ZONES.map((z) => {
+        const on = z.id === t.lv, ok = host && h.zones.includes(z.id);
+        return `<button type="button" data-lv="${z.id}" class="${on ? 'on' : ''}"${ok ? '' : ' disabled'}><svg><use href="#i-map"/></svg><span>${esc(z.name)}</span></button>`;
+      }).join('');
+      $('lobbyModeDesc').textContent = RPG.ZONE[t.lv] ? `${RPG.ZONE[t.lv].name} (niveaux ${RPG.ZONE[t.lv].lvl.join(' à ')}) : ${RPG.ZONE[t.lv].text}` : `${mode.desc} Choisis une zone.`;
+    }
     if (advMode) {
       const myAdv = advStars();
       $('lobbyLevels').innerHTML = CHAPTERS.filter((c) => !c.soon).map((c) => `<div class="lobbyChap">${esc(c.name)}</div>`
@@ -1724,6 +1855,10 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       else if (kind === 'survive') { text = `Tiens bon : ${prog} / ${n} s`; k = prog / n; }
       else if (kind === 'egg' && md.egg) { text = `Œuf : ${md.egg[3]}/${md.egg[4]} · vague ${prog}/${n}`; k = md.egg[3] / md.egg[4]; warn = k < 0.35; }
       else if (kind === 'boss' && md.raid) { text = bossText(md.raid, myMass); k = md.raid[0] / md.raid[1]; go = !!md.raid[4]; warn = !!md.raid[5]; }
+    } else if (t.mo === 'rpg' && me.rp) {
+      const q = me.rp.q;
+      text = q ? `${q[0]} : ${q[2]} / ${q[3]}` : 'Quêtes de la zone finies : retourne au village !';
+      k = q ? q[2] / q[3] : 1;
     } else if (t.mo === 'tether') {
       const l = (md.tl || []).find((x) => true);
       text = !l ? 'Attelage : il faut être au moins deux' : l[2] ? 'Lien actif : faites passer le rayon à travers les ennemis !' : 'Lien cassé : rapprochez-vous !';
@@ -1775,14 +1910,41 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     b.classList.toggle('ready', sprintLeft <= 0);
   }
 
+  // RPG : boutons des compétences (recharge, verrouillées tant que le niveau n'est pas atteint)
+  function updateSkills(s) {
+    const rp = s.me.rp, show = !!rp && !!s.me.s && s.team.ph !== 'lobby';
+    $('skillBtns').classList.toggle('hidden', !show);
+    if (!show) return;
+    for (const b of $('skillBtns').children) {
+      const i = +b.dataset.i, left = rp.sk[i], sk = RPG.SKILLS[i];
+      b.classList.toggle('locked', left < 0);
+      b.classList.toggle('ready', left === 0);
+      b.style.setProperty('--p', String(left < 0 ? 0 : 1 - Math.min(1, left / sk.cd)));
+      b.title = left < 0 ? `${sk.name} : au niveau ${sk.lvl}` : sk.name;
+    }
+  }
+  function useSkill(i) {
+    if (!ws || ws.readyState !== 1 || !latest || !latest.me.rp || latest.me.rp.sk[i] !== 0) return;
+    ws.send(JSON.stringify({ t: 'skill', i }));
+  }
+  $('skillBtns').addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-i]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    useSkill(+b.dataset.i);
+  });
+
   function updateHud(s) {
     const t = s.team;
+    document.body.classList.toggle('rpgMode', t.mo === 'rpg'); // (RPG : pas de classement des longueurs)
     updateSprint(s);
+    updateSkills(s);
     updateLobby(t);
     updateEventHud(t.ev);
     updateBoons(s.me);
     const advL = t.mo === 'adventure' && ADV_LEVEL[t.lv];
-    $('waveLine').textContent = advL ? `${CHAPTERS.find((c) => c.id === advL.chapter).name.replace(/^(La|Le|Les) /, '')} ${advL.index + 1}`
+    const rz = t.mo === 'rpg' && RPG.ZONE[t.lv], rp = s.me.rp;
+    $('waveLine').textContent = rz ? rz.name : advL ? `${CHAPTERS.find((c) => c.id === advL.chapter).name.replace(/^(La|Le|Les) /, '')} ${advL.index + 1}`
       : t.w === 0 ? 'Préparation' : t.mo === 'raid' ? 'Raid du Titan'
       : t.mo === 'egg' ? `Vague ${t.w}/5` : t.mo === 'classic' ? (t.w > 10 ? 'Boss final' : `Manche ${t.w}/10`)
       : t.mo === 'endless' ? `Manche ${t.w}` : `Vague ${t.w}`;
@@ -1790,7 +1952,8 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     updateObjective(t, s.me, mineNow ? mineNow.m : 0);
     const choosing = (t.ch || []).filter((n) => n !== myName);
     const run = t.mo === 'classic' || t.mo === 'endless';
-    $('phaseLine').textContent = t.ph === 'break' && choosing.length && !s.me.of
+    $('phaseLine').textContent = rz && rp ? `Niveau ${rp.lv} · ${rp.lv >= RPG.MAX_LEVEL ? 'max' : `${fmt(rp.xp)} / ${fmt(rp.xn)} XP`} · Dégâts ${rp.dm}`
+      : t.ph === 'break' && choosing.length && !s.me.of
       ? `${choosing.join(', ')} choisi${choosing.length > 1 ? 'ssent' : 't'} un pouvoir…`
       : t.ph === 'break'
       ? `Prochaine ${run ? 'manche' : 'vague'} dans ${t.pe}s`
@@ -1946,7 +2109,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     }
     if (toonFx.length > 160) toonFx = toonFx.slice(-160);
   }
-  if (location.hostname === 'localhost') { window.__fx = (slow = 1) => { const n = toonFx.length; cartoonBurst(cam.x, cam.y, 1.2, 45); for (const f of toonFx.slice(n)) f.d *= slow; }; window.__fxn = () => [toonFx.length, fancy(), settings.quality]; window.__world = world; } // (essais en local)
+  if (location.hostname === 'localhost') { window.__fx = (slow = 1) => { const n = toonFx.length; cartoonBurst(cam.x, cam.y, 1.2, 45); for (const f of toonFx.slice(n)) f.d *= slow; }; window.__fxn = () => [toonFx.length, fancy(), settings.quality]; window.__world = world; window.__latest = () => latest; } // (essais en local)
   // Pièces et bonus scintillent de temps en temps (seulement ceux à l'écran)
   function sparkle(st, dt) {
     if (!fancy() || !st) return;
@@ -2341,7 +2504,8 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     let drawn = snakes.some((s) => s.f & 8) ? snakes.map((s) => (s.f & 8 ? { ...s, r: s.r * 1.3 } : s)) : snakes;
     if (drawn.some((s) => s.hid)) drawn = drawn.filter((s) => !s.hid); // le Ver des sables, enfoui
     const advT = st && st.team.mo === 'adventure' && ADV_LEVEL[st.team.lv];
-    world.setTheme(advT ? CHAPTERS.find((c) => c.id === advT.chapter).theme : null); // sol du monde
+    const rpgZ = st && st.team.mo === 'rpg' && RPG.ZONE[st.team.lv];
+    world.setTheme(advT ? CHAPTERS.find((c) => c.id === advT.chapter).theme : rpgZ ? rpgZ.theme : null); // sol du monde
     world.update(drawn, food, now, st ? st.pu : [], st ? st.chunks : [], st ? st.coins : []);
     // Turbo : étincelles dorées qui s'échappent derrière la tête
     if (st) {
@@ -2392,16 +2556,23 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         if (s.al) col = '#ff9de2'; // bébé allié (Sauvetage)
         if (s.ti) col = '#ff4d5e'; // le Titan
         if (s.ch) col = myLen && s.m < myLen ? '#5ff0b5' : '#ff4d5e'; // champion : mangeable ou pas
+        if (s.rp) { // RPG : barre de vie (et niveau des monstres)
+          const [lvl, pct, tier] = s.rp, w = tier === 2 ? 110 : tier === 1 ? 80 : 60, y = pr.y + 6;
+          ctx.fillStyle = 'rgba(5,7,15,.9)'; ctx.fillRect(pr.x - w / 2 - 2, y - 2, w + 4, 10);
+          ctx.fillStyle = s.t ? (tier ? '#ff8c1a' : '#ff4d5e') : '#5ff0b5'; ctx.fillRect(pr.x - w / 2, y, (w * Math.max(0, Math.min(100, pct))) / 100, 6);
+          const myLv = latest && latest.me.rp ? latest.me.rp.lv : 1;
+          col = !s.t ? (isMe ? '#ffc23d' : '#5ff0b5') : tier === 2 ? '#ffc23d' : lvl > myLv + 2 ? '#ff4d5e' : lvl < myLv - 2 ? '#8a93a6' : '#ffb3ba';
+        }
         ctx.font = '400 19px "Lilita One", system-ui, sans-serif';
         ctx.fillStyle = s.t || isMe ? col : '#f2f4fa';
-        const num = s.f & 8 ? `${fmt(s.m)} ×2` : fmt(s.m);
+        const num = s.rp && s.t ? `Niv ${s.rp[0]}` : s.f & 8 ? `${fmt(s.m)} ×2` : fmt(s.m);
         ctx.strokeText(num, pr.x, pr.y);
         ctx.fillText(num, pr.x, pr.y);
         if (s.ch) drawCrown(pr.x, pr.y - (settings.names ? 40 : 24));
         if (!settings.names) continue;
-        const label = s.ti ? (st.team.mo === 'classic' ? 'ROI DES SERPENTS' : 'TITAN') : s.ch ? `CHAMPION · ${s.n}` : s.ro ? `${s.n} · ${s.ro === 'g' ? 'Gardien' : 'Éclaireur'}` : s.n;
+        const label = s.rp && s.t && s.rp[2] ? `${s.rp[2] === 2 ? 'BOSS' : 'ÉLITE'} · ${s.n}` : s.ti ? (st.team.mo === 'classic' ? 'ROI DES SERPENTS' : 'TITAN') : s.ch ? `CHAMPION · ${s.n}` : s.ro ? `${s.n} · ${s.ro === 'g' ? 'Gardien' : 'Éclaireur'}` : s.n;
         ctx.font = '800 12px Nunito, system-ui, sans-serif';
-        ctx.fillStyle = s.ch ? '#ffc23d' : s.al ? '#ff9de2' : s.t ? '#ffb3ba' : isMe ? '#ffc23d' : '#5ff0b5';
+        ctx.fillStyle = s.rp && s.t ? col : s.ch ? '#ffc23d' : s.al ? '#ff9de2' : s.t ? '#ffb3ba' : isMe ? '#ffc23d' : '#5ff0b5';
         ctx.strokeText(label, pr.x, pr.y - 18);
         ctx.fillText(label, pr.x, pr.y - 18);
       }

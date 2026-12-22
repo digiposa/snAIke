@@ -6,6 +6,7 @@ const path = require('path');
 const { WebSocketServer } = require('ws');
 const { Game, C } = require('./src/game');
 const P = require('./src/progress');
+const RPG = require('./src/rpg');
 const LB = require('./src/leaderboard');
 const { verifyIdToken } = require('./src/google');
 
@@ -155,6 +156,10 @@ async function api(req, res, url) {
           : body.op === 'redeem' ? P.redeem(p, String(body.gift || '').trim().toUpperCase(), P.giftAmount(process.env.GIFT_CODES, body.gift))
             : body.op === 'rename' ? P.rename(p, body.name)
               : body.op === 'daily' ? P.claimDaily(p)
+                : body.op === 'rpgStat' ? P.rpgStat(p, String(body.stat || ''))
+                  : body.op === 'rpgEquip' ? P.rpgEquip(p, String(body.id || ''))
+                    : body.op === 'rpgUnequip' ? P.rpgUnequip(p, String(body.slot || ''))
+                      : body.op === 'rpgSell' ? P.rpgSell(p, String(body.id || ''))
           : { ok: false, error: 'Action inconnue' };
     if (r.ok) saveProfiles();
     return sendJson(res, r.ok ? 200 : 400, { ...r, profile: P.publicView(p) });
@@ -232,7 +237,8 @@ wss.on('connection', (ws) => {
       if (!room) {
         room = { code, game: new Game(), clients: new Set() };
         if (msg.lobby) room.game.toLobby(); // multijoueur : on se retrouve d'abord dans le salon
-        else if (msg.mode === 'adventure' && !P.levelUnlocked(profiles[P.cleanCode(msg.code)], msg.level)) {
+        else if ((msg.mode === 'adventure' && !P.levelUnlocked(profiles[P.cleanCode(msg.code)], msg.level))
+          || (msg.mode === 'rpg' && !RPG.zoneOpen((profiles[P.cleanCode(msg.code)] || {}).rpg || RPG.newHero(), msg.level))) {
           rooms.delete(code);
           ws.send(JSON.stringify({ t: 'error', msg: "Ce niveau n'est pas encore débloqué." }));
           ws.close();
@@ -259,7 +265,7 @@ wss.on('connection', (ws) => {
       ws.profile = prof ? prof.code : null;
       const look = P.allowedSkin(prof, msg.skin, msg.variant);
       const pl = room.game.addPlayer(cleanName(msg.name), look.skin, {
-        variant: look.variant, perks: prof ? P.perksOf(prof) : undefined,
+        variant: look.variant, perks: prof ? P.perksOf(prof) : undefined, hero: (prof && prof.rpg) || RPG.newHero(),
       });
       ws.room = room;
       ws.pid = pl.id;
@@ -269,6 +275,8 @@ wss.on('connection', (ws) => {
       console.log(`[${code}] ${pl.name} a rejoint (${room.clients.size} joueur(s))`);
     } else if (msg.t === 'in' && ws.room) {
       ws.room.game.setInput(ws.pid, msg.a, msg.b);
+    } else if (msg.t === 'skill' && ws.room && ws.pid) {
+      ws.room.game.useSkill(ws.pid, Number(msg.i) | 0);
     } else if (msg.t === 'sprint' && ws.room) {
       ws.room.game.sprint(ws.pid);
     } else if (msg.t === 'pick' && ws.room) {

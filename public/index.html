@@ -100,6 +100,7 @@
 
     <div id="modes" class="playArea">
       <button id="advBtn" type="button" class="btn friends advBtn"><svg><use href="#i-map"/></svg>Aventure</button>
+      <button id="rpgBtn" type="button" class="btn friends rpgBtn"><svg><use href="#i-shield"/></svg>RPG</button>
       <button id="soloModeBtn" type="button" class="btn friends soloMode"><svg><use href="#i-snake"/></svg><span>Mode : Classique</span></button>
       <button id="tabMulti" type="button" class="btn friends"><svg><use href="#i-users"/></svg>Jouer avec des amis</button>
     </div>
@@ -218,6 +219,10 @@
     <div id="touchHint" class="hidden"><div class="hand"></div>Pose le doigt n'importe où<br>et glisse pour diriger</div>
     <div id="toast"></div>
     <button id="sprintBtn" type="button" class="sprintBtn hidden" aria-label="Sprint (barre d'espace)"><i></i><svg><use href="#i-bolt"/></svg><small>Espace</small></button>
+    <div id="skillBtns" class="skillBtns hidden">
+      <button type="button" class="skillBtn" data-i="0" aria-label="Morsure venimeuse (touche 1)"><i></i><svg><use href="#i-fang"/></svg><small>1</small></button>
+      <button type="button" class="skillBtn" data-i="1" aria-label="Charge (touche 2)"><i></i><svg><use href="#i-dash"/></svg><small>2</small></button>
+    </div>
     <div id="objBar" class="hidden" aria-live="polite"><svg><use href="#i-target"/></svg><span id="objText"></span><i><b id="objFill"></b></i></div>
     <div id="eventChip" class="hidden" aria-live="polite"></div>
     <div id="boonBar" aria-label="Tes pouvoirs"></div>
@@ -240,6 +245,40 @@
       <p id="advIntro" class="hint advIntro"></p>
       <div id="advPath" class="advPath"></div>
       <div id="advDetail" class="advDetail"></div>
+    </div>
+  </div>
+
+  <!-- RPG : le village (héros, équipement, quêtes, zones) -->
+  <div id="rpgModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rpgTitle">
+    <div class="panel wide rpgPanel">
+      <div class="panelHead"><h2 id="rpgTitle">Le Village</h2><button id="closeRpg" type="button" class="iconBtn flat close" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
+      <div class="rpgBody">
+        <section class="rpgCard rpgHero">
+          <div class="rpgHeroTop"><span class="lvl"><b id="rpgLvl">1</b></span><div class="rpgXp"><div class="rpgXpTxt"><span>Héros</span><span id="rpgXpTxt"></span></div><div class="xpBar"><i id="rpgXpFill"></i></div></div>
+            <div class="rpgGold"><svg><use href="#i-coin"/></svg><b id="rpgGold">0</b></div></div>
+          <div id="rpgDerived" class="rpgDerived"></div>
+          <p id="rpgPts" class="hint"></p>
+          <div id="rpgStats" class="rpgStats"></div>
+        </section>
+        <section class="rpgCard">
+          <h3>Équipement <span class="hint">· le Forgeron</span></h3>
+          <div id="rpgGear" class="rpgGear"></div>
+          <div id="rpgBag" class="rpgBag"></div>
+          <div id="rpgItem" class="rpgItem hidden"></div>
+        </section>
+        <section class="rpgCard">
+          <h3>Quêtes <span class="hint">· la Chamane</span></h3>
+          <ul id="rpgQuests" class="rpgQuests"></ul>
+        </section>
+        <section class="rpgCard">
+          <h3>Compétences <span class="hint">· l'Ancien</span></h3>
+          <ul id="rpgSkills" class="rpgSkills"></ul>
+        </section>
+        <section class="rpgCard rpgZonesCard">
+          <h3>Partir à l'aventure</h3>
+          <div id="rpgZones" class="rpgZones"></div>
+        </section>
+      </div>
     </div>
   </div>
 
