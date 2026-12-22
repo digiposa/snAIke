@@ -38,6 +38,21 @@ export const OUTLINE = 0.07; // épaisseur du contour, en fraction du rayon du s
 const outlineCache = new Map();
 let outlinesOn = true;
 // Affiche ou masque tous les contours (option de qualité « Basse »)
+// Matériaux lumineux (flammes, yeux, lave, trou noir…) : avec le halo (qualité haute), leur couleur
+// dépasse 1 et seuls eux « bavent » de lumière ; sinon ils gardent leur couleur normale.
+const glowMats = new Set();
+let glowK = 1;
+export function glow(m) {
+  m.userData.glowBase = m.color.clone();
+  m.color.copy(m.userData.glowBase).multiplyScalar(glowK);
+  glowMats.add(m);
+  return m;
+}
+export function setGlow(k) {
+  glowK = k;
+  for (const m of glowMats) m.color.copy(m.userData.glowBase).multiplyScalar(k);
+}
+
 export function setOutlines(on) {
   outlinesOn = on;
   for (const m of outlineCache.values()) m.visible = on;

@@ -1080,7 +1080,7 @@ class Game {
       const p = ti.parts[idx];
       this.stat(a, 'cuts');
       this.hit(a, 'cut', 100, p.x, p.y);
-      this.events.push({ k: 'weak', p: a.playerId, x: Math.round(p.x), y: Math.round(p.y), hp: this.raid.hp, d: dmg });
+      this.events.push({ k: 'weak', p: a.playerId, i: ti.id, x: Math.round(p.x), y: Math.round(p.y), hp: this.raid.hp, d: dmg });
       if (this.raid.hp <= 0) this.titanDown(ti);
       return true;
     }
@@ -1095,7 +1095,7 @@ class Game {
     a.mass = Math.max(C.START_MASS, a.mass * 0.92);
     if (!(a.bonkMsg > t)) { // (un seul message de temps en temps)
       a.bonkMsg = t + 2;
-      this.events.push({ k: 'bonk', p: a.playerId, x: Math.round(p.x), y: Math.round(p.y) });
+      this.events.push({ k: 'bonk', p: a.playerId, i: a.id, x: Math.round(p.x), y: Math.round(p.y) });
     }
   }
 
@@ -1110,7 +1110,7 @@ class Game {
     }
     s.angle = s.targetAngle = Math.atan2(s.head.y - ti.head.y, s.head.x - ti.head.x); // projeté loin de la tête
     s.ghostUntil = t + 1.2;
-    this.events.push({ k: 'bite', p: s.playerId, x: Math.round(s.head.x), y: Math.round(s.head.y), h: s.hue });
+    this.events.push({ k: 'bite', p: s.playerId, i: s.id, x: Math.round(s.head.x), y: Math.round(s.head.y), h: s.hue });
   }
 
   titanDown(ti) {
@@ -1647,7 +1647,7 @@ class Game {
     this.stat(by, 'cuts');
     const h = lostParts[0];
     this.hit(by, 'cut', 10, h.x, h.y);
-    this.events.push({ k: 'cut', v: s.name, by: by.name, vb: s.isBot ? 1 : 0, x: Math.round(h.x), y: Math.round(h.y), h: s.hue });
+    this.events.push({ k: 'cut', v: s.name, i: s.id, by: by.name, vb: s.isBot ? 1 : 0, x: Math.round(h.x), y: Math.round(h.y), h: s.hue });
   }
 
   // Grosse boule laissée par un morceau de serpent coupé (rendue avec le skin du serpent)

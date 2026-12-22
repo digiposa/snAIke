@@ -12,7 +12,11 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { SKINS, variantMaterial } from './skins.js';
 import { SKIN_ORDER } from '../src/progress.js';
 import { makePickup, makeSnakeFx } from './powerups.js';
-import { OUTLINE, outlineGroup, outlineMaterial, setOutlines, toon } from './toon.js';
+import { OUTLINE, outlineGroup, outlineMaterial, setGlow, setOutlines, toon } from './toon.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { terrainTile } from './terrain.js';
 
 const BG = 0x0a0e17;
@@ -57,6 +61,7 @@ export class World3D {
     this.snakeFx = new Map(); // id du serpent -> effets des bonus (bouclier, aimant)
     this.pickups = new Map(); // id du bonus -> pastille 3D
     this.bulges = new Map(); // id du serpent -> instants où il a avalé quelque chose
+    this.flashes = new Map(); // id du serpent -> fin de son clignotement blanc (touché)
     this.lastNow = 0;
 
     // Nourriture
@@ -66,7 +71,7 @@ export class World3D {
     scene.add(this.food);
     // Pièces (pluie de pièces) : disques dorés, debout, qui tournent
     const coinGeo = new CylinderGeometry(1, 1, 0.22, 24).rotateX(Math.PI / 2);
-    this.coins = new InstancedMesh(coinGeo, toon({ color: 0xffc23d }), 400);
+    this.coins = new InstancedMesh(coinGeo, toon({ color: 0xffc23d, emissive: 0xffa21a, emissiveIntensity: 0.55 }), 400); // (brillent avec le halo)
     this.coins.count = 0;
     this.coins.frustumCulled = false;
     this.coins.castShadow = true;
@@ -174,11 +179,23 @@ export class World3D {
       if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     }
     setOutlines(q !== 'low');
+    // Halo lumineux (qualité haute) : seuls les matériaux « lumineux » dépassent le seuil
+    this.bloomOn = q === 'high';
+    setGlow(this.bloomOn ? 1.5 : 1);
+    if (this.bloomOn && !this.composer) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloom = new UnrealBloomPass(new Vector2(256, 256), 0.5, 0.45, 1.0); // force, rayon, seuil
+      this.composer.addPass(this.bloom);
+      this.composer.addPass(new OutputPass());
+    }
+    if (this.composer) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); if (this.W > 1) this.composer.setSize(this.W, this.H); }
   }
 
   resize(W, H) {
     this.W = W; this.H = H;
     this.renderer.setSize(W, H, false);
+    if (this.composer) this.composer.setSize(W, H);
     this.camera.aspect = W / H;
     this.camera.updateProjectionMatrix();
   }
@@ -299,6 +316,9 @@ export class World3D {
       const r = s.r;
       const y0 = r * 0.62;
 
+      const fl = this.flashes.get(s.i);
+      const flashK = fl && now < fl ? (fl - now) / 220 : 0;
+      if (fl && now >= fl) this.flashes.delete(s.i);
       const bulges = this.bulges.get(s.i);
       if (bulges) {
         while (bulges.length && (now - bulges[0]) / BULGE_MS > n + 3) bulges.shift();
@@ -334,6 +354,7 @@ export class World3D {
           batch.body.setMatrixAt(cnt.body, m);
           batch.skin.bodyColor(s.h, bot, k, col, s.v);
           if (s.b) { if (batch.skin.bodyModel) col.multiplyScalar(1.35); else col.lerp(WHITE, 0.22); }
+          if (flashK > 0) { if (batch.skin.bodyModel) col.setScalar(1 + 0.45 * flashK); else col.lerp(WHITE, 0.8 * flashK); } // (< 1,5 : pas le marqueur des rayures)
           batch.body.setColorAt(cnt.body, col);
           cnt.body++;
 
@@ -548,8 +569,12 @@ export class World3D {
   }
 
   render() {
-    this.renderer.render(this.scene, this.camera);
+    if (this.bloomOn && this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   }
+
+  // Un serpent touché (coupé, mordu) clignote en blanc un instant
+  flash(id, now) { this.flashes.set(id, now + 220); }
 
   // Point du sol (coordonnées du jeu) sous un point de l'écran, ou null.
   screenToGround(sx, sy) {

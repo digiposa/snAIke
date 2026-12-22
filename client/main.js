@@ -745,9 +745,9 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
   // ---------- Options (mémorisées dans le navigateur) ----------
 
   const QUALITY_HINT = {
-    high: 'Ombres fines, contours, pleine résolution.',
-    medium: 'Bon compromis, conseillé sur téléphone.',
-    low: 'Sans ombres ni contours : le plus fluide.',
+    high: 'Tout : lueurs (lave, flammes, yeux, pièces), effets cartoon, ombres fines, pleine résolution.',
+    medium: 'Effets cartoon, sans les lueurs : conseillé sur téléphone.',
+    low: 'Sans ombres, contours ni effets : le plus fluide.',
   };
   const ZOOMS = { near: 1.35, normal: 1, far: 0.78, xfar: 0.62 }; // plus grand = plus près
   const ZOOM_ORDER = ['near', 'normal', 'far', 'xfar'];
@@ -1320,6 +1320,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       if (e.k === 'clear') sound.play('clear');
       if (e.k === 'd') {
         burst(e.x, e.y, e.h, e.vb ? 26 : 40);
+        if (e.e) cartoonBurst(e.x, e.y, 1.1, e.h); // mangé : bouffées, étoiles, onde de choc
         if (!e.vb) feed(e.by ? `${e.by} a mangé ${e.v}` : `${e.v} s'est écrasé contre la bordure`, 'bad');
         else if (e.by && !e.bb) feed(`${e.by} a mangé ${e.v} !`, 'good');
       } else if (e.k === 'wave' && latest && latest.team && latest.team.mo === 'adventure' && e.w === 1) {
@@ -1334,6 +1335,8 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         banner(`VAGUE ${e.w}<small>${e.w % 10 === 0 ? "Une Hydre approche… coupe-la, elle se divise !" : e.w % 5 === 0 ? 'Un Léviathan approche…' : solo ? 'Bonne chance !' : 'Restez groupés !'}</small>`);
       } else if (e.k === 'cut') {
         burst(e.x, e.y, e.h, 30);
+        cartoonBurst(e.x, e.y, 0.7, e.h);
+        if (e.i) world.flash(e.i, performance.now()); // il clignote en blanc
         feed(`${e.by} a coupé ${e.v} !`, e.vb ? 'good' : 'bad');
       } else if (e.k === 'pu') {
         const info = POWERUP_INFO[e.t];
@@ -1369,14 +1372,19 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         addPop(e.x, e.y, 'ÉTOURDI !', '#ffc23d', 36);
         sound.play('clear');
       } else if (e.k === 'bonk') {
+        if (e.i) world.flash(e.i, performance.now());
         if (e.p === myPid) { addPop(e.x, e.y, 'BLINDÉ !', '#aab3c5', 28); impact(6, 0.04); feed("Son corps est blindé : attends qu'il soit étourdi après sa charge", 'bad'); }
       } else if (e.k === 'weak') {
         burst(e.x, e.y, 45, 50);
+        cartoonBurst(e.x, e.y, 1.4, 45);
+        if (e.i) world.flash(e.i, performance.now());
         sound.play('gulp');
         impact(e.p === myPid ? 14 : 6, 0.05);
         if (e.p === myPid) addPop(e.x, e.y, e.d > 1 ? 'COUP DOUBLE !' : 'POINT FAIBLE !', '#ffc23d', e.d > 1 ? 40 : 34);
       } else if (e.k === 'bite') {
         burst(e.x, e.y, e.h, 40);
+        cartoonBurst(e.x, e.y, 1, 0);
+        if (e.i) world.flash(e.i, performance.now());
         if (e.p === myPid) {
           addPop(e.x, e.y, 'MORDU ! −50 %', '#ff4d5e', 32); impact(16, 0.06); sound.play('hurt');
           feed('Ta longueur t’a sauvé : rattrape tes boules pour regrossir', 'bad');
@@ -1918,6 +1926,98 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
 
   // ---------- Particules ----------
 
+  // ---------- Effets cartoon (qualité moyenne et haute) ----------
+  // Bouffées blanches cernées de noir, petites étoiles et onde de choc au sol, quand un serpent est mangé ou coupé
+  let toonFx = [];
+  const fancy = () => settings.quality !== 'low' && !reduceMotion;
+  function cartoonBurst(x, y, size = 1, hue = 45) {
+    if (!fancy()) return;
+    const t = performance.now();
+    toonFx.push({ k: 'wave', x, y, t, d: 420, r: 150 * size, hue });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.6;
+      toonFx.push({ k: 'puff', x, y, a, v: (70 + Math.random() * 60) * size, t, d: 480 + Math.random() * 160, r: (14 + Math.random() * 10) * size });
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * Math.PI * 2;
+      toonFx.push({ k: 'star', x, y, a, v: (120 + Math.random() * 90) * size, t, d: 560, r: (9 + Math.random() * 6) * size, rot: Math.random() * 3 });
+    }
+    if (toonFx.length > 160) toonFx = toonFx.slice(-160);
+  }
+  if (location.hostname === 'localhost') { window.__fx = (slow = 1) => { const n = toonFx.length; cartoonBurst(cam.x, cam.y, 1.2, 45); for (const f of toonFx.slice(n)) f.d *= slow; }; window.__fxn = () => [toonFx.length, fancy(), settings.quality]; } // (essais en local)
+  function drawStar(cx, cy, r, rot) {
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const rr = i % 2 ? r * 0.42 : r, a = rot + (i / 8) * Math.PI * 2;
+      ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+  }
+  function drawToonFx(now) {
+    if (!toonFx.length) return;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (const f of toonFx) {
+      const u = (now - f.t) / f.d;
+      if (u < 0 || u >= 1) continue;
+      if (f.k === 'wave') { // onde de choc au sol
+        const ring = groundRing(f.x, f.y, f.r * (0.25 + 0.75 * Math.sqrt(u)), 2, 28);
+        if (!ring) continue;
+        ctx.globalAlpha = 1 - u;
+        ctx.strokeStyle = '#05070f'; ctx.lineWidth = 7 * (1 - u) + 2; strokePts(ring); ctx.stroke();
+        ctx.strokeStyle = `hsl(${f.hue},100%,75%)`; ctx.lineWidth = 3.5 * (1 - u) + 1; strokePts(ring); ctx.stroke();
+        continue;
+      }
+      const e = 1 - (1 - u) * (1 - u); // départ vif, arrivée douce
+      const pr = world.project(f.x + Math.cos(f.a) * f.v * e, f.y + Math.sin(f.a) * f.v * e, 20 + 30 * e);
+      if (!pr.front) continue;
+      const k = world.pxPerUnit;
+      ctx.globalAlpha = u < 0.7 ? 1 : (1 - u) / 0.3;
+      if (f.k === 'puff') { // bouffée : grossit puis s'évapore
+        const r = f.r * k * (0.6 + 0.8 * e) * (u > 0.7 ? 1 - (u - 0.7) : 1);
+        ctx.beginPath(); ctx.arc(pr.x, pr.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 3;
+        ctx.stroke(); ctx.fill();
+      } else { // étoile qui tourne
+        drawStar(pr.x, pr.y, f.r * k * (1 - 0.5 * u), f.rot + u * 4);
+        ctx.fillStyle = u < 0.5 ? '#fff6c8' : '#ffc23d'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 2.5;
+        ctx.stroke(); ctx.fill();
+      }
+    }
+    ctx.restore();
+    toonFx = toonFx.filter((f) => now - f.t < f.d);
+  }
+
+  // Traînée de vitesse : deux traits blancs qui suivent le corps derrière la tête (sprint, Turbo, Dash)
+  function drawTrails(snakes) {
+    if (!fancy()) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const s of snakes) {
+      const fast = (s.b && !s.t) || (s.f & 16) || (s.f & 1);
+      if (!fast || s.hid) continue;
+      const n = Math.min(s.p.length / 2, 16);
+      if (n < 4) continue;
+      for (const side of [-1, 1]) {
+        let prev = null;
+        for (let k = 1; k < n; k++) {
+          const x = s.p[k * 2], y = s.p[k * 2 + 1], px = s.p[k * 2 - 2], py = s.p[k * 2 - 1];
+          const a = Math.atan2(y - py, x - px) + Math.PI / 2;
+          const off = s.r * 1.05;
+          const pr = world.project(x + Math.cos(a) * off * side, y + Math.sin(a) * off * side, s.r * 0.9);
+          if (prev && pr.front) {
+            ctx.globalAlpha = 0.55 * (1 - k / n);
+            ctx.strokeStyle = s.f & 16 ? '#a8ffe0' : '#ffffff';
+            ctx.lineWidth = Math.max(1, 4 * (1 - k / n));
+            ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(pr.x, pr.y); ctx.stroke();
+          }
+          prev = pr.front ? pr : null;
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   function burst(x, y, hue, n) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -2244,6 +2344,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     // Calque 2D
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    if (st) drawTrails(drawn);
     if (mine && rush > 0.05) { // direction de la marche, à l'écran
       const h0 = world.project(mine.p[0], mine.p[1], 0), h1 = world.project(mine.p[0] + Math.cos(mine.a) * 60, mine.p[1] + Math.sin(mine.a) * 60, 0);
       drawSpeedLines(dt, Math.atan2(h1.y - h0.y, h1.x - h0.x));
@@ -2354,6 +2455,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       ctx.beginPath(); ctx.arc(pr.x, pr.y, p.r * world.pxPerUnit, 0, Math.PI * 2); ctx.fill();
     }
     particles = particles.filter((p) => p.life > 0);
+    drawToonFx(now);
 
     if (st) {
       // Flèches vers les coéquipiers hors écran

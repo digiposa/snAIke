@@ -14,7 +14,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ellipsoidNormals, firstMesh, loadGLB, splitBy, splitHead, tubeNormals } from './models.js';
-import { colorize, toon } from './toon.js';
+import { colorize, toon, glow } from './toon.js';
 import { CATALOG } from '../src/progress.js';
 
 // Variantes de couleur (boutique) : teinte multipliée par la texture du modèle Tripo.
@@ -66,6 +66,7 @@ function mat(key, make) {
 const hsl = (h, s, l) => new Color().setHSL(((h % 360) + 360) % 360 / 360, s, l);
 const std = (key, opts) => mat(key, () => toon(opts));
 const basic = (key, opts) => mat(key, () => new MeshBasicMaterial(opts));
+const glowBasic = (key, opts) => mat(key, () => glow(new MeshBasicMaterial(opts))); // (brille avec le halo)
 
 function part(geo, material, x, y, z, sx = 1, sy = 1, sz = 1) {
   const m = new Mesh(geo, material);
@@ -585,13 +586,13 @@ const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 1.9, at: [-0.2,
 const GALAXY_BODY_GLB = { url: 'models/galaxy-body.glb', scale: 2.1, stretch: 1.55 };
 
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
-function prepareBow(gltf, glow = false) {
+function prepareBow(gltf, shine = false) {
   const { geometry, material } = firstMesh(gltf);
   geometry.computeBoundingBox();
   const b = geometry.boundingBox;
   geometry.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
   // glow : des flammes, qui brillent par elles-mêmes (pas d'ombre propre)
-  return { geometry, material: glow ? new MeshBasicMaterial({ map: material.map }) : toon({ map: material.map }) };
+  return { geometry, material: shine ? glow(new MeshBasicMaterial({ map: material.map })) : toon({ map: material.map }) };
 }
 
 // Tête modèle avec une décoration accrochée derrière (nœud du bonbon, collerette de la jungle)
@@ -715,7 +716,7 @@ export async function loadModels() {
         col.set([c.r, c.g, c.b], i * 3);
       }
       R.geometry.setAttribute('color', new Float32BufferAttribute(col, 3));
-      R.material = new MeshBasicMaterial({ vertexColors: true });
+      R.material = glow(new MeshBasicMaterial({ vertexColors: true }));
       PROC.galaxy.ringModel = R;
     }],
     [GALAXY_BODY_GLB.url, (g) => {
@@ -766,7 +767,7 @@ function addJetpack(g, P, h, tc = 0) {
   const m = new Mesh(P.geometry, tint(P.material, tc));
   m.castShadow = true;
   wrap.add(m);
-  const flameMat = basic(`rf:${h}`, { color: hsl(h, 1, 0.7), transparent: true, opacity: 0.85 });
+  const flameMat = glowBasic(`rf:${h}`, { color: hsl(h, 1, 0.7), transparent: true, opacity: 0.85 });
   const flames = nozzles.map(([x, y, z]) => {
     const f = new Mesh(FLAME, flameMat);
     f.position.set(x, y, z);
@@ -786,7 +787,7 @@ function addJetpack(g, P, h, tc = 0) {
 
 function modelRobotHead(M, h, v = 0) {
   const tc = tintFor('robot', v);
-  const glow = basic(`rg:${h}`, { color: hsl(h, 1, 0.62), side: DoubleSide }); // bouche lumineuse
+  const glow = glowBasic(`rg:${h}`, { color: hsl(h, 1, 0.62), side: DoubleSide }); // bouche lumineuse
   const grill = std('robot-grill', { color: 0x1a1f2b, roughness: 0.8, side: DoubleSide });
   const { g, upper, jaw } = mountHead(M, ROBOT_GLB.head, grill, glow, tc);
   const fly = robot.packModel ? addJetpack(g, robot.packModel, h, tc) : null;
@@ -832,7 +833,7 @@ const dragon = {
     const scale = std('d', { color: 0xb01a10, roughness: 0.55, metalness: 0.1, flatShading: true });
     const dark = std('dd', { color: 0x4a0606, roughness: 0.7 });
     const gold = std('gold', { color: GOLD, roughness: 0.35, metalness: 0.4 });
-    const eye = basic('dragon-eye', { color: 0xffd23f });
+    const eye = glowBasic('dragon-eye', { color: 0xffd23f });
     const slit = basic('slit', { color: 0x140804 });
     const wingMat = WING_MAT();
 
@@ -914,8 +915,8 @@ const robot = {
     const g = new Group();
     const metal = std('robot-metal', { color: 0xc3cbd9, roughness: 0.3, metalness: 0.75, flatShading: true });
     const dark = std('robot-dark', { color: 0x4a5368, roughness: 0.5, metalness: 0.6 });
-    const glow = basic(`rg:${h}`, { color: hsl(h, 1, 0.62) });
-    const flame = basic(`rf:${h}`, { color: hsl(h, 1, 0.7), transparent: true, opacity: 0.85 });
+    const glow = glowBasic(`rg:${h}`, { color: hsl(h, 1, 0.62) });
+    const flame = glowBasic(`rf:${h}`, { color: hsl(h, 1, 0.7), transparent: true, opacity: 0.85 });
 
     const steel = std('robot-steel', { color: 0x8a94a8, roughness: 0.35, metalness: 0.7, flatShading: true });
     const grill = std('robot-grill', { color: 0x1a1f2b, roughness: 0.8, side: DoubleSide });
@@ -1096,9 +1097,9 @@ function procSkin(id, d) {
     accent2: std(`${id}:acc2`, { color: d.accent2 ?? d.accent ?? 0xffffff }),
     gold: std('gold', { color: GOLD }),
     white: std('white', { color: 0xffffff }),
-    glow: basic(`${id}:glow`, { color: d.glow ?? 0xffa024 }),
-    glow2: basic(`${id}:glow2`, { color: d.glow2 ?? d.glow ?? 0xffe066 }),
-    eyeGlow: basic(`${id}:eye`, { color: d.eyeGlow ?? 0xff3b30 }),
+    glow: glowBasic(`${id}:glow`, { color: d.glow ?? 0xffa024 }),
+    glow2: glowBasic(`${id}:glow2`, { color: d.glow2 ?? d.glow ?? 0xffe066 }),
+    eyeGlow: glowBasic(`${id}:eye`, { color: d.eyeGlow ?? 0xff3b30 }),
     socket: std('socket', { color: 0x111015 }),
   });
   const pattern = PATTERN[d.pattern || 'stripes'];
@@ -1111,7 +1112,7 @@ function procSkin(id, d) {
     extras: (d.extras || []).map((e) => ({
       geometry: e.geo === 'cone' ? cone : e.geo === 'flat' ? flatCone : e.geo === 'gem' ? gem : e.geo === 'torus'
         ? new TorusGeometry(1, 0.12, 6, 16, Math.PI).rotateY(Math.PI / 2) : new SphereGeometry(1, 8, 6),
-      material: e.glow ? new MeshBasicMaterial({ color: e.color }) : toon({ color: e.color }),
+      material: e.glow ? glow(new MeshBasicMaterial({ color: e.color })) : toon({ color: e.color }),
       every: e.every || 2, until: e.until ?? 0.9, y: e.y ?? 0.8, scale: e.scale || [0.3, 0.6, 0.3],
     })),
     head(h, bot) {
