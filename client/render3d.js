@@ -3,7 +3,7 @@
 // La caméra garde une orientation fixe (le nord en haut de l'écran), inclinée au-dessus du joueur.
 
 import {
-  CanvasTexture, CircleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
+  AdditiveBlending, CanvasTexture, CircleGeometry, Color, NormalBlending, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Plane, Quaternion,
   Raycaster, RepeatWrapping, RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, Group,
@@ -143,7 +143,9 @@ export class World3D {
     this.worldR = r;
     if (this.arena) {
       this.scene.remove(this.arena.floor, this.arena.outside, this.arena.wall);
+      if (this.arena.anim) this.scene.remove(this.arena.anim);
     }
+    this.animTex = {}; // (leur répétition dépend de la taille de l'arène)
     const tile = hexTile();
     const floorTex = new CanvasTexture(tile);
     floorTex.wrapS = floorTex.wrapT = RepeatWrapping;
@@ -163,12 +165,21 @@ export class World3D {
     wall.position.y = 18;
     this.scene.add(floor, outside, wall);
     this.arena = { floor, outside, wall, hexTex: floorTex };
+    // Sol animé des mondes de l'Aventure : un calque qui glisse au-dessus (ombres de nuages, reflets de glace)
+    const anim = new Mesh(new CircleGeometry(r, 96), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    anim.rotation.x = -Math.PI / 2;
+    anim.position.y = 0.6;
+    anim.visible = false;
+    this.scene.add(anim);
+    this.arena.anim = anim;
     this.terrains = {}; // (les textures des mondes dépendent de la taille de l'arène)
     this.theme = undefined; // nouveau sol : la lueur du chapitre sera réappliquée
   }
 
   // Qualité graphique : high (tout), medium (moins de pixels et d'ombre), low (ni ombres ni contours)
   setQuality(q) {
+    this.quality = q;
+    if (this.arena && this.arena.anim) this.arena.anim.visible = !!this.arena.anim.userData.kind && q !== 'low';
     const dpr = window.devicePixelRatio || 1;
     this.renderer.setPixelRatio(q === 'high' ? Math.min(dpr, 2) : q === 'medium' ? Math.min(dpr, 1.5) : 1);
     if (this.W > 1) this.renderer.setSize(this.W, this.H, false);
@@ -239,6 +250,24 @@ export class World3D {
       this.terrains[t] = tex;
     }
     const tex = t && this.terrains[t];
+    // Calque animé : ombres de nuages (forêt, désert), reflets qui glissent (glace)
+    const A = this.arena.anim;
+    const kind = t === 'ice' ? 'glint' : t === 'forest' || t === 'desert' ? 'clouds' : null;
+    this.animTex = this.animTex || {};
+    if (kind && !this.animTex[kind]) {
+      const at = new CanvasTexture(overlayTile(kind));
+      at.wrapS = at.wrapT = RepeatWrapping;
+      at.repeat.set((2 * this.worldR) / (kind === 'glint' ? 900 : 1400), (2 * this.worldR) / (kind === 'glint' ? 900 : 1400));
+      this.animTex[kind] = at;
+    }
+    A.userData.kind = kind;
+    if (kind) {
+      A.material.map = this.animTex[kind];
+      A.material.blending = kind === 'glint' ? AdditiveBlending : NormalBlending;
+      A.material.opacity = kind === 'glint' ? 0.55 : t === 'desert' ? 0.16 : 0.24;
+      A.material.needsUpdate = true;
+    }
+    A.visible = !!kind && this.quality !== 'low';
     mat.map = tex || this.arena.hexTex;
     mat.color.setHex(tex ? 0xe6e6e6 : 0x7b8598);
     mat.needsUpdate = true;
@@ -281,6 +310,11 @@ export class World3D {
   }
 
   update(snakes, food, now, pu = [], chunks = [], coins = []) {
+    const A = this.arena && this.arena.anim;
+    if (A && A.visible && A.material.map) { // le calque du sol glisse doucement
+      const sp = A.userData.kind === 'glint' ? 0.000018 : 0.000008;
+      A.material.map.offset.set(now * sp, now * sp * 0.6);
+    }
     const m = this._m, q = this._q, pos = this._p, sc = this._s, col = this._c;
     const dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 0;
     this.lastNow = now;
@@ -422,16 +456,18 @@ export class World3D {
       });
     }
 
-    // Nourriture : petites gemmes qui flottent et tournent
+    // Nourriture : petites gemmes qui sautillent comme de la gelée (elles s'écrasent en touchant le sol)
     let fc = 0;
     const cap = this.food.instanceMatrix.count;
     for (let i = 0; i < food.length && fc < cap; i += 4) {
       const x = food[i], z = food[i + 1], r = food[i + 2], h = food[i + 3];
       const ph = now / 400 + i;
       q.setFromAxisAngle(UP, ph * 0.6);
-      const k = r * 1.25 * (1 + 0.12 * Math.sin(ph));
-      pos.set(x, r * 1.4 + Math.sin(ph) * 2, z);
-      sc.set(k, k, k);
+      const hop = Math.abs(Math.sin(ph * 0.9)); // 0 au sol, 1 en haut du saut
+      const squash = (1 - hop) ** 3; // écrasée juste au contact
+      const k = r * 1.25;
+      pos.set(x, r * (1.1 - 0.25 * squash) + hop * 5, z);
+      sc.set(k * (1 + 0.22 * squash), k * (1 - 0.3 * squash + 0.08 * hop), k * (1 + 0.22 * squash));
       m.compose(pos, q, sc);
       this.food.setMatrixAt(fc, m);
       this.food.setColorAt(fc, col.setHSL(h / 360, 1, 0.62));
@@ -605,6 +641,40 @@ const BULGE_MS = 55; // temps pour que la bosse avance d'un segment
 function frontOf(skin) {
   skin.body.geometry.computeBoundingBox();
   return Math.max(1, skin.body.geometry.boundingBox.max.x);
+}
+
+// Calques animés du sol (tuiles qui se répètent sans couture)
+// clouds : grandes ombres douces de nuages ; glint : traits de lumière en diagonale sur la glace
+function overlayTile(kind) {
+  const S = 512, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  let seed = kind === 'glint' ? 7 : 3;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const wrap = (fn) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) fn(dx, dy); }; // copies aux bords
+  if (kind === 'clouds') {
+    for (let i = 0; i < 7; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 60 + rnd() * 90, sx = 1 + rnd() * 0.8;
+      wrap((dx, dy) => {
+        const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+        gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.6, 'rgba(0,0,0,.7)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.save(); g.translate(x + dx, y + dy); g.scale(sx, 1); g.translate(-(x + dx), -(y + dy));
+        g.fillStyle = gr; g.beginPath(); g.arc(x + dx, y + dy, r, 0, Math.PI * 2); g.fill(); g.restore();
+      });
+    }
+  } else {
+    g.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const x = rnd() * S, y = rnd() * S, len = 60 + rnd() * 120, w = 3 + rnd() * 6;
+      wrap((dx, dy) => {
+        const gr = g.createLinearGradient(x + dx, y + dy, x + dx + len, y + dy - len);
+        gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(235,250,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.strokeStyle = gr; g.lineWidth = w;
+        g.beginPath(); g.moveTo(x + dx, y + dy); g.lineTo(x + dx + len, y + dy - len); g.stroke();
+      });
+    }
+  }
+  return c;
 }
 
 // Tuile hexagonale du sol (même motif que l'ancienne version 2D)

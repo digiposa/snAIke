@@ -763,6 +763,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
   }
   function applySettings() {
     world.setQuality(settings.quality);
+    for (const q of ['high', 'medium', 'low']) document.body.classList.toggle(`q-${q}`, settings.quality === q); // (vignettage, couleurs)
     for (const b of $('quality').children) {
       b.classList.toggle('active', b.dataset.q === settings.quality);
       b.setAttribute('aria-checked', b.dataset.q === settings.quality);
@@ -1945,7 +1946,23 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     }
     if (toonFx.length > 160) toonFx = toonFx.slice(-160);
   }
-  if (location.hostname === 'localhost') { window.__fx = (slow = 1) => { const n = toonFx.length; cartoonBurst(cam.x, cam.y, 1.2, 45); for (const f of toonFx.slice(n)) f.d *= slow; }; window.__fxn = () => [toonFx.length, fancy(), settings.quality]; } // (essais en local)
+  if (location.hostname === 'localhost') { window.__fx = (slow = 1) => { const n = toonFx.length; cartoonBurst(cam.x, cam.y, 1.2, 45); for (const f of toonFx.slice(n)) f.d *= slow; }; window.__fxn = () => [toonFx.length, fancy(), settings.quality]; window.__world = world; } // (essais en local)
+  // Pièces et bonus scintillent de temps en temps (seulement ceux à l'écran)
+  function sparkle(st, dt) {
+    if (!fancy() || !st) return;
+    const t = performance.now();
+    const add = (x, y, chance, size) => {
+      if (Math.random() > chance * dt) return;
+      const pr = world.project(x, y, 0);
+      if (!pr.front || pr.x < 0 || pr.x > W || pr.y < 0 || pr.y > H) return;
+      toonFx.push({ k: 'spark', x: x + (Math.random() - 0.5) * 30, y: y + (Math.random() - 0.5) * 30, a: 0, v: 0, t, d: 380, r: size * (0.8 + Math.random() * 0.5), rot: Math.random() });
+    };
+    const c = st.coins || [];
+    for (let i = 0; i < c.length; i += 4) add(c[i], c[i + 1], 0.9, 9);
+    const pu = st.pu || [];
+    for (let i = 0; i < pu.length; i += 3) add(pu[i], pu[i + 1], 2.2, 12);
+  }
+
   function drawStar(cx, cy, r, rot) {
     ctx.beginPath();
     for (let i = 0; i < 8; i++) {
@@ -1978,6 +1995,11 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         const r = f.r * k * (0.6 + 0.8 * e) * (u > 0.7 ? 1 - (u - 0.7) : 1);
         ctx.beginPath(); ctx.arc(pr.x, pr.y, r, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 3;
+        ctx.stroke(); ctx.fill();
+      } else if (f.k === 'spark') { // scintillement (pièces, bonus) : petite étoile qui apparaît puis s'éteint
+        const g = Math.sin(u * Math.PI);
+        drawStar(pr.x, pr.y, f.r * k * g, f.rot);
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#ffc23d'; ctx.lineWidth = 2;
         ctx.stroke(); ctx.fill();
       } else { // étoile qui tourne
         drawStar(pr.x, pr.y, f.r * k * (1 - 0.5 * u), f.rot + u * 4);
@@ -2456,6 +2478,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
       ctx.beginPath(); ctx.arc(pr.x, pr.y, p.r * world.pxPerUnit, 0, Math.PI * 2); ctx.fill();
     }
     particles = particles.filter((p) => p.life > 0);
+    sparkle(st, dt);
     drawToonFx(now);
 
     if (st) {

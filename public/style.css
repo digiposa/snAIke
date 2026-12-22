@@ -1272,3 +1272,8 @@ body.inLobby .sprintBtn { display: none; }
   background: radial-gradient(circle at 50% 50%, rgba(255,255,255,.0) 30%, rgba(255,255,255,.9) 100%); }
 /* Pendant le choix d'un pouvoir, la barre d'objectif s'efface (elle chevauchait le titre) */
 body.picking #objBar { display: none; }
+/* Finition de l'image : léger vignettage (qualité moyenne et haute) et couleurs un peu plus vives (haute) */
+#vignette { position: fixed; inset: 0; pointer-events: none; z-index: 1; display: none;
+  background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 58%, rgba(3,4,10,.42) 100%); }
+body.q-high #vignette, body.q-medium #vignette { display: block; }
+body.q-high canvas#gl { filter: saturate(1.15) contrast(1.04); }
