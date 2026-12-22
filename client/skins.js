@@ -581,7 +581,7 @@ const GALAXY_GLB = {
   scale: 2.7,
 };
 // L'anneau du modèle est penché (~27° autour de Z) : on le remet à plat, puis on l'incline un peu autour de la tête
-// Trou noir qui flotte au-dessus de la tête : l'anneau du modèle sert de disque d'accrétion (blanc, orange, rouge), autour d'une sphère noire
+// Trou noir qui flotte au-dessus de la tête : l'anneau mauve du modèle sert de disque, autour d'une sphère noire
 const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 1.9, at: [-0.2, 2.05], ring: { level: -0.48, tilt: [0.3, -1.0] }, spin: 0.004, hole: 0.6 };
 const GALAXY_BODY_GLB = { url: 'models/galaxy-body.glb', scale: 2.1, stretch: 1.55 };
 
@@ -618,7 +618,7 @@ function modelDecoHead(M, CFG, B, BCFG) {
       core.scale.setScalar(BCFG.hole);
       tiltG.add(core);
       // (face arrière seulement : le halo se voit autour du trou sans le délaver)
-      glow = new Mesh(TONGUE_GEO, new MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.5, depthWrite: false, side: BackSide }));
+      glow = new Mesh(TONGUE_GEO, new MeshBasicMaterial({ color: 0xb48cff, transparent: true, opacity: 0.45, depthWrite: false, side: BackSide }));
       glow.scale.setScalar(BCFG.hole * 1.35);
       tiltG.add(glow);
     }
@@ -705,18 +705,6 @@ export async function loadModels() {
     [GALAXY_RING_GLB.url, (g) => {
       const R = prepareBow(g, true);
       R.geometry.rotateZ(GALAXY_RING_GLB.ring.level); // à plat dans le plan horizontal
-      // Disque d'accrétion façon film : blanc brûlant près du trou, puis orange, puis rouge sombre au bord
-      const pos = R.geometry.attributes.position, col = new Float32Array(pos.count * 3);
-      let r0 = Infinity, r1 = 0;
-      for (let i = 0; i < pos.count; i++) { const r = Math.hypot(pos.getX(i), pos.getZ(i)); r0 = Math.min(r0, r); r1 = Math.max(r1, r); }
-      const hot = new Color(0xfff6e0), mid = new Color(0xffa22e), cold = new Color(0xb8320c), c = new Color();
-      for (let i = 0; i < pos.count; i++) {
-        const k = (Math.hypot(pos.getX(i), pos.getZ(i)) - r0) / (r1 - r0 || 1);
-        if (k < 0.45) c.copy(hot).lerp(mid, k / 0.45); else c.copy(mid).lerp(cold, (k - 0.45) / 0.55);
-        col.set([c.r, c.g, c.b], i * 3);
-      }
-      R.geometry.setAttribute('color', new Float32BufferAttribute(col, 3));
-      R.material = glow(new MeshBasicMaterial({ vertexColors: true }));
       PROC.galaxy.ringModel = R;
     }],
     [GALAXY_BODY_GLB.url, (g) => {
