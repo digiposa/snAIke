@@ -8,7 +8,7 @@
 // ou body par le modèle chargé.
 
 import {
-  CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group,
+  BackSide, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group,
   Mesh, MeshBasicMaterial, Shape, ShapeGeometry, SphereGeometry, TorusGeometry,
   BoxGeometry, IcosahedronGeometry, BufferAttribute, BufferGeometry, Float32BufferAttribute,
 } from 'three';
@@ -571,7 +571,7 @@ const SKELETON_BODY_GLB = { url: 'models/skeleton-body.glb', scale: 2.1, stretch
 
 // ---------- Galaxie Tripo ----------
 // Tête : face vers +Z, nébuleuse et étoiles, bouche vers y ≈ 0,18 à l'avant.
-// Anneau (« ailes » dans Tripo) : petite auréole qui flotte au-dessus de la tête et tourne lentement. Corps : galet étoilé.
+// Anneau (« ailes » dans Tripo) : disque d'un petit trou noir qui flotte au-dessus de la tête. Corps : galet étoilé.
 // Pas de queue : le corps s'affine en pointe.
 const GALAXY_GLB = {
   url: 'models/galaxy-head.glb',
@@ -580,7 +580,8 @@ const GALAXY_GLB = {
   scale: 2.7,
 };
 // L'anneau du modèle est penché (~27° autour de Z) : on le remet à plat, puis on l'incline un peu autour de la tête
-const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 1.7, at: [-0.15, 1.95], ring: { level: -0.48, tilt: [0, -0.3] }, spin: 0.0009 }; // auréole au-dessus de la tête
+// Trou noir qui flotte au-dessus de la tête : l'anneau du modèle sert de disque lumineux, autour d'une sphère noire
+const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 1.9, at: [-0.2, 2.05], ring: { level: -0.48, tilt: [0.35, -0.65] }, spin: 0.004, hole: 0.42 };
 const GALAXY_BODY_GLB = { url: 'models/galaxy-body.glb', scale: 2.1, stretch: 1.55 };
 
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
@@ -610,7 +611,21 @@ function modelDecoHead(M, CFG, B, BCFG) {
     spinG.add(m);
     tiltG.add(spinG);
     g.add(tiltG);
-    animate = (now, s) => { spinG.rotation.y = now * BCFG.spin * (s.b ? 3 : 1); };
+    let glow = null;
+    if (BCFG.hole) { // trou noir : sphère noire au centre du disque, et un halo violet qui palpite
+      const core = new Mesh(TONGUE_GEO, new MeshBasicMaterial({ color: 0x05030a }));
+      core.scale.setScalar(BCFG.hole);
+      tiltG.add(core);
+      // (face arrière seulement : le halo se voit autour du trou sans le délaver)
+      glow = new Mesh(TONGUE_GEO, new MeshBasicMaterial({ color: 0xb48cff, transparent: true, opacity: 0.45, depthWrite: false, side: BackSide }));
+      glow.scale.setScalar(BCFG.hole * 1.6);
+      tiltG.add(glow);
+    }
+    animate = (now, s) => {
+      spinG.rotation.y = now * BCFG.spin * (s.b ? 2.5 : 1); // le disque tourne vite autour du trou
+      tiltG.position.y = BCFG.at[1] + 0.08 * Math.sin(now * 0.003); // il flotte
+      if (glow) glow.scale.setScalar(BCFG.hole * (1.55 + 0.15 * Math.sin(now * 0.006)));
+    };
   } else if (B) {
     const pivot = new Group(); // la décoration se balance autour de son centre
     pivot.position.set(BCFG.at[0], BCFG.at[1], 0);
