@@ -571,7 +571,7 @@ const SKELETON_BODY_GLB = { url: 'models/skeleton-body.glb', scale: 2.1, stretch
 
 // ---------- Galaxie Tripo ----------
 // Tête : face vers +Z, nébuleuse et étoiles, bouche vers y ≈ 0,18 à l'avant.
-// Anneau (« ailes » dans Tripo) : halo incliné qui tourne lentement autour de la tête. Corps : galet étoilé.
+// Anneau (« ailes » dans Tripo) : petite auréole qui flotte au-dessus de la tête et tourne lentement. Corps : galet étoilé.
 // Pas de queue : le corps s'affine en pointe.
 const GALAXY_GLB = {
   url: 'models/galaxy-head.glb',
@@ -580,7 +580,7 @@ const GALAXY_GLB = {
   scale: 2.7,
 };
 // L'anneau du modèle est penché (~27° autour de Z) : on le remet à plat, puis on l'incline un peu autour de la tête
-const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 3.0, at: [0.05, 0.6], ring: { level: -0.48, tilt: [0.25, 1.0] }, spin: 0.0009 };
+const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 1.7, at: [-0.15, 1.95], ring: { level: -0.48, tilt: [0, -0.3] }, spin: 0.0009 }; // auréole au-dessus de la tête
 const GALAXY_BODY_GLB = { url: 'models/galaxy-body.glb', scale: 2.1, stretch: 1.55 };
 
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
