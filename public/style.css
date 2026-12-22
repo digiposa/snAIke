@@ -870,6 +870,23 @@ input.sw:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 /* ---------- Fin de partie ---------- */
 .recapPanel { width: min(460px, 100%); text-align: center; align-items: stretch; gap: 14px; }
 .recapPanel h2 { font-size: 38px; }
+/* Deux groupes : l'essentiel (titre, score, boutons) et le détail. Sur téléphone debout, tout se suit
+   (les boutons à la fin) ; couché, deux colonnes pour que les boutons restent visibles. */
+.rcSide { display: contents; }
+.rcBtns { order: 10; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .recapPanel { width: min(860px, 100%); flex-direction: row; align-items: stretch; gap: 16px; padding: 16px 18px; }
+  .rcSide { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .rcMain { flex: 0 0 38%; justify-content: center; }
+  .rcMore { flex: 1; overflow: auto; }
+  .rcBtns { order: 0; }
+  .recapPanel h2 { font-size: 28px; }
+  .recapScore b { font-size: 48px; }
+  .rcStars svg { width: 32px; height: 32px; }
+  .rcStats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .rcStat { padding: 6px 4px; }
+  .rcStat b { font-size: 20px; }
+}
 .recapScore { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .recapScore span { font-size: 13px; color: var(--mute); text-transform: uppercase; letter-spacing: 2px; }
 .recapScore b { font: 400 64px/1 var(--display); color: var(--gold); -webkit-text-stroke: 2px #05070f; paint-order: stroke fill; text-shadow: 0 4px 0 #05070f; }
@@ -1107,6 +1124,7 @@ body.inLobby #menuBtn, body.inLobby #touchHint, body.inLobby #center { display: 
 #objBar {
   position: fixed; top: calc(14px + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 6;
   display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; min-width: 260px; max-width: 46vw;
+  width: max-content; /* (centrée par left: 50%, elle n'aurait sinon droit qu'à la moitié de l'écran) */
   padding: 8px 14px; border-radius: 14px; background: rgba(11,16,32,.85); border: 2px solid var(--line);
   box-shadow: 0 4px 0 #05070f; pointer-events: none; font-weight: 800; font-size: 14px;
 }
@@ -1121,10 +1139,10 @@ body.inLobby #menuBtn, body.inLobby #touchHint, body.inLobby #center { display: 
 #objBar.go i b { background: var(--gold); }
 #objBar.hurt { animation: objHurt .4s ease-out; }
 @keyframes objHurt { 0%, 40% { border-color: #ff4d5e; transform: translateX(-50%) scale(1.06); } }
-body.hasObj #feed { top: calc(70px + var(--safe-t)); }
+body.hasObj #feed { top: calc(92px + var(--safe-t)); } /* (sous la barre d'objectif, même sur deux lignes) */
 #center .gold { color: var(--gold); }
 @media (max-width: 600px) and (orientation: portrait) {
-  #objBar { top: auto; bottom: calc(205px + var(--safe-b)); min-width: 0; max-width: 90vw; font-size: 13px; }
+  #objBar { top: auto; bottom: calc(205px + var(--safe-b)); min-width: 0; width: 90vw; max-width: 90vw; font-size: 13px; } /* (toute la largeur : le texte tient sur 1 ou 2 lignes) */
   body.hasObj #feed { top: calc(186px + var(--safe-t)); }
 }
 .lobbyPanel { max-height: calc(100% - 24px); overflow-y: auto; }
@@ -1252,3 +1270,5 @@ body.inLobby .sprintBtn { display: none; }
 /* Flash blanc d'un coup réussi (hit-stop) */
 #hitFlash { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0;
   background: radial-gradient(circle at 50% 50%, rgba(255,255,255,.0) 30%, rgba(255,255,255,.9) 100%); }
+/* Pendant le choix d'un pouvoir, la barre d'objectif s'efface (elle chevauchait le titre) */
+body.picking #objBar { display: none; }

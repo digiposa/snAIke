@@ -130,9 +130,17 @@
   <!-- Fin de partie -->
   <div id="recap" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="recapTitle">
     <div class="panel recapPanel">
+      <div class="rcSide rcMain">
       <h2 id="recapTitle">Partie terminée</h2>
       <div id="rcStars" class="rcStars hidden"></div>
       <div class="recapScore"><span>Score</span><b id="rcScore">0</b><em id="rcScoreRec" class="rec hidden">Record !</em></div>
+      <div class="row2 rcBtns">
+        <button id="rcMenu" type="button" class="btn secondary">Menu</button>
+        <button id="rcAgain" type="button" class="btn primary">Rejouer</button>
+        <button id="rcNext" type="button" class="btn primary hidden">Niveau suivant</button>
+      </div>
+      </div>
+      <div class="rcSide rcMore">
       <div id="rcStats" class="rcStats"></div>
       <div class="rcGain">
         <div class="rcCoins"><svg><use href="#i-coin"/></svg><b id="rcCoins">+0</b></div>
@@ -144,10 +152,6 @@
       <p id="rcLevelUp" class="rcLevelUp hidden"></p>
       <div id="rcBoons" class="rcBoons"></div>
       <ul id="rcMissions" class="rcMissions"></ul>
-      <div class="row2">
-        <button id="rcMenu" type="button" class="btn secondary">Menu</button>
-        <button id="rcAgain" type="button" class="btn primary">Rejouer</button>
-        <button id="rcNext" type="button" class="btn primary hidden">Niveau suivant</button>
       </div>
     </div>
   </div>

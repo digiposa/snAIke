@@ -657,7 +657,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     $('rcScore').textContent = fmt(g.score);
     $('rcScoreRec').classList.toggle('hidden', !rec.has('score'));
     const tiles = [
-      ['wave', g.bestWave || 0, 'Vague'], ['length', fmt(g.maxLen), 'Longueur'],
+      ['wave', g.bestWave || 0, ['classic', 'endless'].includes(g.mode) ? 'Manche' : 'Vague'], ['length', fmt(g.maxLen), 'Longueur'],
       ['', g.eats || 0, 'Mangés'], ['', g.cuts || 0, 'Coupés'], ['combo', `×${g.maxCombo || 1}`, 'Meilleur combo'],
     ];
     if (g.coins) tiles.push(['', g.coins, 'Pièces trouvées']);
@@ -1699,7 +1699,7 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
     const strong = big && myMass >= big;
     if (open) return `${who} · ÉTOURDI ${open} s : frappe ses points dorés${strong ? ' (coups ×2)' : ''} !`;
     if (charging) return `${who} · il va charger : écarte-toi !`;
-    if (!myMass) return `${who} · esquive sa charge, puis frappe quand il est étourdi`;
+    if (!myMass || !big) return `${who} · esquive sa charge, puis frappe quand il est étourdi`; // (boss pas encore là)
     return `${who} · ${strong ? 'tu es grand : coups ×2, tu résistes à une morsure' : myMass >= armor
       ? `tu résistes à une morsure · coups ×2 dès ${fmt(big)}` : 'trop petit, sa morsure tue : mange ses sbires'}`;
   }
