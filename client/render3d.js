@@ -181,11 +181,11 @@ export class World3D {
     setOutlines(q !== 'low');
     // Halo lumineux (qualité haute) : seuls les matériaux « lumineux » dépassent le seuil
     this.bloomOn = q === 'high';
-    setGlow(this.bloomOn ? 1.5 : 1);
+    setGlow(this.bloomOn ? 1.7 : 1);
     if (this.bloomOn && !this.composer) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloom = new UnrealBloomPass(new Vector2(256, 256), 0.5, 0.45, 1.0); // force, rayon, seuil
+      this.bloom = new UnrealBloomPass(new Vector2(256, 256), 0.9, 0.55, 0.98); // force, rayon, seuil
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
     }

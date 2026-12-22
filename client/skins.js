@@ -15,6 +15,7 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ellipsoidNormals, firstMesh, loadGLB, splitBy, splitHead, tubeNormals } from './models.js';
 import { colorize, toon, glow } from './toon.js';
+const glow2 = glow; // (même fonction : utilisable là où une variable locale s'appelle « glow »)
 import { CATALOG } from '../src/progress.js';
 
 // Variantes de couleur (boutique) : teinte multipliée par la texture du modèle Tripo.
@@ -586,13 +587,13 @@ const GALAXY_RING_GLB = { url: 'models/galaxy-wings.glb', scale: 1.9, at: [-0.2,
 const GALAXY_BODY_GLB = { url: 'models/galaxy-body.glb', scale: 2.1, stretch: 1.55 };
 
 // Nœud : centré sur sa boîte, face vers +Z dans le modèle
-function prepareBow(gltf, shine = false) {
+function prepareBow(gltf, shine = false, boost = 1) {
   const { geometry, material } = firstMesh(gltf);
   geometry.computeBoundingBox();
   const b = geometry.boundingBox;
   geometry.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
   // glow : des flammes, qui brillent par elles-mêmes (pas d'ombre propre)
-  return { geometry, material: shine ? glow(new MeshBasicMaterial({ map: material.map })) : toon({ map: material.map }) };
+  return { geometry, material: shine ? glow(new MeshBasicMaterial({ map: material.map }), boost) : toon({ map: material.map }) };
 }
 
 // Tête modèle avec une décoration accrochée derrière (nœud du bonbon, collerette de la jungle)
@@ -618,7 +619,7 @@ function modelDecoHead(M, CFG, B, BCFG) {
       core.scale.setScalar(BCFG.hole);
       tiltG.add(core);
       // (face arrière seulement : le halo se voit autour du trou sans le délaver)
-      glow = new Mesh(TONGUE_GEO, new MeshBasicMaterial({ color: 0xb48cff, transparent: true, opacity: 0.45, depthWrite: false, side: BackSide }));
+      glow = new Mesh(TONGUE_GEO, glow2(new MeshBasicMaterial({ color: 0xb48cff, transparent: true, opacity: 0.55, depthWrite: false, side: BackSide }), 2));
       glow.scale.setScalar(BCFG.hole * 1.35);
       tiltG.add(glow);
     }
@@ -703,7 +704,7 @@ export async function loadModels() {
     }],
     [GALAXY_GLB.url, (g) => { PROC.galaxy.model = prepareHead(g, GALAXY_GLB.cut); }],
     [GALAXY_RING_GLB.url, (g) => {
-      const R = prepareBow(g, true);
+      const R = prepareBow(g, true, 3); // (disque mauve, assez sombre : il lui faut beaucoup pour briller)
       R.geometry.rotateZ(GALAXY_RING_GLB.ring.level); // à plat dans le plan horizontal
       PROC.galaxy.ringModel = R;
     }],

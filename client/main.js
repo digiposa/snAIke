@@ -1933,14 +1933,15 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
   function cartoonBurst(x, y, size = 1, hue = 45) {
     if (!fancy()) return;
     const t = performance.now();
-    toonFx.push({ k: 'wave', x, y, t, d: 420, r: 150 * size, hue });
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.6;
-      toonFx.push({ k: 'puff', x, y, a, v: (70 + Math.random() * 60) * size, t, d: 480 + Math.random() * 160, r: (14 + Math.random() * 10) * size });
+    toonFx.push({ k: 'wave', x, y, t, d: 480, r: 200 * size, hue });
+    toonFx.push({ k: 'wave', x, y, t: t + 90, d: 420, r: 130 * size, hue: (hue + 30) % 360 }); // (deuxième onde, plus petite)
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.random() * 0.5;
+      toonFx.push({ k: 'puff', x, y, a, v: (90 + Math.random() * 70) * size, t, d: 520 + Math.random() * 180, r: (18 + Math.random() * 12) * size });
     }
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const a = Math.random() * Math.PI * 2;
-      toonFx.push({ k: 'star', x, y, a, v: (120 + Math.random() * 90) * size, t, d: 560, r: (9 + Math.random() * 6) * size, rot: Math.random() * 3 });
+      toonFx.push({ k: 'star', x, y, a, v: (150 + Math.random() * 110) * size, t, d: 620, r: (11 + Math.random() * 7) * size, rot: Math.random() * 3 });
     }
     if (toonFx.length > 160) toonFx = toonFx.slice(-160);
   }
@@ -1964,8 +1965,8 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
         const ring = groundRing(f.x, f.y, f.r * (0.25 + 0.75 * Math.sqrt(u)), 2, 28);
         if (!ring) continue;
         ctx.globalAlpha = 1 - u;
-        ctx.strokeStyle = '#05070f'; ctx.lineWidth = 7 * (1 - u) + 2; strokePts(ring); ctx.stroke();
-        ctx.strokeStyle = `hsl(${f.hue},100%,75%)`; ctx.lineWidth = 3.5 * (1 - u) + 1; strokePts(ring); ctx.stroke();
+        ctx.strokeStyle = '#05070f'; ctx.lineWidth = 10 * (1 - u) + 2; strokePts(ring); ctx.stroke();
+        ctx.strokeStyle = `hsl(${f.hue},100%,72%)`; ctx.lineWidth = 6 * (1 - u) + 1.5; strokePts(ring); ctx.stroke();
         continue;
       }
       const e = 1 - (1 - u) * (1 - u); // départ vif, arrivée douce
@@ -2006,9 +2007,9 @@ import { CHAPTERS, LEVEL as ADV_LEVEL, LEVELS as ADV_LEVELS, STAR_COINS, starTex
           const off = s.r * 1.05;
           const pr = world.project(x + Math.cos(a) * off * side, y + Math.sin(a) * off * side, s.r * 0.9);
           if (prev && pr.front) {
-            ctx.globalAlpha = 0.55 * (1 - k / n);
+            ctx.globalAlpha = 0.8 * (1 - k / n);
             ctx.strokeStyle = s.f & 16 ? '#a8ffe0' : '#ffffff';
-            ctx.lineWidth = Math.max(1, 4 * (1 - k / n));
+            ctx.lineWidth = Math.max(1.5, 6 * (1 - k / n));
             ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(pr.x, pr.y); ctx.stroke();
           }
           prev = pr.front ? pr : null;

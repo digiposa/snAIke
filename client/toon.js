@@ -42,15 +42,17 @@ let outlinesOn = true;
 // dépasse 1 et seuls eux « bavent » de lumière ; sinon ils gardent leur couleur normale.
 const glowMats = new Set();
 let glowK = 1;
-export function glow(m) {
+// boost : force propre à l'élément (un disque sombre a besoin de plus pour briller qu'une flamme claire)
+export function glow(m, boost = 1) {
   m.userData.glowBase = m.color.clone();
-  m.color.copy(m.userData.glowBase).multiplyScalar(glowK);
+  m.userData.glowBoost = boost;
+  m.color.copy(m.userData.glowBase).multiplyScalar(1 + (glowK - 1) * boost);
   glowMats.add(m);
   return m;
 }
 export function setGlow(k) {
   glowK = k;
-  for (const m of glowMats) m.color.copy(m.userData.glowBase).multiplyScalar(k);
+  for (const m of glowMats) m.color.copy(m.userData.glowBase).multiplyScalar(1 + (k - 1) * m.userData.glowBoost);
 }
 
 export function setOutlines(on) {
